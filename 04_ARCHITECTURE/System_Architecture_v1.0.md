@@ -229,10 +229,10 @@ Infrastructure Layer (ذخیره‌سازی، سرویس‌های بیرونی)
 
 | سرویس | مسئولیت اصلی | مرز با سایر سرویس‌ها |
 |---|---|---|
-| **Calendar Service** | مدیریت تقویم، Calendar Entry، Planning Profile | از طریق Planning Engine و Relation Service |
-| **Task Service** | مدیریت وظایف، چرخه عمر، شکستن | از طریق Calendar (Scheduled Slot) و Relation Service |
+| **Calendar Service** | مدیریت تقویم، Calendar Entry، Planning Profile | از طریق Planning Engine و Relations Service |
+| **Task Service** | مدیریت وظایف، چرخه عمر، شکستن | از طریق Calendar (Scheduled Slot) و Relations Service |
 | **Notes Service** | مدیریت یادداشت‌ها، Quick Capture | از طریق Task/Event (Relations) و Labels Service |
-| **Events Service** | مدیریت رویدادها، Origin، Commitment | از طریق Calendar (Calendar Entry) و Relation Service |
+| **Events Service** | مدیریت رویدادها، Origin، Commitment | از طریق Calendar (Calendar Entry) و Relations Service |
 
 ### ۵.۲ — مرزهای سرویس‌های Cross-cutting
 
@@ -250,7 +250,7 @@ Infrastructure Layer (ذخیره‌سازی، سرویس‌های بیرونی)
 
 ارتباط میان ماژول‌ها فقط از طریق:
 - APIهای مشخص
-- Relation Service (برای روابط)
+- Relations Service (برای روابط)
 - Event Bus (برای رویدادهای داخلی)
 
 ---
@@ -268,7 +268,7 @@ Infrastructure Layer (ذخیره‌سازی، سرویس‌های بیرونی)
 **وابستگی‌ها:**
 - Planning Engine (برای تولید Change Set)
 - Labels Service (برای فیلتر تقویم)
-- Relation Service (برای اتصال به Tasks/Notes/Events)
+- Relations Service (برای اتصال به Tasks/Notes/Events)
 - Notification Service (برای یادآوری‌ها)
 
 **مدل داده مفهومی:**
@@ -295,7 +295,7 @@ Calendar Service
 - Calendar Service (برای Scheduled Slot)
 - Labels Service (برای Context filter)
 - Planning Engine (برای محاسبه System Ranking)
-- Relation Service (برای اتصال به Notes/Events)
+- Relations Service (برای اتصال به Notes/Events)
 
 ### ۶.۳ — Notes Service
 
@@ -308,7 +308,7 @@ Calendar Service
 
 **وابستگی‌ها:**
 - Labels Service (برای دسته‌بندی)
-- Relation Service (برای Note-to-Task/Event)
+- Relations Service (برای Note-to-Task/Event)
 - Privacy Service (برای بررسی مجوز پردازش)
 - File Store (برای پیوست‌ها)
 
@@ -326,7 +326,7 @@ Calendar Service
 - Task Service (برای Preparation/Follow-up Tasks)
 - Notes Service (برای Preparation/Follow-up Notes)
 - Labels Service
-- Relation Service
+- Relations Service
 
 ---
 
@@ -893,7 +893,7 @@ Deploy to Production (with rollback capability)
 
 | نسخه | تاریخ | تغییرات |
 |---|---|---|
-| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه معماری سیستم بر اساس تصمیم‌های دوره ۱ |
+| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه معماری سیستم بر اساس تصمیم‌های دوره ۱؛ یکدست‌سازی نام سرویس روابط به «Relations Service» (مطابق ADR-007، جدول §۵.۲ و API Spec) |
 
 ---
 

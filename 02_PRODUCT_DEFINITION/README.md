@@ -9,6 +9,8 @@
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 - [Task Management Module v1.0](./Task_Management_Module_v1.0.md) — ماژول مدیریت وظایف  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
+- [Notes Module v1.0](./Notes_Module_v1.0.md) — ماژول یادداشت‌ها  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 
 ## ماژول‌های اصلی
 
@@ -16,8 +18,8 @@
 |---|---|---|
 | Smart Adaptive Calendar | v1.0 | تثبیت شد |
 | Task Management | v1.0 | تثبیت شد |
-| Notes | v1.0 | در حال تدوین |
-| Events | v0.1 | نیازمند تدوین |
+| Notes | v1.0 | تثبیت شد |
+| Events | v1.0 | در حال تدوین |
 | Labels & Workflows | v0.0 | نیازمند تدوین |
 | Planning Engine | v0.0 | نیازمند تدوین |
 
@@ -25,11 +27,11 @@
 
 ۱. ~~Smart Adaptive Calendar Module v1.0~~ ✓
 ۲. ~~Task Management Module v1.0~~ ✓
-۳. Notes Module v1.0 (در حال انجام)
-۴. Events Module v1.0
+۳. ~~Notes Module v1.0~~ ✓
+۴. Events Module v1.0 (در حال انجام)
 ۵. Labels & Workflows Module v1.0
 ۶. Planning Engine Module v1.0
 
 ## وضعیت
 
-- **مرحله فعلی:** تدوین Notes Module v1.0
+- **مرحله فعلی:** تدوین Events Module v1.0

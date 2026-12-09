@@ -125,6 +125,8 @@ jobs:
       NOTES_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       NODE_ENV: production
       PORT: '3000'
+      # vite preview serves the SPA on :4173 and calls the API on :3000 (cross-origin).
+      CORS_ORIGINS: http://127.0.0.1:4173
 
     steps:
       - uses: actions/checkout@v4

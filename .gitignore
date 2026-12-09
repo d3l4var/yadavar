@@ -26,3 +26,11 @@ uploads/
 .DS_Store
 .idea/
 .vscode/
+
+# playwright
+frontend/playwright-report/
+frontend/test-results/
+frontend/.playwright/
+
+# playwright auth state (contains JWTs)
+frontend/e2e/.auth/

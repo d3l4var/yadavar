@@ -1,3 +1,13 @@
+/* Self-hosted Vazirmatn (variable) — no external font CDN, works offline and
+   satisfies the strict CSP (style-src/font-src 'self'). */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/fonts/Vazirmatn.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

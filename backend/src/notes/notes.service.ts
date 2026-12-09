@@ -14,8 +14,8 @@ const Privacy = z.enum(['PUBLIC', 'STANDARD', 'PRIVATE']);
 const TemplateType = z.enum(['TEXT', 'RESEARCH', 'IDEA', 'MEETING', 'JOURNAL']);
 
 export const NoteCreateSchema = z.object({
-  content: z.string().min(1),
-  title: z.string().max(500).optional(),
+  content: z.string().trim().min(1),
+  title: z.string().trim().max(500).optional(),
   template_type: TemplateType.optional(),
   folder_id: z.string().uuid().optional(),
   privacy_level: Privacy.optional(),
@@ -24,8 +24,8 @@ export const NoteCreateSchema = z.object({
 });
 
 export const NoteUpdateSchema = z.object({
-  title: z.string().max(500).nullable().optional(),
-  content: z.string().min(1).optional(),
+  title: z.string().trim().max(500).nullable().optional(),
+  content: z.string().trim().min(1).optional(),
   template_type: TemplateType.optional(),
   folder_id: z.string().uuid().nullable().optional(),
   privacy_level: Privacy.optional(),
@@ -34,7 +34,7 @@ export const NoteUpdateSchema = z.object({
 });
 
 export const ConvertToTaskSchema = z.object({
-  selected_text: z.string().min(1),
+  selected_text: z.string().trim().min(1),
   title: z.string().max(500).optional(),
 });
 
@@ -45,7 +45,7 @@ export const ConvertAndScheduleSchema = z.object({
   end_at: z.coerce.date(),
 });
 
-export const FolderCreateSchema = z.object({ name: z.string().min(1).max(100), parent_folder_id: z.string().uuid().optional() });
+export const FolderCreateSchema = z.object({ name: z.string().trim().min(1).max(100), parent_folder_id: z.string().uuid().optional() });
 export const NoteLinkSchema = z.object({ target_note_id: z.string().uuid(), link_type: z.string().max(50).optional() });
 
 @Injectable()

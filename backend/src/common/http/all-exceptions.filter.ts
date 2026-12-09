@@ -7,6 +7,8 @@ const PRISMA_CODES: Record<string, { status: number; code: string; message: stri
   // Invalid input for a column — e.g. a malformed UUID reaching PostgreSQL.
   P2023: { status: 400, code: 'VALIDATION_ERROR', message: 'Invalid identifier or value format' },
   P2007: { status: 400, code: 'VALIDATION_ERROR', message: 'Invalid value format' },
+  // A database CHECK/constraint rejected the value (e.g. blank content).
+  P2004: { status: 400, code: 'VALIDATION_ERROR', message: 'Value violates a data constraint' },
   // Record required by the operation does not exist.
   P2025: { status: 404, code: 'NOT_FOUND', message: 'Resource not found' },
   // Unique constraint failed.

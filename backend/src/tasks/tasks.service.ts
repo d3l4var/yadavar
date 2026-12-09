@@ -11,7 +11,7 @@ const Priority = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 const TaskStatus = z.enum(['INBOX', 'READY', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'STUCK', 'CANCELED', 'ARCHIVED']);
 
 export const TaskCreateSchema = z.object({
-  title: z.string().min(1).max(500),
+  title: z.string().trim().min(1).max(500),
   description: z.string().optional(),
   user_priority: Priority.optional(),
   estimated_duration_minutes: z.number().int().positive().optional(),
@@ -23,7 +23,7 @@ export const TaskCreateSchema = z.object({
 });
 
 export const TaskUpdateSchema = z.object({
-  title: z.string().min(1).max(500).optional(),
+  title: z.string().trim().min(1).max(500).optional(),
   description: z.string().nullable().optional(),
   status: TaskStatus.optional(),
   user_priority: Priority.nullable().optional(),
@@ -44,10 +44,10 @@ export const ScheduleTaskSchema = z.object({
 
 export const BreakdownSchema = z.object({
   mode: z.enum(['manual', 'ai_suggested']),
-  subtasks: z.array(z.object({ title: z.string().min(1), estimated_duration_minutes: z.number().int().positive().optional() })).optional(),
+  subtasks: z.array(z.object({ title: z.string().trim().min(1), estimated_duration_minutes: z.number().int().positive().optional() })).optional(),
 });
 
-export const ProgressStepCreateSchema = z.object({ title: z.string().min(1).max(500) });
+export const ProgressStepCreateSchema = z.object({ title: z.string().trim().min(1).max(500) });
 export const ProgressStepUpdateSchema = z.object({ is_completed: z.boolean() });
 
 @Injectable()

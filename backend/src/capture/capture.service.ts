@@ -4,7 +4,7 @@ import { TasksService } from '../tasks/tasks.service';
 import { NotesService } from '../notes/notes.service';
 
 export const CaptureSchema = z.object({
-  content: z.string().min(1),
+  content: z.string().trim().min(1),
   suggested_type: z.enum(['auto', 'task', 'note']).optional(),
 });
 

@@ -8,7 +8,7 @@ import { resolveLimit } from '../common/pagination';
 export const CalendarEntryCreateSchema = z.object({
   calendar_id: z.string().uuid(),
   entry_type: z.enum(['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT']),
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
   description: z.string().optional(),
   start_at: z.coerce.date(),
   end_at: z.coerce.date(),
@@ -18,7 +18,7 @@ export const CalendarEntryCreateSchema = z.object({
 });
 
 export const CalendarEntryUpdateSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   start_at: z.coerce.date().optional(),
   end_at: z.coerce.date().optional(),
@@ -29,7 +29,7 @@ export const CalendarEntryUpdateSchema = z.object({
 });
 
 export const PlanningProfileCreateSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
   methods: z
     .array(
       z.object({
@@ -51,7 +51,7 @@ export const PlanningProfileCreateSchema = z.object({
 });
 
 export const PlanningProfileUpdateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
+  name: z.string().trim().min(1).max(100).optional(),
   is_active: z.boolean().optional(),
 });
 
@@ -155,6 +155,12 @@ export class CalendarService {
       throw AppError.autonomy('Changing a fixed commitment requires explicit confirmation', {
         entry_id: id,
         entry_type: current.entry_type,
+        required_action: 'user_approval',
+      });
+    }
+    if (dto.entry_type === 'FIXED_COMMITMENT' && current.entry_type !== 'FIXED_COMMITMENT' && !dto.requires_confirmation) {
+      throw AppError.autonomy('Promoting an entry to a fixed commitment requires explicit confirmation', {
+        entry_id: id,
         required_action: 'user_approval',
       });
     }

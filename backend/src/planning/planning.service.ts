@@ -140,6 +140,14 @@ export class PlanningService {
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
         if (!entry || entry.deleted_at) continue;
+        const from: any = item.from_state;
+        // Optimistic concurrency: refuse to apply a proposal over a newer edit.
+        if (from?.start_at && new Date(from.start_at).getTime() !== entry.start_at.getTime()) {
+          throw AppError.conflictTime('Calendar entry changed after the change set was proposed', {
+            entry_id: entry.id,
+            change_set_id: cs.id,
+          });
+        }
         const to: any = item.to_state;
         const updated = await tx.calendar_entries.update({
           where: { id: entry.id },

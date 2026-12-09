@@ -4,7 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 
 export const LabelCreateSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
   family: z.enum(['SUBJECT', 'PROJECT', 'CONTEXT', 'ENERGY', 'TIME', 'PRIORITY', 'BEHAVIORAL', 'PERSONAL', 'CUSTOM']),
   color: z.string().max(20).optional(),
   description: z.string().optional(),

@@ -6,16 +6,16 @@ import { AppError } from '../common/http/app-error';
 
 export const NotificationCreateSchema = z.object({
   notification_type: z.enum(['TIME_BASED', 'PREPARATION_BASED', 'CONTEXT_BASED', 'RECOVERY_BASED']),
-  title: z.string().min(1).max(200),
-  body: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1),
   entity_type: z.string().max(50).optional(),
   entity_id: z.string().uuid().optional(),
   scheduled_at: z.coerce.date(),
 });
 
 export const NotificationUpdateSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  body: z.string().min(1).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  body: z.string().trim().min(1).optional(),
   scheduled_at: z.coerce.date().optional(),
   status: z.enum(['PENDING', 'SENT', 'READ', 'DISMISSED']).optional(),
 });

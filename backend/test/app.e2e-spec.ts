@@ -439,5 +439,79 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/attachments/${upload.body.data.id}`).set(auth()).expect(200);
       expect(fs.existsSync(path)).toBe(false);
     });
+
+    it('rejects whitespace-only titles and content', async () => {
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: '   ' }).expect(400);
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: '   ' }).expect(400);
+      await request(http).post('/api/v1/capture').set(auth()).send({ content: '  ' }).expect(400);
+      await request(http).post('/api/v1/events').set(auth()).send({ title: '  ', event_type: 'MEETING' }).expect(400);
+    });
+
+    it('requires confirmation to promote an entry to a fixed commitment', async () => {
+      const entry = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'بلوک قابل ارتقا',
+          start_at: '2026-12-22T09:00:00Z',
+          end_at: '2026-12-22T10:00:00Z',
+        })
+        .expect(201);
+      const blocked = await request(http)
+        .patch(`/api/v1/calendar/entries/${entry.body.data.id}`)
+        .set(auth())
+        .send({ entry_type: 'FIXED_COMMITMENT' })
+        .expect(422);
+      expect(blocked.body.error.code).toBe('AUTONOMY_VIOLATION');
+      const promoted = await request(http)
+        .patch(`/api/v1/calendar/entries/${entry.body.data.id}`)
+        .set(auth())
+        .send({ entry_type: 'FIXED_COMMITMENT', requires_confirmation: true })
+        .expect(200);
+      expect(promoted.body.data.entry_type).toBe('FIXED_COMMITMENT');
+    });
+
+    it('refuses to apply a change set over an entry edited after the proposal', async () => {
+      // A dedicated user keeps the proposal deterministic (only one flexible entry).
+      const fresh = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `conflict-${Date.now()}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      const token2 = fresh.body.data.access_token;
+      const auth2 = { Authorization: `Bearer ${token2}` };
+      const calendars2 = await request(http).get('/api/v1/calendar/calendars').set(auth2).expect(200);
+      const cal2 = calendars2.body.data[0].id;
+      const entry = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth2)
+        .send({
+          calendar_id: cal2,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'بلوک تعارض',
+          start_at: new Date(Date.now() + 5 * 36e5).toISOString(),
+          end_at: new Date(Date.now() + 6 * 36e5).toISOString(),
+        })
+        .expect(201);
+      const cs = await request(http)
+        .post('/api/v1/planning/generate-change-set')
+        .set(auth2)
+        .send({ trigger_type: 'DELAY', context: { delay_minutes: 30 } })
+        .expect(201);
+      expect(cs.body.data.changes.length).toBe(1);
+      // The user moves the entry manually before approving the proposal.
+      await request(http)
+        .patch(`/api/v1/calendar/entries/${entry.body.data.id}`)
+        .set(auth2)
+        .send({ start_at: new Date(Date.now() + 9 * 36e5).toISOString(), end_at: new Date(Date.now() + 10 * 36e5).toISOString() })
+        .expect(200);
+      const conflict = await request(http)
+        .post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/approve`)
+        .set(auth2)
+        .send({})
+        .expect(409);
+      expect(conflict.body.error.code).toBe('CONFLICT_TIME');
+    });
   });
 });

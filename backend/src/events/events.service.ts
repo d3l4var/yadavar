@@ -7,7 +7,7 @@ import { CalendarService } from '../calendar/calendar.service';
 import { resolveLimit } from '../common/pagination';
 
 export const EventCreateSchema = z.object({
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
   description: z.string().optional(),
   origin: z.enum(['PERSONAL', 'EXTERNAL', 'SUGGESTED']).optional(),
   event_type: z.string().min(1).max(50),
@@ -17,7 +17,7 @@ export const EventCreateSchema = z.object({
   all_day: z.boolean().optional(),
   location: z.string().max(200).optional(),
   calendar_id: z.string().uuid().optional(),
-  attendees: z.array(z.object({ name: z.string().min(1), email: z.string().email().optional() })).optional(),
+  attendees: z.array(z.object({ name: z.string().trim().min(1), email: z.string().email().optional() })).optional(),
   label_ids: z.array(z.string().uuid()).optional(),
 });
 
@@ -27,7 +27,7 @@ export const EventUpdateSchema = EventCreateSchema.partial().extend({
 });
 
 export const AddToCalendarSchema = z.object({ calendar_id: z.string().uuid().optional() });
-export const PreparationSchema = z.object({ template_type: z.string().min(1).max(50), is_enabled: z.boolean().optional() });
+export const PreparationSchema = z.object({ template_type: z.string().trim().min(1).max(50), is_enabled: z.boolean().optional() });
 
 @Injectable()
 export class EventsService {

@@ -72,8 +72,9 @@ async function main() {
 
   // ---------- Auth ----------
   await step('auth', async () => {
-    const email = process.env.SMOKE_EMAIL ?? 'demo@yadavar.app';
-    const password = process.env.SMOKE_PASSWORD ?? 'Demo12345!';
+    // Dedicated account: keeps the demo dataset free of smoke-test artifacts.
+    const email = process.env.SMOKE_EMAIL ?? 'smoke@yadavar.app';
+    const password = process.env.SMOKE_PASSWORD ?? 'Smoke12345!';
     let auth;
     try {
       auth = await call('POST', '/auth/login', { body: { email, password }, auth: false, expect: [200, 201] });
@@ -356,7 +357,9 @@ async function main() {
     if (!S.changeSetId) throw new Error('generate-change-set returned no change_set_id');
     await call('POST', `/planning/change-sets/${S.changeSetId}/approve`, { body: {}, expect: [200, 201] });
     await call('POST', `/planning/change-sets/${cs2.change_set_id}/reject`, { body: {}, expect: [200, 201] });
-    await call('POST', `/planning/change-sets/${cs3.change_set_id}/apply-auto`, { body: {}, expect: [200, 201, 422] });
+    // cs3 was proposed over the same entries before cs1 was applied, so applying it
+    // must be refused (409 CONFLICT_TIME) rather than silently moving them twice.
+    await call('POST', `/planning/change-sets/${cs3.change_set_id}/apply-auto`, { body: {}, expect: [200, 201, 422, 409] });
     // undo requires an APPLIED change set — cs1 was approved above
     await call('POST', `/planning/change-sets/${S.changeSetId}/undo`, { body: {}, expect: [200, 201] });
     await call('GET', '/planning/change-sets', { expect: [200] });

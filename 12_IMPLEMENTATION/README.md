@@ -119,8 +119,9 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 
 - **P2.0 (انجام‌شده):** ممیزی معماری و داده — [`P2.0_Architecture_Data_Audit.md`](P2.0_Architecture_Data_Audit.md).
   شش شکاف داده‌ای که P2.1 را مسدود می‌کند و پنج تصمیم باز برای تأیید.
-- **P2.1:** مشخصات و پیاده‌سازی Adaptive Task Ranking بر مبنای همان ممیزی
-  (نه بر مبنای فرض دربارهٔ کد).
+- **P2.1 (مشخصات آماده):** [`P2.1_Adaptive_Task_Ranking_Specification_v1.0.md`](P2.1_Adaptive_Task_Ranking_Specification_v1.0.md)
+  — پنج تصمیم معماری بسته شد؛ Delta شمای پیشنهادی روی PostgreSQL 16 واقعی
+  آزمایش و تأیید شده است. گام بعد: پیاده‌سازی مرحله‌به‌مرحله طبق بند ۱۰.
 - فاز ۲: WebSocket، BullMQ برای یادآوری‌ها، Focus Mode، Daily Review، Notificationهای زمینه‌ای
 - فاز ۳: pgvector/جست‌وجوی معنایی، AI اختیاری با Privacy Service، تحلیل الگوی زمان
 - عملیاتی: PITR و تست بازیابی، Prometheus/Grafana/Loki، backup زمان‌بندی‌شده (`scripts/backup-db.sh`)

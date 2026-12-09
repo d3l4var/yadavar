@@ -129,10 +129,14 @@
 
 | گروه | تعداد موجودیت‌ها |
 |---|---|
-| Core Entities | ۶ |
-| Cross-cutting Entities | ۴ |
-| Supporting Entities | ۴+ |
-| **مجموع** | **~۱۴-۲۰ موجودیت اصلی** |
+| ماژول Calendar و Planning Engine (§۴) | ۱۱ |
+| ماژول Tasks (§۵) | ۴ |
+| ماژول Notes (§۶) | ۵ |
+| ماژول Events (§۷) | ۵ |
+| لایه‌های Cross-cutting + users (§۸) | ۷ |
+| **مجموع موجودیت‌های دامنه** | **۳۲** |
+
+شمارش بالا دقیقاً با ۳۲ جدول دامنه سند Physical Schema DDL هم‌خوان است (DDL علاوه بر آن جدول زیرساختی `schema_migrations` را نیز دارد).
 
 ---
 
@@ -628,6 +632,26 @@
 | `created_at` | TIMESTAMP | NOT NULL | |
 | `updated_at` | TIMESTAMP | NOT NULL | |
 
+### ۸.۷ — users (هویت کاربر)
+
+جدول هویت، مالکیت و تنظیمات — مرجع فیزیکی: DDL بخش ۵ (`users`) با `password_hash` از نوع argon2id و حذف نرم برای حق فراموشی (انصراف ۳۰ روزه).
+
+| فیلد | نوع | nullable | توضیح |
+|---|---|---|---|
+| `id` | UUID | NOT NULL | PK |
+| `email` | VARCHAR(255) | NOT NULL | UNIQUE |
+| `password_hash` | VARCHAR(255) | NOT NULL | argon2id (ADR-T01) |
+| `display_name` | VARCHAR(100) | NULL | |
+| `timezone` | VARCHAR(50) | NOT NULL | پیش‌فرض `Asia/Tehran` — مبنای محاسبه «امروز» |
+| `locale` | VARCHAR(10) | NOT NULL | پیش‌فرض `fa` |
+| `preferences` | JSONB | NULL | اعلان‌ها، نمای پیش‌فرض، زمان Daily Note |
+| `status` | ENUM | NOT NULL DEFAULT 'ACTIVE' | ACTIVE / SUSPENDED / DELETED (هم‌خوان با `user_status` در DDL) |
+| `last_login_at` | TIMESTAMP | NULL | |
+| `created_at` / `updated_at` | TIMESTAMP | NOT NULL | |
+| `deleted_at` | TIMESTAMP | NULL | حذف نرم — حق فراموشی با انصراف ۳۰ روزه |
+
+> **نکته زیرساختی:** جدول `schema_migrations` جزو مدل دامنه نیست و فقط رهگیری مهاجرت‌های Prisma را نگه می‌دارد (سند Physical Schema DDL، راهبرد مهاجرت).
+
 ---
 
 ## ۹. مدل روابط (Relations)
@@ -904,7 +928,7 @@ CREATE TRIGGER trg_check_note_privacy
 │ user_id  │       │ task_id (FK)    │       │ task_id (FK)    │
 │ title    │       │ step_number     │       │ depends_on_id  │
 │ status   │       │ title           │       │ dependency_type │
-│ due_date │       │ is_completed    │       └─────────────────┘
+│ due_date │       │ title           │       └─────────────────┘
 │ scheduled│       └─────────────────┘
 │ _slot_id │──1:1──→ calendar_entries (نام موجودیت دیگر)
 │ parent_  │──self─→ tasks (Self-reference)
@@ -931,7 +955,7 @@ CREATE TRIGGER trg_check_note_privacy
 
 | نسخه | تاریخ | تغییرات |
 |---|---|---|
-| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه مدل داده مفهومی و منطقی بر اساس معماری سیستم و ماژول‌ها |
+| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه مدل داده مفهومی و منطقی بر اساس معماری سیستم و ماژول‌ها؛ افزودن موجودیت users (§۸.۷)، اصلاح شمارش موجودیت‌ها (۳۲ دامنه) و همگام‌سازی با Physical Schema DDL |
 
 ---
 
@@ -968,4 +992,4 @@ CREATE TRIGGER trg_check_note_privacy
 
 ---
 
-*این سند به‌عنوان مرجع رسمی مدل داده یادآور شناخته می‌شود. شمای فیزیکی (DDL) در سند فنی بعدی تدوین خواهد شد.*
+*این سند به‌عنوان مرجع رسمی مدل داده یادآور شناخته می‌شود. شمای فیزیکی (DDL) در سند [Physical Schema DDL v1.0](../09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md) تدوین شده و هم‌خوانی موجودیت‌ها و ENUM ها با آن ممیزی شده است.*

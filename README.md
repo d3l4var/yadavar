@@ -26,9 +26,9 @@
 - **لایه لیبل‌ها و جریان‌ها (Labels & Workflows)** — لایه ارتباطی و کاتالیزور
 - **موتور برنامه‌ریزی هوشمند (Planning Engine)** — هسته هوشمند تطبیق
 
-## اسناد پروژه
+## اسناد پروژه — کلیه دوره‌ها تکمیل شد ✓
 
-### دوره ۱ — اسناد پایه محصول ✓ تکمیل شد
+### دوره ۱ — اسناد پایه محصول ✓
 
 | # | سند | نسخه | وضعیت |
 |---|---|---|---|
@@ -40,7 +40,7 @@
 | ۶ | [Labels & Workflows](./02_PRODUCT_DEFINITION/Labels_Workflows_Module_v1.0.md) | v1.0 | تثبیت شد |
 | ۷ | [Planning Engine](./02_PRODUCT_DEFINITION/Planning_Engine_Module_v1.0.md) | v1.0 | تثبیت شد |
 
-### دوره ۲ — اسناد فنی و معماری ✓ تکمیل شد
+### دوره ۲ — اسناد فنی و معماری ✓
 
 | # | سند | نسخه | وضعیت |
 |---|---|---|---|
@@ -49,32 +49,30 @@
 | ۱۰ | [API Specification](./09_TECHNICAL_SPECIFICATIONS/API_Specification_v1.0.md) | v1.0 | تثبیت شد |
 | ۱۱ | [Technical Stack Selection](./09_TECHNICAL_SPECIFICATIONS/Technical_Stack_Selection_v1.0.md) | v1.0 | تثبیت شد |
 
-### دوره ۳ — اسناد تجربه کاربری، تست و بهره‌برداری (در دست اقدام)
+### دوره ۳ — اسناد تجربه کاربری، تست و بهره‌برداری ✓
 
-| # | سند | پوشه | وضعیت |
+| # | سند | نسخه | وضعیت |
 |---|---|---|---|
-| ۱۲ | UX Principles & Design System | 03_UX_UX_RESEARCH | برنامه‌ریزی‌شده |
-| ۱۳ | User Flows & Wireframes | 03_UX_UX_RESEARCH | برنامه‌ریزی‌شده |
-| ۱۴ | Feature Specifications | 06_FEATURE_SPECIFICATIONS | برنامه‌ریزی‌شده |
-| ۱۵ | Testing & QA Strategy | 10_TESTING_QA | برنامه‌ریزی‌شده |
-| ۱۶ | Runbook & Deployment | 11_RUNBOOK | برنامه‌ریزی‌شده |
+| ۱۲ | [UX Principles & Design System](./03_UX_UX_RESEARCH/UX_Principles_Design_System_v1.0.md) | v1.0 | تثبیت شد |
+| ۱۳ | [Testing & QA Strategy](./10_TESTING_QA/Testing_QA_Strategy_v1.0.md) | v1.0 | تثبیت شد |
+| ۱۴ | [Runbook & Deployment](./11_RUNBOOK/Runbook_Deployment_v1.0.md) | v1.0 | تثبیت شد |
 
 ## ساختار اسناد
 
 ```
 YADAVAR/
-├── 00_PRODUCT/                  ✓ تعریف کلی محصول
+├── 00_PRODUCT/                  ✓ Product Vision & Scope v1.0
 ├── 01_RESEARCH/                 تحقیقات رقبا و شواهد علمی
-├── 02_PRODUCT_DEFINITION/       ✓ تعریف ماژول‌ها (۷ سند)
-├── 03_UX_UX_RESEARCH/           تحقیق و طراحی UX
-├── 04_ARCHITECTURE/             ✓ معماری سیستم (۱ سند)
-├── 05_DATA_MODEL/               ✓ مدل داده (۱ سند)
-├── 06_FEATURE_SPECIFICATIONS/   مشخصات قابلیت‌ها
-├── 07_AI_PLANNING_ENGINE/        موتور هوش مصنوعی
-├── 08_LABELS_WORKFLOWS/          سیستم لیبل و جریان‌ها
-├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API و Stack (۲ سند)
-├── 10_TESTING_QA/               استراتژی تست
-└── 11_RUNBOOK/                  راهنمای بهره‌برداری
+├── 02_PRODUCT_DEFINITION/       ✓ ۶ سند ماژول‌ها
+├── 03_UX_UX_RESEARCH/           ✓ UX Principles & Design System v1.0
+├── 04_ARCHITECTURE/             ✓ System Architecture v1.0
+├── 05_DATA_MODEL/               ✓ Data Model & Schema v1.0
+├── 06_FEATURE_SPECIFICATIONS/   مشخصات تفصیلی قابلیت‌ها (آینده)
+├── 07_AI_PLANNING_ENGINE/        موتور هوش مصنوعی (آینده)
+├── 08_LABELS_WORKFLOWS/          سیستم لیبل (در ۰۲)
+├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API و Stack
+├── 10_TESTING_QA/               ✓ Testing & QA Strategy v1.0
+└── 11_RUNBOOK/                  ✓ Runbook & Deployment v1.0
 ```
 
 ## Stack تکنولوژی تثبیت‌شده
@@ -84,7 +82,8 @@ YADAVAR/
 - **Database:** PostgreSQL 16 + Redis 7
 - **Storage:** S3-compatible (MinIO)
 - **DevOps:** Docker + GitHub Actions
-- **Monitoring:** Prometheus + Grafana + Sentry
+- **Monitoring:** Prometheus + Grafana + Loki + Sentry
+- **Testing:** Jest + Playwright + k6 + axe-core
 
 ## اصول غیرقابل‌مذاکره محصول
 
@@ -106,19 +105,43 @@ YADAVAR/
 | Labels & Workflows | «لیبل‌ها لایه ارتباطی و کاتالیزور هستند؛ نه صرفاً یک برچسب دسته‌بندی» |
 | Planning Engine | «موتور برنامه‌ریزی باید خودش را با کاربر تطبیق دهد، بدون گرفتن کنترل» |
 
-## وضعیت پروژه
-
-- **مرحله فعلی:** آغاز دوره ۳ (UX، Feature Specs، Testing، Runbook)
-- **سند فعلی بعدی:** UX Principles & Design System
-- **زبان اصلی اسناد:** فارسی با اصطلاحات فنی انگلیسی
-
 ## آمار اسناد
 
-- **۱۱ سند تثبیت‌شده** در دو دوره
-- **~۲۰۰KB محتوای ساختاریافته**
+- **۱۴ سند تثبیت‌شده** در سه دوره
+- **~۳۵۰KB محتوای ساختاریافته**
 - **۷ ADR معماری** + **۴ ADR فنی**
 - **۳۰+ موجودیت داده** در ۳ گروه
 - **۱۱ سرویس API** با ۱۰۰+ endpoint
+- **۸ اصول طراحی UX** + **Design System کامل**
+- **۴ پرسونا** برای تست ADHD Usability
+- **۳ محیط** استقرار (Dev/Staging/Production)
+
+## وضعیت پروژه
+
+- **مرحله فعلی:** تکمیل مستندسازی پایه (۳ دوره)
+- **آینده:** Feature Specifications تفصیلی، User Flows، Physical Schema DDL، OpenAPI/Swagger
+- **زبان اصلی اسناد:** فارسی با اصطلاحات فنی انگلیسی
+
+## نقشه راه بعدی
+
+### اسناد قابل توسعه
+
+- Feature Specifications v1.0 (۰۶_FEATURE_SPECIFICATIONS) — مشخصات تفصیلی هر قابلیت
+- User Flows & Wireframes v1.0 (۰۳_UX_UX_RESEARCH) — جریان‌های کاربری
+- Physical Schema DDL v1.0 (۰۹_TECHNICAL_SPECIFICATIONS) — شمای فیزیکی PostgreSQL
+- OpenAPI/Swagger Specification — مستندات API قابل اجرا
+- Security Architecture v1.0 (۰۴_ARCHITECTURE) — معماری امنیت تفصیلی
+- ADRs تفصیلی — هر Architecture Decision Record به‌صورت جداگانه
+
+### فازهای توسعه محصول
+
+۱. ~~تعریف محصول~~ ✓
+۲. ~~معماری و فنی~~ ✓
+۳. ~~UX و تست~~ ✓
+۴. **توسعه MVP** (آینده)
+۵. قابلیت‌های اختصاصی ADHD
+۶. آزمایش با کاربران واقعی
+۷. عرضه و توسعه
 
 ## لایسنس
 

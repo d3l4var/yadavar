@@ -2,13 +2,29 @@
 
 این پوشه شامل اسناد معماری کلی سیستم، تصمیم‌های معماری (ADR) و الگوهای طراحی است.
 
+## اسناد موجود
+
+- [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلی سیستم  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | شامل ۷ ADR و ۹ الگوی معماری*
+
 ## اسناد برنامه‌ریزی‌شده
 
-- System Architecture Overview
-- Architecture Decision Records (ADRs)
-- Service Architecture & Boundaries
-- Security Architecture
-- Scalability & Performance Architecture
+- Architecture Decision Records (ADRs) — تدوین تفصیلی هر ADR
+- Service Architecture & Boundaries — جزئیات مرزبندی سرویس‌ها
+- Security Architecture — معماری امنیت تفصیلی
+- Scalability & Performance Architecture — معماری مقیاس‌پذیری
+
+## تصمیم‌های معماری تثبیت‌شده (ADRs)
+
+| # | عنوان | وضعیت |
+|---|---|---|
+| ADR-001 | انتخاب معماری Service-Oriented | تأییدشده |
+| ADR-002 | Labels به‌عنوان سرویس سراسری | تأییدشده |
+| ADR-003 | Planning Engine با Change Set | تأییدشده |
+| ADR-004 | تفکیک Event از Calendar Entry | تأییدشده |
+| ADR-005 | AI به‌عنوان افزاینده، نه وابستگی | تأییدشده |
+| ADR-006 | Privacy-by-Design | تأییدشده |
+| ADR-007 | Relations Service مستقل | تأییدشده |
 
 ## الزامات معماری ثبت‌شده
 
@@ -25,5 +41,5 @@
 
 ## وضعیت
 
-- **مرحله فعلی:** تدوین معماری پس از تکمیل اسناد ماژول‌ها
-- **وضعیت:** در انتظار
+- **مرحله فعلی:** تکمیل System Architecture v1.0
+- **سند بعدی:** Data Model & Schema v1.0 (۰۵_DATA_MODEL) → API Specification v1.0 (۰۹_TECHNICAL_SPECIFICATIONS)

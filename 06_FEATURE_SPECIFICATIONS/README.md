@@ -1,32 +1,66 @@
 # ۰۶ — مشخصات تفصیلی قابلیت‌ها
 
-این پوشه شامل مشخصات تفصیلی هر قابلیت (Feature Specification) با جزئیات پیاده‌سازی است.
+این پوشه مشخصات تفصیلی هر قابلیت (Feature Specification) را با جزئیات رفتاری، معیار موفقیت و فازبندی پوشش می‌دهد.
 
-## اسناد برنامه‌ریزی‌شده
+## اسناد موجود
 
-بر اساس ۱۰ قابلیت اختصاصی ADHD:
+- [Feature Specifications v1.0](./Feature_Specifications_v1.0.md) — مشخصات ۱۶ قابلیت در یک سند یکپارچه  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | F01-F16، ریشه علمی، رفتار دقیق، API، معیار موفقیت، فازبندی MVP*
 
-۱. [Quick Capture Specification](./F01_Quick_Capture.md)
-۲. [Brain Dump Specification](./F02_Brain_Dump.md)
-۳. [Smart Breakdown Specification](./F03_Smart_Breakdown.md)
-۴. [Time Awareness Specification](./F04_Time_Awareness.md)
-۵. [Focus Mode Specification](./F05_Focus_Mode.md)
-۶. [Gentle Reminders Specification](./F06_Gentle_Reminders.md)
-۷. [Replanning Specification](./F07_Replanning.md)
-۸. [Task Initiation & Start Assist Specification](./F08_Task_Initiation.md)
-۹. [Context Awareness Specification](./F09_Context_Awareness.md)
-۱۰. [Daily Review Specification](./F10_Daily_Review.md)
+## ساختار سند تثبیت‌شده
 
-## قابلیت‌های تکمیلی
+سند یکپارچه v1.0 جایگزین فایل‌های مجزای F01-F16 شد تا نگهداری و ارجاع متقابل آسان‌تر باشد. ساختار استاندارد هر قابلیت:
 
-- [Lifestyle & Social Discovery Specification](./F11_Lifestyle_Social_Discovery.md)
-- [Label-Driven Workflow Specification](./F12_Label_Driven_Workflow.md)
-- [Start Assist & Continue Assist Specification](./F13_Start_Continue_Assist.md)
-- [2-Minute Rule Specification](./F14_Two_Minute_Rule.md)
-- [Energy Matching Specification](./F15_Energy_Matching.md)
-- [Daily Note Specification](./F16_Daily_Note.md)
+| بخش | توضیح |
+|---|---|
+| **شناسنامه** | شناسه، نام، ماژول، اولویت، اصل مرتبط |
+| **مأموریت** | هدف قابلیت |
+| **ریشه علمی** | شواهد پژوهشی پشتیبان |
+| **رفتار دقیق** | سناریوها و جریان‌ها |
+| **قواعد UX** | قواعد طراحی |
+| **API** | endpoint‌های مرتبط |
+| **شاخص موفقیت** | معیارهای اندازه‌گیری |
+| **MVP / فازبندی** | کدام بخش در کدام فاز |
+
+## فهرست ۱۶ قابلیت
+
+### بخش اول — قابلیت‌های اختصاصی ADHD (F01-F10)
+
+| شناسه | قابلیت | ماژول | MVP |
+|---|---|---|---|
+| F01 | Quick Capture | Notes + Tasks | ضروری |
+| F02 | Brain Dump | Notes + Tasks | ضروری |
+| F03 | Smart Breakdown | Tasks | دستی در MVP |
+| F04 | Time Awareness | Calendar + Tasks | ضروری |
+| F05 | Focus Mode | سراسری | فاز ۲ |
+| F06 | Gentle Reminders | Notifications | پایه در MVP |
+| F07 | Replanning | Planning Engine | دستی در MVP |
+| F08 | Task Initiation (Start & Continue Assist) | Tasks | فاز ۲ |
+| F09 | Context Awareness | Planning Engine | فیلتر در MVP |
+| F10 | Daily Review | سراسری | فاز ۲ |
+
+### بخش دوم — قابلیت‌های تکمیلی (F11-F16)
+
+| شناسه | قابلیت | ماژول | MVP |
+|---|---|---|---|
+| F11 | Lifestyle & Social Discovery | Calendar | سطح ۱ در MVP |
+| F12 | Label-Driven Workflow | Labels | ساده در MVP |
+| F13 | 2-Minute Rule (Quick Wins) | Tasks | ضروری |
+| F14 | Energy Matching | Tasks + Planning | نسخه ساده در MVP |
+| F15 | Daily Note | Notes | ضروری |
+| F16 | Convert & Schedule | Notes → Tasks → Calendar | ضروری |
+
+## اصول سراسری قابلیت‌ها
+
+| اصل | اعمال در همه قابلیت‌ها |
+|---|---|
+| **بدون سرزنش** | زبان مثبت، فرصت بازگشت |
+| **اختیار کاربر** | هیچ تغییر مهمی بدون تأیید |
+| **قابل بازگشت** | Undo برای تغییرات خودکار |
+| **توضیح‌پذیری** | دلیل هر پیشنهاد مهم |
+| **کاهش بار شناختی** | حداقل تعامل، حداقل تصمیم |
 
 ## وضعیت
 
-- **مرحله فعلی:** تدوین اسناد قابلیت‌ها پس از تکمیل اسناد ماژول‌ها
-- **وضعیت:** در انتظار
+- **مرحله فعلی:** تکمیل Feature Specifications v1.0 (۱۶ قابلیت)
+- **گام بعدی:** توسعه MVP بر اساس اولویت‌های «ضروری» این سند + سفرهای بحرانی User Flows (UJ02، UJ03، UJ05، UJ07، UJ13)

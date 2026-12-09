@@ -26,7 +26,7 @@
 - **لایه لیبل‌ها و جریان‌ها (Labels & Workflows)** — لایه ارتباطی و کاتالیزور
 - **موتور برنامه‌ریزی هوشمند (Planning Engine)** — هسته هوشمند تطبیق
 
-## اسناد پروژه — کلیه دوره‌ها تکمیل شد ✓
+## اسناد پروژه — چهار دوره تکمیل شد ✓
 
 ### دوره ۱ — اسناد پایه محصول ✓
 
@@ -57,6 +57,16 @@
 | ۱۳ | [Testing & QA Strategy](./10_TESTING_QA/Testing_QA_Strategy_v1.0.md) | v1.0 | تثبیت شد |
 | ۱۴ | [Runbook & Deployment](./11_RUNBOOK/Runbook_Deployment_v1.0.md) | v1.0 | تثبیت شد |
 
+### دوره ۴ — اسناد قابل توسعه: قابلیت‌ها، جریان‌ها، شمای فیزیکی، قرارداد API و امنیت ✓
+
+| # | سند | نسخه | وضعیت |
+|---|---|---|---|
+| ۱۵ | [Feature Specifications](./06_FEATURE_SPECIFICATIONS/Feature_Specifications_v1.0.md) | v1.0 | تثبیت شد |
+| ۱۶ | [User Flows & Journeys](./03_UX_UX_RESEARCH/User_Flows_Journeys_v1.0.md) | v1.0 | تثبیت شد |
+| ۱۷ | [Physical Schema — PostgreSQL DDL](./09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md) | v1.0 | تثبیت شد |
+| ۱۸ | [OpenAPI Specification](./09_TECHNICAL_SPECIFICATIONS/openapi.yaml) | 3.0.3 | تثبیت شد |
+| ۱۹ | [Security Architecture](./04_ARCHITECTURE/Security_Architecture_v1.0.md) | v1.0 | تثبیت شد |
+
 ## ساختار اسناد
 
 ```
@@ -64,13 +74,13 @@ YADAVAR/
 ├── 00_PRODUCT/                  ✓ Product Vision & Scope v1.0
 ├── 01_RESEARCH/                 تحقیقات رقبا و شواهد علمی
 ├── 02_PRODUCT_DEFINITION/       ✓ ۶ سند ماژول‌ها
-├── 03_UX_UX_RESEARCH/           ✓ UX Principles & Design System v1.0
-├── 04_ARCHITECTURE/             ✓ System Architecture v1.0
+├── 03_UX_UX_RESEARCH/           ✓ UX Principles + User Flows & Journeys v1.0
+├── 04_ARCHITECTURE/             ✓ System Architecture + Security Architecture v1.0
 ├── 05_DATA_MODEL/               ✓ Data Model & Schema v1.0
-├── 06_FEATURE_SPECIFICATIONS/   مشخصات تفصیلی قابلیت‌ها (آینده)
+├── 06_FEATURE_SPECIFICATIONS/   ✓ Feature Specifications v1.0 (۱۶ قابلیت)
 ├── 07_AI_PLANNING_ENGINE/        موتور هوش مصنوعی (آینده)
 ├── 08_LABELS_WORKFLOWS/          سیستم لیبل (در ۰۲)
-├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API و Stack
+├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API Spec + Stack + Physical Schema DDL + OpenAPI
 ├── 10_TESTING_QA/               ✓ Testing & QA Strategy v1.0
 └── 11_RUNBOOK/                  ✓ Runbook & Deployment v1.0
 ```
@@ -107,41 +117,49 @@ YADAVAR/
 
 ## آمار اسناد
 
-- **۱۴ سند تثبیت‌شده** در سه دوره
-- **~۳۵۰KB محتوای ساختاریافته**
-- **۷ ADR معماری** + **۴ ADR فنی**
-- **۳۰+ موجودیت داده** در ۳ گروه
-- **۱۱ سرویس API** با ۱۰۰+ endpoint
-- **۸ اصول طراحی UX** + **Design System کامل**
-- **۴ پرسونا** برای تست ADHD Usability
+- **۱۹ سند تثبیت‌شده** در چهار دوره
+- **~۵۰۰KB محتوای ساختاریافته** (شامل OpenAPI و DDL اجرایی)
+- **۱۶ ADR:** ۷ معماری + ۴ فنی + ۵ امنیتی (S01-S05)
+- **۳۱ جدول فیزیکی + ۳۵ ENUM + ~۶۰ ایندکس** با DDL کامل PostgreSQL
+- **۱۱ سرویس API با قرارداد OpenAPI (۶۰+ operation، ۳۵ schema تایپ‌شده)**
+- **۱۶ قابلیت مشخصات‌داده‌شده (F01-F16)** با ماتریس فازبندی و معیار موفقیت
+- **۱۳ سفر کاربری (UJ01-UJ13)** با ۸ اصل طراحی جریان (P1-P8)
+- **۸ اصول طراحی UX + Design System کامل**
+- **۴ پرسونا + ۵ سفر بحرانی برای انتشار MVP**
 - **۳ محیط** استقرار (Dev/Staging/Production)
 
 ## وضعیت پروژه
 
-- **مرحله فعلی:** تکمیل مستندسازی پایه (۳ دوره)
-- **آینده:** Feature Specifications تفصیلی، User Flows، Physical Schema DDL، OpenAPI/Swagger
+- **مرحله فعلی:** تکمیل مستندسازی پایه و قابل توسعه (۴ دوره — ۱۹ سند)
+- **گام بعدی:** توسعه MVP بر اساس Feature Specifications، OpenAPI و Physical Schema
 - **زبان اصلی اسناد:** فارسی با اصطلاحات فنی انگلیسی
 
 ## نقشه راه بعدی
 
-### اسناد قابل توسعه
+### اسناد قابل توسعه — تکمیل شد ✓
 
-- Feature Specifications v1.0 (۰۶_FEATURE_SPECIFICATIONS) — مشخصات تفصیلی هر قابلیت
-- User Flows & Wireframes v1.0 (۰۳_UX_UX_RESEARCH) — جریان‌های کاربری
-- Physical Schema DDL v1.0 (۰۹_TECHNICAL_SPECIFICATIONS) — شمای فیزیکی PostgreSQL
-- OpenAPI/Swagger Specification — مستندات API قابل اجرا
-- Security Architecture v1.0 (۰۴_ARCHITECTURE) — معماری امنیت تفصیلی
-- ADRs تفصیلی — هر Architecture Decision Record به‌صورت جداگانه
+- ~~Feature Specifications v1.0~~ ✓ — مشخصات ۱۶ قابلیت (F01-F16) با معیار موفقیت و فازبندی
+- ~~User Flows & Journeys v1.0~~ ✓ — ۱۳ سفر کاربری با اصول P1-P8
+- ~~Physical Schema DDL v1.0~~ ✓ — ۳۱ جدول PostgreSQL با ایندکس، تریگر و View حریم خصوصی
+- ~~OpenAPI/Swagger Specification~~ ✓ — قرارداد اجرایی ۱۱ سرویس با schemaهای typed
+- ~~Security Architecture v1.0~~ ✓ — مدل تهدید STRIDE، رمزنگاری envelope، ۵ ADR امنیتی
+
+### اسناد آتی (اختیاری — پیش از MVP)
+
+- ADRهای تفصیلی — هر Architecture Decision Record به‌صورت جداگانه
+- Infrastructure as Code — تکمیل Runbook با IaC
+- Third-Party Integrations — یکپارچگی با تقویم ثالث و سرویس‌های Discovery
 
 ### فازهای توسعه محصول
 
 ۱. ~~تعریف محصول~~ ✓
 ۲. ~~معماری و فنی~~ ✓
 ۳. ~~UX و تست~~ ✓
-۴. **توسعه MVP** (آینده)
-۵. قابلیت‌های اختصاصی ADHD
-۶. آزمایش با کاربران واقعی
-۷. عرضه و توسعه
+۴. ~~اسناد قابل توسعه~~ ✓
+۵. **توسعه MVP** (گام بعدی)
+۶. قابلیت‌های اختصاصی ADHD
+۷. آزمایش با کاربران واقعی
+۸. عرضه و توسعه
 
 ## لایسنس
 

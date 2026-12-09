@@ -513,5 +513,56 @@ describe('Yadavar API (e2e)', () => {
         .expect(409);
       expect(conflict.body.error.code).toBe('CONFLICT_TIME');
     });
+
+  describe('brain dump (F02)', () => {
+    it('previews parsed lines without creating anything', async () => {
+      const before = await prisma.tasks.count({ where: { user_id: userId } });
+      const res = await request(http)
+        .post('/api/v1/capture/brain-dump')
+        .set(auth())
+        .send({ content: '- تماس با مدیر\nچرا این کار؟\nخرید نان', mode: 'preview' })
+        .expect(201);
+      expect(res.body.data.mode).toBe('preview');
+      expect(res.body.data.items.map((i: any) => i.suggested_type)).toEqual(['task', 'note', 'task']);
+      const after = await prisma.tasks.count({ where: { user_id: userId } });
+      expect(after).toBe(before);
+    });
+
+    it('creates the selected items and links them to one dump note', async () => {
+      const res = await request(http)
+        .post('/api/v1/capture/brain-dump')
+        .set(auth())
+        .send({
+          content: 'تماس با مدیر\nچرا این کار؟',
+          mode: 'create',
+          items: [
+            { text: 'تماس با مدیر', type: 'task' },
+            { text: 'چرا این کار؟', type: 'note' },
+          ],
+        })
+        .expect(201);
+      expect(res.body.data.created).toEqual({ tasks: 1, notes: 1 });
+      const dumpId = res.body.data.dump_note_id;
+      const taskId = res.body.data.tasks[0].id;
+      const noteId = res.body.data.notes[0].id;
+
+      const relation = await prisma.entity_relations.findFirst({
+        where: { source_entity_id: dumpId, target_entity_id: taskId, relation_type: 'NOTE_TO_TASK' },
+      });
+      expect(relation).toBeTruthy();
+      const link = await prisma.note_links.findFirst({ where: { source_note_id: dumpId, target_note_id: noteId } });
+      expect(link).toBeTruthy();
+      expect(link!.link_type).toBe('brain_dump');
+    });
+
+    it('rejects an empty selection', async () => {
+      const res = await request(http)
+        .post('/api/v1/capture/brain-dump')
+        .set(auth())
+        .send({ content: '   ', mode: 'create' })
+        .expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
   });
 });

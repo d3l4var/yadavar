@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  Brain,
   CalendarDays,
   CheckSquare,
   FileText,
@@ -15,6 +16,7 @@ import {
 import clsx from 'clsx';
 import { useAuth } from '../store/auth';
 import { QuickCapture } from './QuickCapture';
+import { BrainDump } from './BrainDump';
 
 const NAV = [
   { to: '/', label: 'امروز', icon: Home },
@@ -30,6 +32,7 @@ const NAV = [
 export default function Layout() {
   const { user, clear } = useAuth();
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [brainDumpOpen, setBrainDumpOpen] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const navigate = useNavigate();
 
@@ -86,9 +89,12 @@ export default function Layout() {
           </div>
         </div>
 
-        <button className="btn-primary mb-4 w-full" onClick={() => setCaptureOpen(true)} type="button">
+        <button className="btn-primary mb-2 w-full" onClick={() => setCaptureOpen(true)} type="button">
           <Zap size={16} /> ثبت سریع
           <kbd className="kbd bg-white/20 text-white">Ctrl K</kbd>
+        </button>
+        <button className="btn-ghost mb-4 w-full justify-start px-3 text-xs" onClick={() => setBrainDumpOpen(true)} type="button">
+          <Brain size={15} /> تخلیه ذهنی
         </button>
 
         {navItems}
@@ -134,6 +140,7 @@ export default function Layout() {
       </div>
 
       <QuickCapture open={captureOpen} onClose={() => setCaptureOpen(false)} />
+      <BrainDump open={brainDumpOpen} onClose={() => setBrainDumpOpen(false)} />
     </div>
   );
 }

@@ -324,7 +324,7 @@ export class NotesService {
   }
 
   /** Today's date key in the user's timezone (users.timezone), not the server's UTC day. */
-  private async todayKeyFor(userId: string): Promise<string> {
+  async todayKeyFor(userId: string): Promise<string> {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
     const timeZone = user?.timezone || 'UTC';
     try {

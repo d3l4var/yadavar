@@ -83,7 +83,7 @@ describe('CaptureService', () => {
   beforeEach(() => {
     tasks = { create: jest.fn().mockResolvedValue({ id: 'task-1', title: 'x', status: 'INBOX' }) };
     notes = { create: jest.fn().mockResolvedValue({ id: 'note-1', title: 'x' }) };
-    service = new CaptureService(tasks as never, notes as never);
+    service = new CaptureService(tasks as never, notes as never, prismaMock as never);
   });
 
   it('creates a task when the user says so', async () => {

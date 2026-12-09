@@ -1,0 +1,60 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { PrismaModule } from './common/prisma/prisma.module';
+import { RedisModule } from './common/redis/redis.module';
+import { CryptoModule } from './common/crypto/crypto.module';
+import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
+import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
+import { HealthController } from './health/health.controller';
+import { CalendarModule } from './calendar/calendar.module';
+import { TasksModule } from './tasks/tasks.module';
+import { NotesModule } from './notes/notes.module';
+import { EventsModule } from './events/events.module';
+import { LabelsModule } from './labels/labels.module';
+import { RelationsModule } from './relations/relations.module';
+import { PlanningModule } from './planning/planning.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { CaptureModule } from './capture/capture.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    JwtModule.registerAsync({
+      global: true,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'),
+      }),
+    }),
+    // Rate limits from API Specification §17 / Security Architecture §10.2.
+    // Defaults apply to authenticated traffic; auth/capture/planning override them.
+    ThrottlerModule.forRoot([
+      { name: 'minute', ttl: 60_000, limit: 100 },
+      { name: 'hour', ttl: 3_600_000, limit: 5_000 },
+    ]),
+    PrismaModule,
+    RedisModule,
+    CryptoModule,
+    AuthModule,
+    UsersModule,
+    CalendarModule,
+    TasksModule,
+    NotesModule,
+    EventsModule,
+    LabelsModule,
+    RelationsModule,
+    PlanningModule,
+    NotificationsModule,
+    CaptureModule,
+  ],
+  controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class AppModule {}

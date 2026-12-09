@@ -1,0 +1,336 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { ResponseInterceptor } from '../src/common/http/response.interceptor';
+import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
+import { PrismaService } from '../src/common/prisma/prisma.service';
+
+const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://yadavar:yadavar_dev_pw@127.0.0.1:5432/yadavar_test';
+
+describe('Yadavar API (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let http: any;
+  let token = '';
+  let userId = '';
+  let calendarId = '';
+
+  const auth = () => ({ Authorization: `Bearer ${token}` });
+  const email = `e2e-${Date.now()}@yadavar.test`;
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_DB;
+    process.env.JWT_SECRET = 'e2e-secret-0123456789abcdef0123456789';
+    process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: ['health'] });
+    app.useGlobalInterceptors(new ResponseInterceptor());
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.init();
+    http = app.getHttpServer();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  describe('auth', () => {
+    it('rejects unauthenticated requests', async () => {
+      const res = await request(http).get('/api/v1/tasks').expect(401);
+      expect(res.body.error.code).toBe('AUTH_REQUIRED');
+    });
+
+    it('registers a user and bootstraps calendar + planning profile', async () => {
+      const res = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email, password: 'Passw0rd!123', display_name: 'E2E' })
+        .expect(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.access_token).toBeTruthy();
+      token = res.body.data.access_token;
+      userId = res.body.data.user.id;
+
+      const cals = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+      expect(cals.body.data.length).toBe(1);
+      calendarId = cals.body.data[0].id;
+
+      const profiles = await request(http).get('/api/v1/calendar/planning-profiles').set(auth()).expect(200);
+      expect(profiles.body.data[0].is_active).toBe(true);
+      expect(profiles.body.data[0].autonomy_policies.length).toBeGreaterThan(0);
+    });
+
+    it('rejects duplicate registration', async () => {
+      const res = await request(http).post('/api/v1/auth/register').send({ email, password: 'Passw0rd!123' }).expect(409);
+      expect(res.body.error.code).toBe('CONFLICT_STATUS');
+    });
+
+    it('rejects a wrong password', async () => {
+      await request(http).post('/api/v1/auth/login').send({ email, password: 'wrong-password' }).expect(401);
+    });
+
+    it('refreshes and rotates tokens', async () => {
+      const login = await request(http).post('/api/v1/auth/login').send({ email, password: 'Passw0rd!123' }).expect(200);
+      const rt = login.body.data.refresh_token;
+      const refreshed = await request(http).post('/api/v1/auth/refresh').send({ refresh_token: rt }).expect(200);
+      expect(refreshed.body.data.access_token).toBeTruthy();
+      await request(http).post('/api/v1/auth/refresh').send({ refresh_token: rt }).expect(401);
+    });
+  });
+
+  describe('tasks', () => {
+    let taskId = '';
+
+    it('creates a task with title only (Quick Capture rule)', async () => {
+      const res = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'تماس با تأمین‌کننده' }).expect(201);
+      expect(res.body.data.status).toBe('INBOX');
+      expect(res.body.data.title).toBe('تماس با تأمین‌کننده');
+      taskId = res.body.data.id;
+    });
+
+    it('starts and completes a task, recording actual duration', async () => {
+      await request(http).post(`/api/v1/tasks/${taskId}/start`).set(auth()).expect(201);
+      const res = await request(http).post(`/api/v1/tasks/${taskId}/complete`).set(auth()).send({ actual_duration_minutes: 12 }).expect(201);
+      expect(res.body.data.status).toBe('COMPLETED');
+      expect(res.body.data.completed_at).toBeTruthy();
+      expect(res.body.data.actual_duration_minutes).toBe(12);
+    });
+
+    it('lists quick wins (<= 2 minutes)', async () => {
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'پاسخ سریع', estimated_duration_minutes: 2 }).expect(201);
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار طولانی', estimated_duration_minutes: 60 }).expect(201);
+      const res = await request(http).get('/api/v1/tasks/quick-wins').set(auth()).expect(200);
+      expect(res.body.data.quick_wins.map((t: any) => t.title)).toEqual(['پاسخ سریع']);
+    });
+
+    it('filters next actions by context', async () => {
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'خرید نان', context: 'outside' }).expect(201);
+      const res = await request(http).get('/api/v1/tasks/next-actions?context=outside').set(auth()).expect(200);
+      expect(res.body.data.next_actions.every((t: any) => t.context === 'outside')).toBe(true);
+    });
+
+    it('breaks a task down manually and proposes steps without AI', async () => {
+      const t = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'گزارش بزرگ', estimated_duration_minutes: 120 }).expect(201);
+      const manual = await request(http)
+        .post(`/api/v1/tasks/${t.body.data.id}/breakdown`)
+        .set(auth())
+        .send({ mode: 'manual', subtasks: [{ title: 'بخش اول' }, { title: 'بخش دوم' }] })
+        .expect(201);
+      expect(manual.body.data.subtasks).toHaveLength(2);
+      const proposed = await request(http).post(`/api/v1/tasks/${t.body.data.id}/breakdown`).set(auth()).send({ mode: 'ai_suggested' }).expect(201);
+      expect(proposed.body.data.requires_confirmation).toBe(true);
+      expect(proposed.body.data.proposed_subtasks.length).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  describe('notes & privacy', () => {
+    it('encrypts PRIVATE note content at rest and excludes it from search', async () => {
+      const res = await request(http)
+        .post('/api/v1/notes')
+        .set(auth())
+        .send({ content: 'راز مهم: کد کیف پول', privacy_level: 'PRIVATE' })
+        .expect(201);
+      const noteId = res.body.data.id;
+      expect(res.body.data.content).toBe('راز مهم: کد کیف پول');
+
+      const row = await prisma.notes.findUnique({ where: { id: noteId } });
+      expect(row!.content.startsWith('enc:v1:')).toBe(true);
+      expect(row!.content).not.toContain('کیف پول');
+      expect(row!.ai_analysis_enabled).toBe(false);
+
+      const search = await request(http).get('/api/v1/notes/search').query({ q: 'کیف' }).set(auth()).expect(200);
+      expect(search.body.data).toEqual([]);
+    });
+
+    it('drops AI analysis when a note becomes PRIVATE', async () => {
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'یادداشت عمومی' }).expect(201);
+      await prisma.note_ai_analysis.create({
+        data: { note_id: note.body.data.id, analysis_type: 'SUMMARY', result: { summary: 'x' }, confidence: 0.9 },
+      });
+      await request(http).patch(`/api/v1/notes/${note.body.data.id}`).set(auth()).send({ privacy_level: 'PRIVATE' }).expect(200);
+      const count = await prisma.note_ai_analysis.count({ where: { note_id: note.body.data.id } });
+      expect(count).toBe(0);
+    });
+
+    it('converts a note into a task with a relation', async () => {
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'باید با تأمین‌کننده تماس بگیرم' }).expect(201);
+      const res = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/convert-to-task`)
+        .set(auth())
+        .send({ selected_text: 'باید با تأمین‌کننده تماس بگیرم', title: 'تماس' })
+        .expect(201);
+      expect(res.body.data.task.id).toBeTruthy();
+      const rel = await prisma.entity_relations.findFirst({ where: { source_entity_id: note.body.data.id, relation_type: 'NOTE_TO_TASK' } });
+      expect(rel).toBeTruthy();
+    });
+
+    it('returns a daily note for a date', async () => {
+      const res = await request(http).get('/api/v1/notes/daily/2026-12-09').set(auth()).expect(200);
+      expect(res.body.data.title).toContain('یادداشت روزانه');
+    });
+  });
+
+  describe('calendar & fixed commitments', () => {
+    let entryId = '';
+
+    it('creates an entry and records CREATE history', async () => {
+      const res = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FIXED_COMMITMENT',
+          title: 'جلسه مهم',
+          start_at: '2026-12-10T09:00:00Z',
+          end_at: '2026-12-10T10:00:00Z',
+        })
+        .expect(201);
+      entryId = res.body.data.id;
+      const history = await request(http).get(`/api/v1/calendar/entries/${entryId}/history`).set(auth()).expect(200);
+      expect(history.body.data[0].action).toBe('CREATE');
+    });
+
+    it('blocks moving a fixed commitment without confirmation', async () => {
+      const res = await request(http)
+        .patch(`/api/v1/calendar/entries/${entryId}`)
+        .set(auth())
+        .send({ start_at: '2026-12-10T11:00:00Z', end_at: '2026-12-10T12:00:00Z' })
+        .expect(422);
+      expect(res.body.error.code).toBe('AUTONOMY_VIOLATION');
+    });
+
+    it('moves it when the user confirms', async () => {
+      const res = await request(http)
+        .patch(`/api/v1/calendar/entries/${entryId}`)
+        .set(auth())
+        .send({ start_at: '2026-12-10T11:00:00Z', end_at: '2026-12-10T12:00:00Z', requires_confirmation: true })
+        .expect(200);
+      expect(new Date(res.body.data.start_at).toISOString()).toBe('2026-12-10T11:00:00.000Z');
+      const history = await request(http).get(`/api/v1/calendar/entries/${entryId}/history`).set(auth()).expect(200);
+      expect(history.body.data[0].action).toBe('MOVE');
+    });
+  });
+
+  describe('planning engine', () => {
+    it('generates an auto-approved change set, applies it and undoes it', async () => {
+      const entry = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'مطالعه',
+          start_at: new Date(Date.now() + 2 * 36e5).toISOString(),
+          end_at: new Date(Date.now() + 3 * 36e5).toISOString(),
+        })
+        .expect(201);
+      const before = new Date(entry.body.data.start_at).getTime();
+
+      const cs = await request(http)
+        .post('/api/v1/planning/generate-change-set')
+        .set(auth())
+        .send({ trigger_type: 'DELAY', context: { delay_minutes: 30 } })
+        .expect(201);
+      expect(cs.body.data.status).toBe('AUTO_APPROVED');
+      expect(cs.body.data.changes.length).toBeGreaterThan(0);
+      expect(cs.body.data.changes[0].reason).toBeTruthy();
+
+      const applied = await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/apply-auto`).set(auth()).expect(201);
+      expect(applied.body.data.status).toBe('APPLIED');
+
+      const moved = await prisma.calendar_entries.findUnique({ where: { id: entry.body.data.id } });
+      expect(moved!.start_at.getTime()).toBe(before + 30 * 60000);
+      expect(moved!.origin).toBe('planning_engine');
+
+      const undone = await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(201);
+      expect(undone.body.data.impact_analysis.undone).toBe(true);
+      const restored = await prisma.calendar_entries.findUnique({ where: { id: entry.body.data.id } });
+      expect(restored!.start_at.getTime()).toBe(before);
+    });
+
+    it('returns a context snapshot', async () => {
+      const res = await request(http).get('/api/v1/planning/context?energy_level=low').set(auth()).expect(200);
+      expect(res.body.data.time_context).toBeTruthy();
+      expect(res.body.data.capacity_context.free_minutes_today).toBeGreaterThanOrEqual(0);
+      expect(res.body.data.energy_context.current_energy_level).toBe('LOW');
+    });
+  });
+
+  describe('labels, events, capture', () => {
+    it('creates, assigns and lists label entities', async () => {
+      const label = await request(http).post('/api/v1/labels').set(auth()).send({ name: 'کاری', family: 'CONTEXT' }).expect(201);
+      const task = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار برچسب‌دار' }).expect(201);
+      await request(http)
+        .post(`/api/v1/labels/${label.body.data.id}/assign`)
+        .set(auth())
+        .send({ entity_type: 'TASK', entity_id: task.body.data.id })
+        .expect(201);
+      const entities = await request(http).get(`/api/v1/labels/${label.body.data.id}/entities`).set(auth()).expect(200);
+      expect(entities.body.data.entities.tasks).toHaveLength(1);
+    });
+
+    it('creates an event that appears on the calendar and confirms it', async () => {
+      const res = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'جلسه با تیم',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          start_at: '2026-12-12T10:00:00Z',
+          end_at: '2026-12-12T11:00:00Z',
+        })
+        .expect(201);
+      expect(res.body.data.calendar_entry_id).toBeTruthy();
+      const confirmed = await request(http).post(`/api/v1/events/${res.body.data.id}/confirm`).set(auth()).expect(201);
+      expect(confirmed.body.data.commitment_status).toBe('CONFIRMED');
+      const entry = await prisma.calendar_entries.findUnique({ where: { id: res.body.data.calendar_entry_id } });
+      expect(entry!.entry_type).toBe('FIXED_COMMITMENT');
+    });
+
+    it('decides suggested events: accept creates an event, reject and save-for-later do not', async () => {
+      const make = (title: string) =>
+        prisma.suggested_events.create({
+          data: {
+            user_id: userId,
+            source: 'discovery',
+            title,
+            category: 'exhibition',
+            start_at: new Date('2026-12-20T16:00:00Z'),
+            end_at: new Date('2026-12-20T18:00:00Z'),
+            discovery_metadata: { match_score: 0.8 },
+          },
+        });
+      const [a, b, c] = await Promise.all([make('پیشنهاد الف'), make('پیشنهاد ب'), make('پیشنهاد ج')]);
+
+      const list = await request(http).get('/api/v1/events/suggested').set(auth()).expect(200);
+      expect(list.body.data.length).toBeGreaterThanOrEqual(3);
+
+      const accepted = await request(http).post(`/api/v1/events/suggested/${a.id}/accept`).set(auth()).expect(201);
+      expect(accepted.body.data.event.id).toBeTruthy();
+
+      const rejected = await request(http).post(`/api/v1/events/suggested/${b.id}/reject`).set(auth()).expect(201);
+      expect(rejected.body.data.decision).toBe('REJECTED');
+
+      const saved = await request(http).post(`/api/v1/events/suggested/${c.id}/save-for-later`).set(auth()).expect(201);
+      expect(saved.body.data.decision).toBe('SAVED_FOR_LATER');
+
+      const row = await prisma.suggested_events.findUnique({ where: { id: a.id } });
+      expect(row!.user_decision).toBe('ACCEPTED');
+    });
+
+    it('captures a short thought as a task and a long one as a note', async () => {
+      const task = await request(http).post('/api/v1/capture').set(auth()).send({ content: 'تماس با مدیر' }).expect(201);
+      expect(task.body.data.entity_type).toBe('TASK');
+      const note = await request(http)
+        .post('/api/v1/capture')
+        .set(auth())
+        .send({ content: 'خط اول\nخط دوم\nخط سوم', suggested_type: 'note' })
+        .expect(201);
+      expect(note.body.data.entity_type).toBe('NOTE');
+    });
+  });
+});

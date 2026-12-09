@@ -1,0 +1,57 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ApproveChangeSetSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
+import { Throttle } from '@nestjs/throttler';
+import { ZodValidationPipe } from '../common/http/zod.pipe';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+
+// Planning Engine is compute-heavy: 30/min — 1,000/h (API Spec §17.1)
+@Throttle({ minute: { limit: 30, ttl: 60_000 }, hour: { limit: 1_000, ttl: 3_600_000 } })
+@Controller('planning')
+export class PlanningController {
+  constructor(private readonly planning: PlanningService) {}
+
+  @Post('generate-change-set')
+  generate(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(GenerateChangeSetSchema)) body: any) {
+    return this.planning.generateChangeSet(user.userId, body);
+  }
+
+  @Get('change-sets')
+  list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
+    return this.planning.listChangeSets(user.userId, status);
+  }
+
+  @Get('change-sets/:id')
+  get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.planning.getChangeSet(user.userId, id);
+  }
+
+  @Post('change-sets/:id/approve')
+  approve(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ApproveChangeSetSchema)) body: any) {
+    return this.planning.approve(user.userId, id, body.approved_changes);
+  }
+
+  @Post('change-sets/:id/reject')
+  reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.planning.reject(user.userId, id);
+  }
+
+  @Post('change-sets/:id/apply-auto')
+  applyAuto(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.planning.applyAuto(user.userId, id);
+  }
+
+  @Post('change-sets/:id/undo')
+  undo(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.planning.undo(user.userId, id);
+  }
+
+  @Get('context')
+  context(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
+    return this.planning.context(user.userId, q);
+  }
+
+  @Get('suggest-style')
+  suggestStyle(@CurrentUser() user: AuthUser) {
+    return this.planning.suggestStyle(user.userId);
+  }
+}

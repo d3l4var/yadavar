@@ -1,0 +1,241 @@
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { AppError } from '../common/http/app-error';
+import { LabelsService } from '../labels/labels.service';
+import { CalendarService } from '../calendar/calendar.service';
+import { resolveLimit } from '../common/pagination';
+
+export const EventCreateSchema = z.object({
+  title: z.string().min(1).max(200),
+  description: z.string().optional(),
+  origin: z.enum(['PERSONAL', 'EXTERNAL', 'SUGGESTED']).optional(),
+  event_type: z.string().min(1).max(50),
+  commitment_status: z.enum(['TENTATIVE', 'CONFIRMED']).optional(),
+  start_at: z.coerce.date().optional(),
+  end_at: z.coerce.date().optional(),
+  all_day: z.boolean().optional(),
+  location: z.string().max(200).optional(),
+  calendar_id: z.string().uuid().optional(),
+  attendees: z.array(z.object({ name: z.string().min(1), email: z.string().email().optional() })).optional(),
+  label_ids: z.array(z.string().uuid()).optional(),
+});
+
+export const EventUpdateSchema = EventCreateSchema.partial().extend({
+  requires_confirmation: z.boolean().optional(),
+  status: z.enum(['SUGGESTED', 'TENTATIVE', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELED', 'ARCHIVED']).optional(),
+});
+
+export const AddToCalendarSchema = z.object({ calendar_id: z.string().uuid().optional() });
+export const PreparationSchema = z.object({ template_type: z.string().min(1).max(50), is_enabled: z.boolean().optional() });
+
+@Injectable()
+export class EventsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly labels: LabelsService,
+    private readonly calendar: CalendarService,
+  ) {}
+
+  async list(userId: string, q: Record<string, string | undefined>) {
+    const rows = await this.prisma.events.findMany({
+      where: {
+        user_id: userId,
+        ...(q.origin ? { origin: q.origin as any } : {}),
+        ...(q.commitment_status ? { commitment_status: q.commitment_status as any } : {}),
+        ...(q.status ? { status: q.status as any } : {}),
+        ...(q.start_date ? { start_at: { gte: new Date(q.start_date) } } : {}),
+        ...(q.end_date ? { start_at: { lte: new Date(q.end_date) } } : {}),
+        ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'EVENT' } } } : {}),
+      },
+      orderBy: [{ start_at: 'asc' }, { created_at: 'desc' }],
+      take: resolveLimit(q, 100),
+      include: { event_attendees: true },
+    });
+    const labelMap = await this.labels.labelsFor('EVENT', rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, labels: labelMap.get(r.id) ?? [] }));
+  }
+
+  async get(userId: string, id: string) {
+    const row = await this.prisma.events.findFirst({
+      where: { id, user_id: userId },
+      include: { event_attendees: true, event_preparations: true, event_followups: true },
+    });
+    if (!row) throw AppError.notFound('Event', id);
+    const labelMap = await this.labels.labelsFor('EVENT', [id]);
+    return { ...row, labels: labelMap.get(id) ?? [] };
+  }
+
+  async create(userId: string, dto: any) {
+    if (dto.start_at && dto.end_at && dto.end_at <= dto.start_at) throw AppError.validation('end_at must be > start_at');
+    const event = await this.prisma.events.create({
+      data: {
+        user_id: userId,
+        title: dto.title,
+        description: dto.description ?? null,
+        origin: dto.origin ?? 'PERSONAL',
+        event_type: dto.event_type,
+        commitment_status: dto.commitment_status ?? 'TENTATIVE',
+        status: dto.commitment_status === 'CONFIRMED' ? 'CONFIRMED' : 'TENTATIVE',
+        start_at: dto.start_at ?? null,
+        end_at: dto.end_at ?? null,
+        all_day: dto.all_day ?? false,
+        location: dto.location ?? null,
+        ...(dto.attendees?.length
+          ? { event_attendees: { create: dto.attendees.map((a: any) => ({ name: a.name, email: a.email ?? null })) } }
+          : {}),
+      },
+      include: { event_attendees: true },
+    });
+    await this.labels.assignMany(userId, dto.label_ids, 'EVENT', event.id);
+
+    // An event with a concrete time appears on the calendar immediately (ADR-004 keeps the entities separate).
+    if (event.start_at && event.end_at) {
+      await this.attachCalendarEntry(userId, event, dto.calendar_id);
+    }
+    return this.get(userId, event.id);
+  }
+
+  async update(userId: string, id: string, dto: any) {
+    const current = await this.get(userId, id);
+    if (
+      current.commitment_status === 'CONFIRMED' &&
+      dto.commitment_status === 'TENTATIVE' &&
+      !dto.requires_confirmation
+    ) {
+      throw AppError.autonomy('Downgrading a confirmed commitment requires explicit confirmation', {
+        event_id: id,
+        required_action: 'user_approval',
+      });
+    }
+    const start = dto.start_at ?? current.start_at;
+    const end = dto.end_at ?? current.end_at;
+    if (start && end && end <= start) throw AppError.validation('end_at must be > start_at');
+
+    await this.prisma.events.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.event_type !== undefined ? { event_type: dto.event_type } : {}),
+        ...(dto.commitment_status !== undefined ? { commitment_status: dto.commitment_status } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.start_at !== undefined ? { start_at: dto.start_at } : {}),
+        ...(dto.end_at !== undefined ? { end_at: dto.end_at } : {}),
+        ...(dto.all_day !== undefined ? { all_day: dto.all_day } : {}),
+        ...(dto.location !== undefined ? { location: dto.location } : {}),
+      },
+    });
+    await this.labels.replaceMany(userId, dto.label_ids, 'EVENT', id);
+
+    const updated = await this.get(userId, id);
+    if (updated.calendar_entry_id && (dto.start_at || dto.end_at)) {
+      await this.calendar.updateEntry(userId, updated.calendar_entry_id, { start_at: updated.start_at, end_at: updated.end_at });
+    }
+    return updated;
+  }
+
+  async remove(userId: string, id: string) {
+    const event = await this.get(userId, id);
+    if (event.calendar_entry_id) {
+      await this.calendar.deleteEntry(userId, event.calendar_entry_id).catch(() => undefined);
+    }
+    await this.prisma.events.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async confirm(userId: string, id: string) {
+    await this.get(userId, id);
+    const event = await this.prisma.events.update({
+      where: { id },
+      data: { commitment_status: 'CONFIRMED', status: 'CONFIRMED' },
+    });
+    if (event.calendar_entry_id) {
+      await this.prisma.calendar_entries.update({ where: { id: event.calendar_entry_id }, data: { entry_type: 'FIXED_COMMITMENT' } });
+    }
+    return this.get(userId, id);
+  }
+
+  async cancel(userId: string, id: string) {
+    await this.get(userId, id);
+    const event = await this.prisma.events.update({ where: { id }, data: { status: 'CANCELED', canceled_at: new Date() } });
+    if (event.calendar_entry_id) {
+      await this.calendar.deleteEntry(userId, event.calendar_entry_id).catch(() => undefined);
+    }
+    return this.get(userId, id);
+  }
+
+  async addToCalendar(userId: string, id: string, dto: any) {
+    const event = await this.get(userId, id);
+    if (event.calendar_entry_id) return this.calendar.getEntry(userId, event.calendar_entry_id);
+    if (!event.start_at || !event.end_at) throw AppError.validation('Event has no start/end time to schedule');
+    return this.attachCalendarEntry(userId, event, dto?.calendar_id);
+  }
+
+  private async attachCalendarEntry(userId: string, event: any, calendarId?: string) {
+    const cal = calendarId ? await this.calendar.assertCalendar(userId, calendarId) : (await this.calendar.listCalendars(userId))[0];
+    if (!cal) throw AppError.validation('No calendar available for user');
+    const entry = await this.calendar.createEntry(userId, {
+      calendar_id: cal.id,
+      entry_type: event.commitment_status === 'CONFIRMED' ? 'FIXED_COMMITMENT' : 'FLEXIBLE_ACTIVITY',
+      title: event.title,
+      description: event.description ?? undefined,
+      start_at: event.start_at,
+      end_at: event.end_at,
+      all_day: event.all_day,
+      location: event.location ?? undefined,
+    });
+    await this.prisma.calendar_entries.update({
+      where: { id: entry.id },
+      data: { source_entity_type: 'EVENT', source_entity_id: event.id },
+    });
+    await this.prisma.events.update({ where: { id: event.id }, data: { calendar_entry_id: entry.id } });
+    return this.calendar.getEntry(userId, entry.id);
+  }
+
+  // ---------- Suggested events (F11) ----------
+  async suggested(userId: string) {
+    return this.prisma.suggested_events.findMany({
+      where: { user_id: userId, user_decision: { in: ['PENDING', 'SAVED_FOR_LATER'] } },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
+  async decideSuggested(userId: string, id: string, decision: 'ACCEPTED' | 'REJECTED' | 'SAVED_FOR_LATER') {
+    const s = await this.prisma.suggested_events.findFirst({ where: { id, user_id: userId } });
+    if (!s) throw AppError.notFound('SuggestedEvent', id);
+    await this.prisma.suggested_events.update({ where: { id }, data: { user_decision: decision, decided_at: new Date() } });
+    if (decision !== 'ACCEPTED') return { decision, suggested_event_id: id };
+
+    const event = await this.create(userId, {
+      title: s.title,
+      description: s.description ?? undefined,
+      origin: 'EXTERNAL',
+      event_type: s.category,
+      commitment_status: 'TENTATIVE',
+      start_at: s.start_at,
+      end_at: s.end_at,
+      location: s.location ?? undefined,
+    });
+    return { decision, suggested_event_id: id, event };
+  }
+
+  // ---------- Preparation / follow-up ----------
+  async addPreparation(userId: string, id: string, dto: any) {
+    await this.get(userId, id);
+    return this.prisma.event_preparations.upsert({
+      where: { event_id_template_type: { event_id: id, template_type: dto.template_type } },
+      create: { event_id: id, template_type: dto.template_type, is_enabled: dto.is_enabled ?? true },
+      update: { is_enabled: dto.is_enabled ?? true },
+    });
+  }
+
+  async addFollowup(userId: string, id: string, dto: any) {
+    await this.get(userId, id);
+    return this.prisma.event_followups.upsert({
+      where: { event_id_template_type: { event_id: id, template_type: dto.template_type } },
+      create: { event_id: id, template_type: dto.template_type, is_enabled: dto.is_enabled ?? true },
+      update: { is_enabled: dto.is_enabled ?? true },
+    });
+  }
+}

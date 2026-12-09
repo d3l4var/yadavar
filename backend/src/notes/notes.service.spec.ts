@@ -1,0 +1,118 @@
+import { NotesService } from './notes.service';
+import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
+
+/** Unit tests for NotesService — Testing & QA Strategy §5.3 (Notes Service). */
+describe('NotesService', () => {
+  let service: NotesService;
+  let prisma: PrismaMock;
+  let labels: { labelsFor: jest.Mock; assignMany: jest.Mock };
+  let crypto: { encrypt: jest.Mock; decrypt: jest.Mock; isEncrypted: jest.Mock };
+  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock };
+  let tasks: { create: jest.Mock };
+
+  const USER = '11111111-1111-1111-1111-111111111111';
+  const NOTE = '55555555-5555-5555-5555-555555555555';
+
+  beforeEach(() => {
+    prisma = prismaMock();
+    labels = { labelsFor: jest.fn().mockResolvedValue(new Map()), assignMany: jest.fn().mockResolvedValue(undefined) };
+    crypto = {
+      encrypt: jest.fn((v: string) => `enc:v1:stub:${v}`),
+      decrypt: jest.fn((v: string) => v.replace('enc:v1:stub:', '')),
+      isEncrypted: jest.fn((v: string) => typeof v === 'string' && v.startsWith('enc:v1:')),
+    };
+    calendar = { createEntry: jest.fn(), getEntry: jest.fn() };
+    tasks = { create: jest.fn() };
+    service = new NotesService(prisma as never, labels as never, crypto as never, calendar as never, tasks as never);
+  });
+
+  afterEach(() => resetPrismaMock(prisma));
+
+  describe('create — content-only capture (F01/F15)', () => {
+    it('accepts content alone and derives the title from the first line', async () => {
+      prisma.notes.create.mockImplementation(async ({ data }: any) => ({ id: NOTE, ...data }));
+      prisma.notes.findFirst.mockImplementation(async () => ({ id: NOTE, title: 'خط اول', content: 'خط اول\nخط دوم', privacy_level: 'PUBLIC' }));
+      prisma.note_links.findMany.mockResolvedValue([]);
+      prisma.attachments.findMany.mockResolvedValue([]);
+
+      const note = await service.create(USER, { content: 'خط اول\nخط دوم' });
+
+      expect(note.title).toBe('خط اول');
+      expect(prisma.notes.create.mock.calls[0][0].data).toMatchObject({
+        user_id: USER,
+        content: 'خط اول\nخط دوم',
+        privacy_level: 'PUBLIC',
+        ai_analysis_enabled: true,
+      });
+    });
+
+    it('encrypts content and disables AI analysis for PRIVATE notes', async () => {
+      prisma.notes.create.mockImplementation(async ({ data }: any) => ({ id: NOTE, ...data }));
+      prisma.notes.findFirst.mockImplementation(async () => ({ id: NOTE, title: 'x', content: 'enc:v1:stub:محرمانه', privacy_level: 'PRIVATE' }));
+      prisma.note_links.findMany.mockResolvedValue([]);
+      prisma.attachments.findMany.mockResolvedValue([]);
+
+      await service.create(USER, { content: 'محرمانه', privacy_level: 'PRIVATE' });
+
+      expect(crypto.encrypt).toHaveBeenCalledWith('محرمانه');
+      const data = prisma.notes.create.mock.calls[0][0].data;
+      expect(data.content).toBe('enc:v1:stub:محرمانه');
+      expect(data.ai_analysis_enabled).toBe(false);
+    });
+
+    it('files a daily note in the daily folder with the JOURNAL template', async () => {
+      prisma.note_folders.findFirst.mockResolvedValue({ id: 'folder-daily', name: 'یادداشت‌های روزانه' });
+      prisma.notes.create.mockImplementation(async ({ data }: any) => ({ id: NOTE, ...data }));
+      prisma.notes.findFirst.mockImplementation(async () => ({ id: NOTE, title: 'روزانه', content: 'متن' }));
+      prisma.note_links.findMany.mockResolvedValue([]);
+      prisma.attachments.findMany.mockResolvedValue([]);
+
+      await service.create(USER, { content: 'متن', daily_note: true });
+
+      const data = prisma.notes.create.mock.calls[0][0].data;
+      expect(data.template_type).toBe('JOURNAL');
+      expect(data.folder_id).toBe('folder-daily');
+    });
+  });
+
+  describe('search', () => {
+    it('returns an empty list for a blank query without hitting the database', async () => {
+      await expect(service.search(USER, '   ')).resolves.toEqual([]);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('excludes PRIVATE notes from full-text search', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ id: NOTE, title: 'یادداشت', content: 'متن آزمون', sim: 0.9 }]);
+
+      const rows = await service.search(USER, 'آزمون');
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ note_id: NOTE, title: 'یادداشت' });
+      // the SQL template is passed as a tagged template; its text must filter private notes
+      const sql = (prisma.$queryRaw.mock.calls[0][0] as unknown as string[]).join('?');
+      expect(sql).toContain("privacy_level <> 'PRIVATE'");
+    });
+  });
+
+  describe('convertToTask (F16 — Convert & Schedule)', () => {
+    it('creates a task and a NOTE_TO_TASK relation in one call', async () => {
+      prisma.notes.findFirst.mockResolvedValue({ id: NOTE, title: 'یادداشت', content: 'متن', privacy_level: 'PUBLIC' });
+      prisma.note_links.findMany.mockResolvedValue([]);
+      prisma.attachments.findMany.mockResolvedValue([]);
+      tasks.create.mockResolvedValue({ id: 'task-1', title: 'خرید شیر' });
+      prisma.entity_relations.create.mockResolvedValue({ id: 'rel-1' });
+
+      const result = await service.convertToTask(USER, NOTE, { selected_text: 'خرید شیر' });
+
+      expect(tasks.create).toHaveBeenCalledWith(USER, expect.objectContaining({ title: 'خرید شیر' }));
+      expect(prisma.entity_relations.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          relation_type: 'NOTE_TO_TASK',
+          source_entity_id: NOTE,
+          target_entity_id: 'task-1',
+        }),
+      });
+      expect(result).toEqual({ task: { id: 'task-1', title: 'خرید شیر' }, note_id: NOTE });
+    });
+  });
+});

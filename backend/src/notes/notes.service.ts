@@ -1,0 +1,313 @@
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { AppError } from '../common/http/app-error';
+import { LabelsService } from '../labels/labels.service';
+import { CryptoService } from '../common/crypto/crypto.service';
+import { CalendarService } from '../calendar/calendar.service';
+import { TasksService } from '../tasks/tasks.service';
+import { resolveLimit } from '../common/pagination';
+
+const Privacy = z.enum(['PUBLIC', 'STANDARD', 'PRIVATE']);
+const TemplateType = z.enum(['TEXT', 'RESEARCH', 'IDEA', 'MEETING', 'JOURNAL']);
+
+export const NoteCreateSchema = z.object({
+  content: z.string().min(1),
+  title: z.string().max(500).optional(),
+  template_type: TemplateType.optional(),
+  folder_id: z.string().uuid().optional(),
+  privacy_level: Privacy.optional(),
+  label_ids: z.array(z.string().uuid()).optional(),
+  daily_note: z.boolean().optional(),
+});
+
+export const NoteUpdateSchema = z.object({
+  title: z.string().max(500).nullable().optional(),
+  content: z.string().min(1).optional(),
+  template_type: TemplateType.optional(),
+  folder_id: z.string().uuid().nullable().optional(),
+  privacy_level: Privacy.optional(),
+  is_pinned: z.boolean().optional(),
+  label_ids: z.array(z.string().uuid()).optional(),
+});
+
+export const ConvertToTaskSchema = z.object({
+  selected_text: z.string().min(1),
+  title: z.string().max(500).optional(),
+});
+
+export const ConvertAndScheduleSchema = z.object({
+  task_title: z.string().min(1).max(500),
+  calendar_id: z.string().uuid(),
+  start_at: z.coerce.date(),
+  end_at: z.coerce.date(),
+});
+
+export const FolderCreateSchema = z.object({ name: z.string().min(1).max(100), parent_folder_id: z.string().uuid().optional() });
+export const NoteLinkSchema = z.object({ target_note_id: z.string().uuid(), link_type: z.string().max(50).optional() });
+
+@Injectable()
+export class NotesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly labels: LabelsService,
+    private readonly crypto: CryptoService,
+    private readonly calendar: CalendarService,
+    private readonly tasks: TasksService,
+  ) {}
+
+  async list(userId: string, q: Record<string, string | undefined>) {
+    const rows = await this.prisma.notes.findMany({
+      where: {
+        user_id: userId,
+        ...(q.archived === 'true' ? { archived_at: { not: null } } : { archived_at: null }),
+        ...(q.template_type ? { template_type: q.template_type as any } : {}),
+        ...(q.folder_id ? { folder_id: q.folder_id } : {}),
+        ...(q.privacy_level ? { privacy_level: q.privacy_level as any } : {}),
+        ...(q.search ? { OR: [{ title: { contains: q.search, mode: 'insensitive' } }, { content: { contains: q.search, mode: 'insensitive' } }] } : {}),
+        ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'NOTE' } } } : {}),
+      },
+      orderBy: [{ is_pinned: 'desc' }, { created_at: 'desc' }],
+      take: resolveLimit(q),
+    });
+    return this.hydrate(userId, rows);
+  }
+
+  async get(userId: string, id: string) {
+    const note = await this.prisma.notes.findFirst({ where: { id, user_id: userId } });
+    if (!note) throw AppError.notFound('Note', id);
+    const [hydrated] = await this.hydrate(userId, [note]);
+    return hydrated;
+  }
+
+  private async hydrate(userId: string, rows: any[]) {
+    const labelMap = await this.labels.labelsFor('NOTE', rows.map((r) => r.id));
+    return rows.map((n) => ({
+      ...n,
+      content: this.crypto.isEncrypted(n.content) ? this.crypto.decrypt(n.content) : n.content,
+      labels: labelMap.get(n.id) ?? [],
+    }));
+  }
+
+  async create(userId: string, dto: any) {
+    const privacy = dto.privacy_level ?? 'PUBLIC';
+    let folderId = dto.folder_id ?? null;
+    let title = dto.title ?? null;
+    let template = dto.template_type ?? 'TEXT';
+
+    if (dto.daily_note) {
+      const folder = await this.ensureDailyFolder(userId);
+      folderId = folder.id;
+      template = 'JOURNAL';
+      title = title ?? `یادداشت روزانه ${this.todayKey()}`;
+    }
+    if (!title) title = this.extractTitle(dto.content);
+
+    const content = privacy === 'PRIVATE' ? this.crypto.encrypt(dto.content) : dto.content;
+    const note = await this.prisma.notes.create({
+      data: {
+        user_id: userId,
+        title,
+        content,
+        template_type: template,
+        folder_id: folderId,
+        privacy_level: privacy,
+        ai_analysis_enabled: privacy !== 'PRIVATE',
+      },
+    });
+    await this.labels.assignMany(userId, dto.label_ids, 'NOTE', note.id);
+    return this.get(userId, note.id);
+  }
+
+  async update(userId: string, id: string, dto: any) {
+    const current = await this.prisma.notes.findFirst({ where: { id, user_id: userId } });
+    if (!current) throw AppError.notFound('Note', id);
+    const privacy = dto.privacy_level ?? current.privacy_level;
+    const plainContent = dto.content ?? (this.crypto.isEncrypted(current.content) ? this.crypto.decrypt(current.content) : current.content);
+    const content = privacy === 'PRIVATE' ? this.crypto.encrypt(plainContent) : plainContent;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const n = await tx.notes.update({
+        where: { id },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title } : {}),
+          ...(dto.content !== undefined || privacy !== current.privacy_level ? { content } : {}),
+          ...(dto.template_type !== undefined ? { template_type: dto.template_type } : {}),
+          ...(dto.folder_id !== undefined ? { folder_id: dto.folder_id } : {}),
+          ...(dto.privacy_level !== undefined ? { privacy_level: dto.privacy_level } : {}),
+          ...(dto.privacy_level !== undefined ? { ai_analysis_enabled: dto.privacy_level !== 'PRIVATE' } : {}),
+          ...(dto.is_pinned !== undefined ? { is_pinned: dto.is_pinned } : {}),
+        },
+      });
+      // Privacy rule (Notes v1.0): switching to PRIVATE drops any stored AI analysis.
+      if (dto.privacy_level === 'PRIVATE') {
+        await tx.note_ai_analysis.deleteMany({ where: { note_id: id } });
+      }
+      return n;
+    });
+    await this.labels.replaceMany(userId, dto.label_ids, 'NOTE', id);
+    return this.get(userId, updated.id);
+  }
+
+  async remove(userId: string, id: string) {
+    const note = await this.prisma.notes.findFirst({ where: { id, user_id: userId } });
+    if (!note) throw AppError.notFound('Note', id);
+    await this.prisma.notes.update({ where: { id }, data: { archived_at: new Date() } });
+    return { deleted: true };
+  }
+
+  async search(userId: string, q: string) {
+    if (!q?.trim()) return [];
+    // Private notes are never included in text search (content is encrypted at rest).
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; title: string | null; content: string; sim: number }>
+    >`
+      SELECT id, title, content, similarity(content, ${q}) AS sim
+      FROM notes
+      WHERE user_id = ${userId}::uuid
+        AND archived_at IS NULL
+        AND privacy_level <> 'PRIVATE'
+        AND (content ILIKE '%' || ${q} || '%' OR title ILIKE '%' || ${q} || '%' OR content % ${q})
+      ORDER BY sim DESC, created_at DESC
+      LIMIT 30
+    `;
+    return rows.map((r) => ({
+      note_id: r.id,
+      title: r.title,
+      snippet: this.snippet(r.content, q),
+      confidence: r.sim ?? null,
+    }));
+  }
+
+  async convertToTask(userId: string, id: string, dto: any) {
+    const note = await this.get(userId, id);
+    const task = await this.tasks.create(userId, {
+      title: dto.title ?? this.extractTitle(dto.selected_text) ?? note.title ?? 'تسک از یادداشت',
+      description: dto.selected_text,
+    });
+    await this.prisma.entity_relations.create({
+      data: {
+        relation_type: 'NOTE_TO_TASK',
+        source_entity_type: 'NOTE',
+        source_entity_id: id,
+        target_entity_type: 'TASK',
+        target_entity_id: task.id,
+        relation_metadata: { selected_text: dto.selected_text },
+      },
+    });
+    return { task, note_id: id };
+  }
+
+  async convertAndSchedule(userId: string, id: string, dto: any) {
+    const note = await this.get(userId, id);
+    const task = await this.tasks.create(userId, { title: dto.task_title, description: `از یادداشت: ${note.title ?? ''}` });
+    const scheduled = await this.tasks.schedule(userId, task.id, {
+      calendar_id: dto.calendar_id,
+      start_at: dto.start_at,
+      end_at: dto.end_at,
+    });
+    await this.prisma.entity_relations.create({
+      data: {
+        relation_type: 'NOTE_TO_TASK',
+        source_entity_type: 'NOTE',
+        source_entity_id: id,
+        target_entity_type: 'TASK',
+        target_entity_id: task.id,
+        relation_metadata: { converted_and_scheduled: true },
+      },
+    });
+    return scheduled;
+  }
+
+  // ---------- Folders ----------
+  listFolders(userId: string) {
+    return this.prisma.note_folders.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
+  }
+
+  createFolder(userId: string, dto: any) {
+    return this.prisma.note_folders.create({
+      data: { user_id: userId, name: dto.name, parent_folder_id: dto.parent_folder_id ?? null },
+    });
+  }
+
+  private async ensureDailyFolder(userId: string) {
+    const existing = await this.prisma.note_folders.findFirst({ where: { user_id: userId, name: 'یادداشت‌های روزانه' } });
+    if (existing) return existing;
+    return this.prisma.note_folders.create({ data: { user_id: userId, name: 'یادداشت‌های روزانه' } });
+  }
+
+  // ---------- Daily note (F15) ----------
+  async daily(userId: string, date: string) {
+    const folder = await this.ensureDailyFolder(userId);
+    const title = `یادداشت روزانه ${date}`;
+    const existing = await this.prisma.notes.findFirst({ where: { user_id: userId, folder_id: folder.id, title } });
+    if (existing) return this.get(userId, existing.id);
+    const created = await this.prisma.notes.create({
+      data: {
+        user_id: userId,
+        title,
+        content: `# ${title}\n\n## امروز\n\n## یادداشت‌های آزاد\n`,
+        template_type: 'JOURNAL',
+        folder_id: folder.id,
+        privacy_level: 'PUBLIC',
+      },
+    });
+    return this.get(userId, created.id);
+  }
+
+  // ---------- Links ----------
+  async createLink(userId: string, id: string, dto: any) {
+    await this.get(userId, id);
+    await this.get(userId, dto.target_note_id);
+    if (id === dto.target_note_id) throw AppError.validation('A note cannot link to itself');
+    return this.prisma.note_links.create({
+      data: { source_note_id: id, target_note_id: dto.target_note_id, link_type: dto.link_type ?? null },
+    });
+  }
+
+  // ---------- Attachments ----------
+  async listAttachments(userId: string, noteId: string) {
+    await this.get(userId, noteId);
+    return this.prisma.attachments.findMany({ where: { user_id: userId, note_id: noteId }, orderBy: { created_at: 'desc' } });
+  }
+
+  async addAttachment(userId: string, noteId: string, file: { originalname: string; mimetype: string; size: number; path: string; filename: string }) {
+    await this.get(userId, noteId);
+    const kind = file.mimetype.startsWith('image/') ? 'IMAGE' : file.mimetype.startsWith('audio/') ? 'AUDIO' : 'FILE';
+    return this.prisma.attachments.create({
+      data: {
+        user_id: userId,
+        note_id: noteId,
+        file_name: file.originalname,
+        file_type: kind as any,
+        file_size: file.size,
+        storage_path: file.path,
+        mime_type: file.mimetype,
+      },
+    });
+  }
+
+  async removeAttachment(userId: string, attachmentId: string) {
+    const att = await this.prisma.attachments.findFirst({ where: { id: attachmentId, user_id: userId } });
+    if (!att) throw AppError.notFound('Attachment', attachmentId);
+    await this.prisma.attachments.delete({ where: { id: attachmentId } });
+    return { deleted: true, storage_path: att.storage_path };
+  }
+
+  // ---------- Helpers ----------
+  private extractTitle(content: string): string {
+    const first = content.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? 'یادداشت';
+    return first.length > 120 ? `${first.slice(0, 117)}...` : first;
+  }
+
+  private snippet(content: string, q: string): string {
+    const idx = content.toLowerCase().indexOf(q.toLowerCase());
+    if (idx < 0) return content.slice(0, 160);
+    const start = Math.max(0, idx - 60);
+    return `${start > 0 ? '…' : ''}${content.slice(start, idx + q.length + 100)}…`;
+  }
+
+  private todayKey(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+}

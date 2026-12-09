@@ -1,0 +1,107 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  BreakdownSchema,
+  ProgressStepCreateSchema,
+  ProgressStepUpdateSchema,
+  ScheduleTaskSchema,
+  TaskCreateSchema,
+  TaskUpdateSchema,
+  TasksService,
+} from './tasks.service';
+import { ZodValidationPipe } from '../common/http/zod.pipe';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+
+@Controller('tasks')
+export class TasksController {
+  constructor(private readonly tasks: TasksService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
+    return this.tasks.list(user.userId, q);
+  }
+
+  @Post()
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(TaskCreateSchema)) body: any) {
+    return this.tasks.create(user.userId, body);
+  }
+
+  @Get('next-actions')
+  nextActions(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
+    return this.tasks.nextActions(user.userId, q);
+  }
+
+  @Get('quick-wins')
+  quickWins(@CurrentUser() user: AuthUser) {
+    return this.tasks.quickWins(user.userId);
+  }
+
+  @Get(':id')
+  get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.get(user.userId, id);
+  }
+
+  @Patch(':id')
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskUpdateSchema)) body: any) {
+    return this.tasks.update(user.userId, id, body);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.remove(user.userId, id);
+  }
+
+  @Post(':id/complete')
+  complete(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: { actual_duration_minutes?: number }) {
+    return this.tasks.complete(user.userId, id, body?.actual_duration_minutes);
+  }
+
+  @Post(':id/start')
+  start(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.start(user.userId, id);
+  }
+
+  @Post(':id/schedule')
+  schedule(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ScheduleTaskSchema)) body: any) {
+    return this.tasks.schedule(user.userId, id, body);
+  }
+
+  @Post(':id/breakdown')
+  breakdown(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(BreakdownSchema)) body: any) {
+    return this.tasks.breakdown(user.userId, id, body);
+  }
+
+  @Get(':id/subtasks')
+  subtasks(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.subtasks(user.userId, id);
+  }
+
+  @Post(':id/subtasks')
+  addSubtask(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskCreateSchema)) body: any) {
+    return this.tasks.create(user.userId, { ...body, parent_task_id: id });
+  }
+
+  @Post(':id/progress-steps')
+  addStep(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ProgressStepCreateSchema)) body: any) {
+    return this.tasks.addProgressStep(user.userId, id, body.title);
+  }
+
+  @Patch(':id/progress-steps/:stepId')
+  updateStep(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('stepId') stepId: string,
+    @Body(new ZodValidationPipe(ProgressStepUpdateSchema)) body: any,
+  ) {
+    return this.tasks.updateProgressStep(user.userId, id, stepId, body.is_completed);
+  }
+
+  @Get(':id/start-assist')
+  startAssist(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.startAssist(user.userId, id);
+  }
+
+  @Get(':id/continue-assist')
+  continueAssist(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.continueAssist(user.userId, id);
+  }
+}

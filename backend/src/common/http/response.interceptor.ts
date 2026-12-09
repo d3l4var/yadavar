@@ -1,0 +1,26 @@
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { Observable, map } from 'rxjs';
+
+export interface ApiResponse<T> {
+  success: true;
+  data: T;
+  meta?: Record<string, unknown>;
+}
+
+/** Wraps every controller result in the platform envelope { success, data, meta? }. */
+@Injectable()
+export class ResponseInterceptor implements NestInterceptor {
+  intercept(_ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      map((payload) => {
+        if (payload && typeof payload === 'object' && 'success' in payload && 'data' in payload) {
+          return payload;
+        }
+        if (payload && typeof payload === 'object' && 'data' in payload && 'meta' in payload) {
+          return { success: true, data: (payload as any).data, meta: (payload as any).meta };
+        }
+        return { success: true, data: payload ?? null };
+      }),
+    );
+  }
+}

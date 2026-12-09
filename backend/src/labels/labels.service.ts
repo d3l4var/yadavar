@@ -1,0 +1,178 @@
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { AppError } from '../common/http/app-error';
+
+export const LabelCreateSchema = z.object({
+  name: z.string().min(1).max(100),
+  family: z.enum(['SUBJECT', 'PROJECT', 'CONTEXT', 'ENERGY', 'TIME', 'PRIORITY', 'BEHAVIORAL', 'PERSONAL', 'CUSTOM']),
+  color: z.string().max(20).optional(),
+  description: z.string().optional(),
+  workflow_enabled: z.boolean().optional(),
+  is_custom_family: z.boolean().optional(),
+});
+
+export const LabelUpdateSchema = LabelCreateSchema.partial();
+
+export const LabelAssignSchema = z.object({
+  entity_type: z.enum(['NOTE', 'TASK', 'EVENT', 'CALENDAR_ENTRY', 'PROJECT']),
+  entity_id: z.string().uuid(),
+});
+
+export const LabelWorkflowSchema = z.object({
+  workflow_type: z.enum(['PROJECT', 'CATALYST', 'CUSTOM']),
+  trigger_conditions: z.record(z.any()).optional(),
+  actions: z.record(z.any()),
+});
+
+@Injectable()
+export class LabelsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(userId: string, family?: string, search?: string) {
+    return this.prisma.labels.findMany({
+      where: {
+        user_id: userId,
+        ...(family ? { family: family as any } : {}),
+        ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
+      },
+      orderBy: [{ family: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  async create(userId: string, dto: any) {
+    const dup = await this.prisma.labels.findFirst({ where: { user_id: userId, name: dto.name } });
+    if (dup) throw new AppError('CONFLICT_STATUS', `Label "${dto.name}" already exists`, 409);
+    return this.prisma.labels.create({
+      data: {
+        user_id: userId,
+        name: dto.name,
+        family: dto.family,
+        color: dto.color ?? null,
+        description: dto.description ?? null,
+        workflow_enabled: dto.workflow_enabled ?? false,
+        is_custom_family: dto.is_custom_family ?? false,
+      },
+    });
+  }
+
+  async get(userId: string, id: string) {
+    const label = await this.prisma.labels.findFirst({ where: { id, user_id: userId } });
+    if (!label) throw AppError.notFound('Label', id);
+    return label;
+  }
+
+  async update(userId: string, id: string, dto: any) {
+    await this.get(userId, id);
+    return this.prisma.labels.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.family !== undefined ? { family: dto.family } : {}),
+        ...(dto.color !== undefined ? { color: dto.color } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.workflow_enabled !== undefined ? { workflow_enabled: dto.workflow_enabled } : {}),
+      },
+    });
+  }
+
+  async remove(userId: string, id: string) {
+    await this.get(userId, id);
+    await this.prisma.labels.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async assign(userId: string, labelId: string, entityType: string, entityId: string) {
+    await this.get(userId, labelId);
+    const existing = await this.prisma.label_relations.findFirst({
+      where: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+    });
+    if (existing) return existing;
+    return this.prisma.label_relations.create({
+      data: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+    });
+  }
+
+  async unassign(userId: string, labelId: string, entityType: string, entityId: string) {
+    await this.get(userId, labelId);
+    await this.prisma.label_relations.deleteMany({
+      where: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+    });
+    return { deleted: true };
+  }
+
+  async entities(userId: string, labelId: string, entityType?: string) {
+    const label = await this.get(userId, labelId);
+    const rels = await this.prisma.label_relations.findMany({
+      where: { label_id: labelId, ...(entityType ? { entity_type: entityType as any } : {}) },
+    });
+    const idsByType = (t: string) => rels.filter((r) => r.entity_type === t).map((r) => r.entity_id);
+    const [notes, tasks, events, calendarEntries] = await Promise.all([
+      this.prisma.notes.findMany({ where: { id: { in: idsByType('NOTE') }, user_id: userId } }),
+      this.prisma.tasks.findMany({ where: { id: { in: idsByType('TASK') }, user_id: userId } }),
+      this.prisma.events.findMany({ where: { id: { in: idsByType('EVENT') }, user_id: userId } }),
+      this.prisma.calendar_entries.findMany({
+        where: { id: { in: idsByType('CALENDAR_ENTRY') }, calendars: { user_id: userId } },
+      }),
+    ]);
+    return {
+      label_id: label.id,
+      label_name: label.name,
+      entities: { notes, tasks, events, calendar_entries: calendarEntries },
+    };
+  }
+
+  async enableWorkflow(userId: string, labelId: string, dto: any) {
+    await this.get(userId, labelId);
+    const wf = await this.prisma.label_workflows.upsert({
+      where: { label_id_workflow_type: { label_id: labelId, workflow_type: dto.workflow_type } },
+      create: {
+        label_id: labelId,
+        workflow_type: dto.workflow_type,
+        trigger_conditions: dto.trigger_conditions ?? {},
+        actions: dto.actions,
+        is_active: true,
+      },
+      update: {
+        trigger_conditions: dto.trigger_conditions ?? {},
+        actions: dto.actions,
+        is_active: true,
+      },
+    });
+    await this.prisma.labels.update({ where: { id: labelId }, data: { workflow_enabled: true } });
+    return wf;
+  }
+
+  /** Attach labels to an entity (used by tasks/notes/events/calendar on create/update). */
+  async assignMany(userId: string, labelIds: string[] | undefined, entityType: string, entityId: string) {
+    if (!labelIds?.length) return;
+    const owned = await this.prisma.labels.findMany({ where: { id: { in: labelIds }, user_id: userId } });
+    if (owned.length !== labelIds.length) throw AppError.validation('One or more labels do not exist');
+    await this.prisma.label_relations.createMany({
+      data: owned.map((l) => ({ label_id: l.id, entity_type: entityType as any, entity_id: entityId })),
+      skipDuplicates: true,
+    });
+  }
+
+  async replaceMany(userId: string, labelIds: string[] | undefined, entityType: string, entityId: string) {
+    if (labelIds === undefined) return;
+    await this.prisma.label_relations.deleteMany({ where: { entity_type: entityType as any, entity_id: entityId } });
+    await this.assignMany(userId, labelIds, entityType, entityId);
+  }
+
+  /** Batch lookup: entityId -> Label[] for response hydration. */
+  async labelsFor(entityType: string, entityIds: string[]) {
+    if (!entityIds.length) return new Map<string, any[]>();
+    const rels = await this.prisma.label_relations.findMany({
+      where: { entity_type: entityType as any, entity_id: { in: entityIds } },
+      include: { labels: true },
+    });
+    const map = new Map<string, any[]>();
+    for (const r of rels) {
+      const arr = map.get(r.entity_id) ?? [];
+      arr.push(r.labels);
+      map.set(r.entity_id, arr);
+    }
+    return map;
+  }
+}

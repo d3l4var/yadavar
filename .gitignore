@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+
+# test output
+coverage/
+
+# local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# runtime data
+var/
+uploads/
+*.log
+
+# tooling scratch
+.venv-docs/
+.DS_Store
+.idea/
+.vscode/

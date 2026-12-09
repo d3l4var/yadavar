@@ -1,0 +1,47 @@
+import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { AuthService } from './auth.service';
+import { LoginSchema, RefreshSchema, RegisterSchema } from './auth.schemas';
+import { Throttle } from '@nestjs/throttler';
+import { ZodValidationPipe } from '../common/http/zod.pipe';
+import { Public } from '../common/auth/public.decorator';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+
+// Auth: 10/min — 100/h (API Spec §17.1)
+@Throttle({ minute: { limit: 10, ttl: 60_000 }, hour: { limit: 100, ttl: 3_600_000 } })
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Public()
+  @Post('register')
+  async register(@Body(new ZodValidationPipe(RegisterSchema)) body: any) {
+    const { user, tokens } = await this.auth.register(body);
+    return { user, ...tokens };
+  }
+
+  @Public()
+  @HttpCode(200)
+  @Post('login')
+  async login(@Body(new ZodValidationPipe(LoginSchema)) body: any, @Req() req: any) {
+    const { user, tokens } = await this.auth.login(body, req.ip);
+    return { user, ...tokens };
+  }
+
+  @Public()
+  @HttpCode(200)
+  @Post('refresh')
+  async refresh(@Body(new ZodValidationPipe(RefreshSchema)) body: { refresh_token: string }) {
+    return this.auth.refresh(body.refresh_token);
+  }
+
+  @HttpCode(200)
+  @Post('logout')
+  async logout(@CurrentUser() user: AuthUser, @Body() body: { refresh_token?: string }) {
+    return this.auth.logout(user.userId, body?.refresh_token);
+  }
+
+  @Get('me')
+  async me(@CurrentUser() user: AuthUser) {
+    return this.auth.me(user.userId);
+  }
+}

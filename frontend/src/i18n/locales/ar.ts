@@ -156,6 +156,9 @@ const ar = {
     manual: 'يدوي',
     planner: 'المخطط',
     fromSource: 'من {{source}}',
+    multiDay: 'متعدد الأيام',
+    continuesUntil: 'يستمر حتى {{date}}',
+    until: 'حتى',
   },
   tasks: {
     title: 'المهام',
@@ -324,6 +327,8 @@ const ar = {
     canceledToast: 'أُلغي الحدث.',
     addedToCalendarToast: 'أُضيف إلى التقويم.',
     decidedToast: 'حُفظ القرار.',
+    editTitle: 'تعديل الحدث',
+    savedToast: 'تم تحديث الحدث.',
   },
   labels: {
     title: 'التصنيفات',
@@ -343,6 +348,8 @@ const ar = {
     createdToast: 'أُنشئ التصنيف.',
     assignedToast: 'أُضيف إلى التصنيف.',
     unassignedToast: 'حُذف من التصنيف.',
+    field: 'التصنيفات',
+    selectedCount: 'تم اختيار {{count}} تصنيف',
   },
   planning: {
     title: 'التخطيط',

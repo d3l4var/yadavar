@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarPlus, Check, Plus, Sparkles, X } from 'lucide-react';
-import { errorMessage, get, post, qs } from '../lib/api';
+import { errorMessage, get, patch, post, qs } from '../lib/api';
 import {
   Badge,
   EmptyState,
@@ -14,6 +14,7 @@ import {
   useToast,
 } from '../components/ui';
 import { decisionLabel, eventStatusLabel, fmtDateTime, originLabel, toLocalInput } from '../lib/format';
+import LabelPicker from '../components/LabelPicker';
 import { currentLang } from '../i18n';
 import type { Calendar, Event, EventStatus, SuggestedEvent } from '../lib/types';
 
@@ -31,6 +32,18 @@ export default function Events() {
     end_at: toLocalInput(new Date(Date.now() + 60 * 60 * 1000)),
     location: '',
     description: '',
+    label_ids: [] as string[],
+  });
+  const [editing, setEditing] = useState<Event | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    event_type: 'MEETING',
+    commitment_status: 'TENTATIVE',
+    start_at: '',
+    end_at: '',
+    location: '',
+    description: '',
+    label_ids: [] as string[],
   });
   const [addToCalendar, setAddToCalendar] = useState<Event | null>(null);
   const [calendarId, setCalendarId] = useState('');
@@ -57,12 +70,50 @@ export default function Events() {
         end_at: new Date(form.end_at).toISOString(),
         location: form.location || undefined,
         description: form.description || undefined,
+        label_ids: form.label_ids.length ? form.label_ids : undefined,
       }),
     onSuccess: () => {
       void invalidate();
       setCreateOpen(false);
-      setForm({ ...form, title: '', location: '', description: '' });
+      setForm({ ...form, title: '', location: '', description: '', label_ids: [] });
       notify(t('events.createdToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const openEdit = (event: Event) => {
+    setEditing(event);
+    setEditForm({
+      title: event.title,
+      event_type: event.event_type ?? 'MEETING',
+      commitment_status: event.commitment_status ?? 'TENTATIVE',
+      start_at: event.start_at ? toLocalInput(new Date(event.start_at)) : '',
+      end_at: event.end_at ? toLocalInput(new Date(event.end_at)) : '',
+      location: event.location ?? '',
+      description: event.description ?? '',
+      label_ids: (event.labels ?? []).map((label) => label.id),
+    });
+  };
+
+  const update = useMutation({
+    mutationFn: () =>
+      patch<Event>(`/events/${editing?.id}`, {
+        title: editForm.title,
+        event_type: editForm.event_type,
+        commitment_status: editForm.commitment_status,
+        ...(editForm.start_at ? { start_at: new Date(editForm.start_at).toISOString() } : {}),
+        ...(editForm.end_at ? { end_at: new Date(editForm.end_at).toISOString() } : {}),
+        location: editForm.location || undefined,
+        description: editForm.description || undefined,
+        label_ids: editForm.label_ids,
+        // The user edited the event explicitly, so the confirmed→tentative guard
+        // may proceed.
+        requires_confirmation: true,
+      }),
+    onSuccess: () => {
+      void invalidate();
+      setEditing(null);
+      notify(t('events.savedToast', { defaultValue: 'رویداد ویرایش شد.' }), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -188,10 +239,33 @@ export default function Events() {
           {eventList.map((event) => (
             <li key={event.id} className="card flex flex-wrap items-center gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{event.title}</p>
+                <button
+                  type="button"
+                  onClick={() => openEdit(event)}
+                  className="block max-w-full truncate text-right text-sm font-medium hover:text-primary-700"
+                  title={t('events.edit', { defaultValue: 'ویرایش رویداد' })}
+                  data-testid={`event-edit-${event.id}`}
+                >
+                  {event.title}
+                </button>
                 <p className="text-[11px] text-ink-400">
                   {fmtDateTime(event.start_at)} · {event.event_type} · {event.location ?? '—'}
                 </p>
+                {!!event.labels?.length && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {event.labels.map((label) => (
+                      <span
+                        key={label.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-1.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                      >
+                        {label.color && (
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} aria-hidden />
+                        )}
+                        {label.name}
+                      </span>
+                    ))}
+                  </p>
+                )}
               </div>
               <Badge tone={event.commitment_status === 'CONFIRMED' ? 'green' : 'amber'}>
                 {event.commitment_status === 'CONFIRMED' ? t('events.confirmed') : t('events.tentative')}
@@ -210,6 +284,9 @@ export default function Events() {
                       <CalendarPlus size={13} /> {t('events.calendarBtn')}
                     </button>
                   )}
+                  <button className="btn-ghost px-2 py-1 text-xs" onClick={() => openEdit(event)} type="button">
+                    {t('common.edit', { defaultValue: 'ویرایش' })}
+                  </button>
                   <button className="btn-ghost px-2 py-1 text-xs" onClick={() => cancel.mutate(event.id)} type="button">
                     {t('events.cancelBtn')}
                   </button>
@@ -278,9 +355,98 @@ export default function Events() {
               onChange={(event) => setForm({ ...form, description: event.target.value })}
             />
           </Field>
+          <LabelPicker value={form.label_ids} onChange={(ids) => setForm({ ...form, label_ids: ids })} />
           <p className="flex items-center gap-1 text-[11px] text-ink-400">
             <CalendarPlus size={13} /> {t('events.eventHint')}
           </p>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        title={t('events.editTitle', { defaultValue: 'ویرایش رویداد' })}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setEditing(null)} type="button">
+              {t('common.cancel')}
+            </button>
+            <button
+              className="btn-primary"
+              onClick={() => update.mutate()}
+              disabled={!editForm.title || update.isPending}
+              type="button"
+            >
+              {t('common.save')}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label={t('common.title')}>
+            <input
+              className="input"
+              data-autofocus
+              value={editForm.title}
+              onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
+            />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('events.type')}>
+              <select
+                className="input"
+                value={editForm.event_type}
+                onChange={(event) => setEditForm({ ...editForm, event_type: event.target.value })}
+              >
+                {['MEETING', 'CLASS', 'SOCIAL', 'APPOINTMENT', 'OTHER'].map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('events.commitmentStatus')}>
+              <select
+                className="input"
+                value={editForm.commitment_status}
+                onChange={(event) => setEditForm({ ...editForm, commitment_status: event.target.value })}
+              >
+                <option value="TENTATIVE">{t('events.tentative')}</option>
+                <option value="CONFIRMED">{t('events.confirmed')}</option>
+              </select>
+            </Field>
+            <Field label={t('common.start')}>
+              <input
+                type="datetime-local"
+                className="input"
+                value={editForm.start_at}
+                onChange={(event) => setEditForm({ ...editForm, start_at: event.target.value })}
+              />
+            </Field>
+            <Field label={t('common.end')}>
+              <input
+                type="datetime-local"
+                className="input"
+                value={editForm.end_at}
+                onChange={(event) => setEditForm({ ...editForm, end_at: event.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label={t('events.location')}>
+            <input
+              className="input"
+              value={editForm.location}
+              onChange={(event) => setEditForm({ ...editForm, location: event.target.value })}
+            />
+          </Field>
+          <Field label={t('events.description')}>
+            <textarea
+              className="input min-h-[70px]"
+              value={editForm.description}
+              onChange={(event) => setEditForm({ ...editForm, description: event.target.value })}
+            />
+          </Field>
+          <LabelPicker value={editForm.label_ids} onChange={(ids) => setEditForm({ ...editForm, label_ids: ids })} />
         </div>
       </Modal>
 

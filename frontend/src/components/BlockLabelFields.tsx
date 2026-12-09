@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { CalendarClock, Link2Off, Tag } from 'lucide-react';
+import { CalendarClock, Link2Off } from 'lucide-react';
 import { get } from '../lib/api';
-import type { Calendar, CalendarEntry, Label } from '../lib/types';
+import type { Calendar, CalendarEntry } from '../lib/types';
+import LabelPicker from './LabelPicker';
 
 /**
  * Label picker + calendar-block picker shared by the task and note forms.
@@ -47,8 +48,6 @@ export default function BlockLabelFields({
   const { t } = useTranslation();
   const touched = useRef(false);
 
-  const labels = useQuery({ queryKey: ['labels'], queryFn: () => get<Label[]>('/labels') });
-
   // Blocks around the item's time (falls back to the next two weeks).
   const range = useMemo(() => {
     const base = at ? new Date(at) : new Date();
@@ -73,11 +72,6 @@ export default function BlockLabelFields({
     if (auto && auto !== value.blockId) onChange({ ...value, blockId: auto });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, blocks.length]);
-
-  const toggleLabel = (id: string) => {
-    const next = value.labelIds.includes(id) ? value.labelIds.filter((x) => x !== id) : [...value.labelIds, id];
-    onChange({ ...value, labelIds: next });
-  };
 
   const setBlock = (id: string) => {
     touched.current = true;
@@ -135,32 +129,7 @@ export default function BlockLabelFields({
         )}
       </div>
 
-      <div>
-        <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-600">
-          <Tag size={13} aria-hidden />
-          {t('labels.field', { defaultValue: 'لیبل‌ها' })}
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {(labels.data ?? []).map((label) => {
-            const active = value.labelIds.includes(label.id);
-            return (
-              <button
-                key={label.id}
-                type="button"
-                onClick={() => toggleLabel(label.id)}
-                aria-pressed={active}
-                className={`rounded-full border px-2 py-0.5 text-[11px] transition ${
-                  active ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-600' : 'border-ink-200 text-ink-600 hover:border-ink-300'
-                }`}
-                style={label.color && active ? { borderColor: label.color, color: label.color } : undefined}
-              >
-                {label.name}
-              </button>
-            );
-          })}
-          {!labels.data?.length && <span className="text-[11px] text-ink-400">{t('labels.empty', { defaultValue: 'لیبلی ثبت نشده' })}</span>}
-        </div>
-      </div>
+      <LabelPicker value={value.labelIds} onChange={(ids) => onChange({ ...value, labelIds: ids })} compact />
     </div>
   );
 }

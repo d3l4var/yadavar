@@ -156,6 +156,9 @@ const fa = {
     manual: 'دستی',
     planner: 'برنامه‌ریز',
     fromSource: 'از {{source}}',
+    multiDay: 'چندروزه',
+    continuesUntil: 'ادامه تا {{date}}',
+    until: 'تا',
   },
   tasks: {
     title: 'وظایف',
@@ -324,6 +327,8 @@ const fa = {
     canceledToast: 'رویداد لغو شد.',
     addedToCalendarToast: 'به تقویم اضافه شد.',
     decidedToast: 'تصمیم ثبت شد.',
+    editTitle: 'ویرایش رویداد',
+    savedToast: 'رویداد ویرایش شد.',
   },
   labels: {
     title: 'لیبل‌ها',
@@ -343,6 +348,8 @@ const fa = {
     createdToast: 'لیبل ساخته شد.',
     assignedToast: 'به لیبل اضافه شد.',
     unassignedToast: 'از لیبل حذف شد.',
+    field: 'لیبل‌ها',
+    selectedCount: '{{count}} لیبل انتخاب شده',
   },
   planning: {
     title: 'برنامه‌ریزی',

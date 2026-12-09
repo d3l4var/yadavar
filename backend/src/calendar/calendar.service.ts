@@ -139,12 +139,12 @@ export class CalendarService {
         deleted_at: null,
         ...(q.calendar_id ? { calendar_id: q.calendar_id } : {}),
         ...(q.entry_type ? { entry_type: q.entry_type as any } : {}),
+        // Overlap, not containment: a block that starts before the window or
+        // ends after it still occupies days inside the window.
         ...(q.start_date || q.end_date
           ? {
-              start_at: {
-                ...(q.start_date ? { gte: new Date(q.start_date) } : {}),
-                ...(q.end_date ? { lte: new Date(q.end_date) } : {}),
-              },
+              ...(q.end_date ? { start_at: { lt: new Date(q.end_date) } } : {}),
+              ...(q.start_date ? { end_at: { gt: new Date(q.start_date) } } : {}),
             }
           : {}),
         ...(q.label_id
@@ -287,8 +287,9 @@ export class CalendarService {
     const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
 
     const { start, end, label } = rangeForView(view, anchor, hemisphere);
+    // Overlap, not containment — an entry spanning the range boundary counts.
     const rows = await this.prisma.calendar_entries.findMany({
-      where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: start, lte: end } },
+      where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: end }, end_at: { gt: start } },
       select: { id: true, entry_type: true, title: true, start_at: true, end_at: true },
       orderBy: { start_at: 'asc' },
     });
@@ -319,19 +320,47 @@ export class CalendarService {
     let totalMinutes = 0;
     const byType: Record<string, number> = {};
     const daysWithEntries = new Set<string>();
+    const DAY = 86_400_000;
+    const utcDayStart = (ms: number) => {
+      const d = new Date(ms);
+      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    };
+
     for (const row of rows) {
-      const bucket = ensure(bucketKey(row.start_at));
       const minutes = Math.max(0, Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60000));
-      bucket.entry_count += 1;
-      bucket.busy_minutes += minutes;
-      bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
-      // Keep a few concrete time ranges so every view can show *when* things happen.
-      if (bucket.ranges.length < 4) {
-        bucket.ranges.push({ start: row.start_at.toISOString(), end: row.end_at.toISOString(), title: row.title });
-      }
       totalMinutes += minutes;
       byType[row.entry_type] = (byType[row.entry_type] ?? 0) + 1;
-      daysWithEntries.add(row.start_at.toISOString().slice(0, 10));
+
+      // A multi-day entry belongs to EVERY day it covers, not only its first
+      // day — otherwise a Fri→Mon block vanishes from Sat/Sun/Mon. Busy time is
+      // split per day so a 3-day block does not report 72h on one cell, and the
+      // day slices are folded into the view's own granularity (a day for month,
+      // a month for season/year) so no bucket outside the view is ever created.
+      const from = Math.max(row.start_at.getTime(), start.getTime());
+      const to = Math.min(row.end_at.getTime(), end.getTime());
+      const perBucket = new Map<string, { minutes: number; start: number; end: number }>();
+      for (let cursor = utcDayStart(from); cursor < to; cursor += DAY) {
+        const next = cursor + DAY;
+        const sliceStart = Math.max(from, cursor);
+        const sliceEnd = Math.min(to, next);
+        const key = bucketKey(new Date(cursor));
+        const acc = perBucket.get(key) ?? { minutes: 0, start: sliceStart, end: sliceEnd };
+        acc.minutes += Math.round(Math.max(0, sliceEnd - sliceStart) / 60000);
+        acc.start = Math.min(acc.start, sliceStart);
+        acc.end = Math.max(acc.end, sliceEnd);
+        perBucket.set(key, acc);
+        daysWithEntries.add(new Date(cursor).toISOString().slice(0, 10));
+      }
+      for (const [key, acc] of perBucket) {
+        const bucket = ensure(key);
+        bucket.entry_count += 1;
+        bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
+        bucket.busy_minutes += acc.minutes;
+        // Keep a few concrete time ranges so every view can show *when* things happen.
+        if (bucket.ranges.length < 4) {
+          bucket.ranges.push({ start: new Date(acc.start).toISOString(), end: new Date(acc.end).toISOString(), title: row.title });
+        }
+      }
     }
 
     return {

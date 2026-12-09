@@ -27,6 +27,19 @@ npm run build >/dev/null
 test -f dist/main.js
 '
 
+# The web app is served by nginx from frontend/dist, so a deploy that skips this
+# step leaves the browser on an old bundle while the API is already new.
+echo "==> frontend build"
+incus exec "$C" -- bash -lc '
+set -euo pipefail
+cd /srv/yadavar/frontend
+if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+  npm ci --no-audit --no-fund >/dev/null
+fi
+npm run build >/dev/null
+test -f dist/index.html
+'
+
 echo "==> restarting service"
 incus exec "$C" -- bash -lc '
 set -euo pipefail

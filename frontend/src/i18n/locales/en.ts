@@ -156,6 +156,9 @@ const en = {
     manual: 'Manual',
     planner: 'Planner',
     fromSource: 'From {{source}}',
+    multiDay: 'Multi-day',
+    continuesUntil: 'Continues until {{date}}',
+    until: 'until',
   },
   tasks: {
     title: 'Tasks',
@@ -324,6 +327,8 @@ const en = {
     canceledToast: 'Event canceled.',
     addedToCalendarToast: 'Added to calendar.',
     decidedToast: 'Decision saved.',
+    editTitle: 'Edit event',
+    savedToast: 'Event updated.',
   },
   labels: {
     title: 'Labels',
@@ -343,6 +348,8 @@ const en = {
     createdToast: 'Label created.',
     assignedToast: 'Added to label.',
     unassignedToast: 'Removed from label.',
+    field: 'Labels',
+    selectedCount: '{{count}} label(s) selected',
   },
   planning: {
     title: 'Planning',

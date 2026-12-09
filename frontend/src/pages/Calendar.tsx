@@ -21,6 +21,8 @@ import {
   endOfDay,
   entryLabel,
   fmtDayNumber,
+  fmtDate,
+  fmtDateTime,
   fmtLongDate,
   fmtMonthYear,
   fmtTime,
@@ -32,6 +34,7 @@ import {
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
+import LabelPicker from '../components/LabelPicker';
 
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
@@ -53,6 +56,7 @@ interface EntryForm {
   end_at: string;
   all_day: boolean;
   location: string;
+  label_ids: string[];
 }
 
 const defaultStart = (): Date => {
@@ -71,6 +75,7 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
   end_at: toLocalInput(new Date(start.getTime() + 60 * 60 * 1000)),
   all_day: false,
   location: '',
+  label_ids: [],
 });
 
 export default function CalendarPage() {
@@ -105,13 +110,20 @@ export default function CalendarPage() {
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(anchor), index)), [anchor]);
 
+  // A block or event that spans several days must appear on EVERY day it
+  // covers, not only on its first day.
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
     for (const entry of entries.data ?? []) {
-      const key = new Date(entry.start_at).toDateString();
-      const list = map.get(key) ?? [];
-      list.push(entry);
-      map.set(key, list);
+      const start = new Date(entry.start_at);
+      const end = new Date(entry.end_at);
+      const lastMs = end.getTime() > start.getTime() ? end.getTime() - 1 : end.getTime();
+      for (let day = startOfDay(start); day.getTime() <= lastMs; day = addDays(day, 1)) {
+        const key = day.toDateString();
+        const list = map.get(key) ?? [];
+        if (!list.some((item) => item.id === entry.id)) list.push(entry);
+        map.set(key, list);
+      }
     }
     for (const list of map.values()) list.sort((a, b) => a.start_at.localeCompare(b.start_at));
     return map;
@@ -137,6 +149,7 @@ export default function CalendarPage() {
       end_at: toLocalInput(new Date(entry.end_at)),
       all_day: entry.all_day,
       location: entry.location ?? '',
+      label_ids: (entry.labels ?? []).map((label) => label.id),
     });
   };
 
@@ -151,6 +164,7 @@ export default function CalendarPage() {
         end_at: new Date(form.end_at).toISOString(),
         all_day: form.all_day,
         location: form.location || undefined,
+        label_ids: form.label_ids.length ? form.label_ids : undefined,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries();
@@ -169,6 +183,7 @@ export default function CalendarPage() {
         start_at: new Date(editForm.start_at).toISOString(),
         end_at: new Date(editForm.end_at).toISOString(),
         location: editForm.location || undefined,
+        label_ids: editForm.label_ids,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries();
@@ -200,9 +215,15 @@ export default function CalendarPage() {
     });
   };
 
-  const renderEntry = (entry: CalendarEntry, compact = false) => (
+  const renderEntry = (entry: CalendarEntry, compact = false, dayKey?: string) => {
+    const startDay = new Date(entry.start_at).toDateString();
+    const endMs = new Date(entry.end_at).getTime();
+    const endDay = new Date(endMs > new Date(entry.start_at).getTime() ? endMs - 1 : endMs).toDateString();
+    const multiDay = startDay !== endDay;
+    const continuation = multiDay && !!dayKey && dayKey !== startDay;
+    return (
     <button
-      key={entry.id}
+      key={`${entry.id}-${dayKey ?? ''}`}
       onClick={() => openEdit(entry)}
       className={clsx(
         'w-full rounded-lg border p-2 text-right text-[11px] leading-5 transition hover:shadow-sm',
@@ -215,15 +236,45 @@ export default function CalendarPage() {
       )}
     >
       <span className="block truncate font-medium text-ink-800">{entry.title}</span>
-      {!entry.all_day && (
+      {multiDay && (
+        <span className="mb-0.5 inline-block rounded-full bg-ink-100 px-1.5 text-[9px] text-ink-600 dark:bg-white/10 dark:text-ink-600">
+          {continuation
+            ? t('calendar.continuesUntil', { date: fmtDate(entry.end_at), defaultValue: 'ادامه تا {{date}}' })
+            : t('calendar.multiDay', { defaultValue: 'چندروزه' })}
+        </span>
+      )}
+      {!entry.all_day && !continuation && (
         <span className="text-ink-500" dir="ltr">
           {fmtTime(entry.start_at)}–{fmtTime(entry.end_at)}
         </span>
       )}
+      {!entry.all_day && continuation && (
+        <span className="text-ink-500" dir="ltr">
+          {t('calendar.until', { defaultValue: 'تا' })} {fmtDateTime(entry.end_at)}
+        </span>
+      )}
       {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
       {!compact && entry.location && <span className="block truncate text-ink-500">{entry.location}</span>}
+      {!!entry.labels?.length && (
+        <span className="mt-1 flex flex-wrap gap-1">
+          {entry.labels.slice(0, 3).map((label) => (
+            <span
+              key={label.id}
+              className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-1.5 text-[9px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+            >
+              {/* The label colour identifies the tag; the text stays ink-600 so
+                  it keeps AA contrast (a pale green on a pale chip does not). */}
+              {label.color && (
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} aria-hidden />
+              )}
+              {label.name}
+            </span>
+          ))}
+        </span>
+      )}
     </button>
   );
+  };
 
   const hours = Array.from({ length: 18 }, (_, index) => index + 6);
 
@@ -341,7 +392,7 @@ export default function CalendarPage() {
                   </span>
                 </div>
                 <div className="space-y-1.5">
-                  {list.map((entry) => renderEntry(entry))}
+                  {list.map((entry) => renderEntry(entry, false, day.toDateString()))}
                   {!list.length && <p className="py-6 text-center text-[11px] text-ink-400">{t('calendar.emptyCell')}</p>}
                 </div>
                 <button
@@ -371,7 +422,7 @@ export default function CalendarPage() {
                     {String(hour).padStart(2, '0')}:00
                   </div>
                   <div className="space-y-1 p-1.5">
-                    {list.map((entry) => renderEntry(entry, true))}
+                    {list.map((entry) => renderEntry(entry, true, anchor.toDateString()))}
                   </div>
                 </div>
               );
@@ -491,6 +542,7 @@ export default function CalendarPage() {
               onChange={(event) => setForm({ ...form, location: event.target.value })}
             />
           </Field>
+          <LabelPicker value={form.label_ids} onChange={(ids) => setForm({ ...form, label_ids: ids })} />
           {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
         </div>
       </Modal>
@@ -584,6 +636,10 @@ export default function CalendarPage() {
             <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
               {t('calendar.moveHint')}
             </p>
+            <LabelPicker
+              value={editForm.label_ids}
+              onChange={(ids) => setEditForm({ ...editForm, label_ids: ids })}
+            />
             {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
           </div>
         )}

@@ -12,6 +12,9 @@
 
 export const ENGINE_VERSION = 'p2.1.0';
 
+/** Documented in every snapshot so the order can be rebuilt without guessing. */
+export const TIE_BREAK = 'score_desc,due_asc_null_last,created_asc,id_asc';
+
 /** Seed value for `ranking_weights` v1 — never used as an implicit default. */
 export const WEIGHTS_V1: RankingWeights = { p: 0.25, d: 0.2, i: 0.15, e: 0.15, h: 0.1, c: 0.15 };
 
@@ -35,7 +38,7 @@ export interface Component {
   raw: unknown;
 }
 
-export type ExecutionKind = 'STARTED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
+export type ExecutionKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
 export interface ExecutionEvent {
   kind: ExecutionKind;
@@ -197,29 +200,52 @@ export function historySummary(events: ExecutionEvent[] = [], now: Date = new Da
     .filter((event) => event.at.getTime() >= windowStart)
     .sort((a, b) => a.at.getTime() - b.at.getTime());
 
-  type Attempt = { completed: boolean; blocked: boolean };
+  /**
+   * An attempt is one continuous effort. It opens on STARTED and stays open
+   * through PAUSED and RESUMED; only COMPLETED / ABANDONED / BLOCKED close it.
+   * A STARTED (or RESUMED) that arrives while an attempt is still open is a
+   * continuation, not a second attempt — otherwise every pause would silently
+   * count as a failure and drag the user's history down.
+   */
+  type Attempt = { completed: boolean; blocked: boolean; closed: boolean; pauses: number };
   const attempts: Attempt[] = [];
   let abandoned = 0;
   let blockedCount = 0;
 
-  for (const event of ordered) {
+  const openAttempt = (): Attempt | undefined => {
     const current = attempts[attempts.length - 1];
+    return current && !current.closed ? current : undefined;
+  };
+
+  for (const event of ordered) {
+    const current = openAttempt();
     switch (event.kind) {
       case 'STARTED':
-        attempts.push({ completed: false, blocked: false });
+      case 'RESUMED':
+        if (!current) attempts.push({ completed: false, blocked: false, closed: false, pauses: 0 });
+        break;
+      case 'PAUSED':
+        if (current) current.pauses += 1;
         break;
       case 'COMPLETED':
-        if (current) current.completed = true;
-        break;
-      case 'BLOCKED':
-        if (current) current.blocked = true;
-        blockedCount += 1;
+        if (current) {
+          current.completed = true;
+          current.closed = true;
+        }
         break;
       case 'ABANDONED':
+        if (current) current.closed = true;
         abandoned += 1;
         break;
+      case 'BLOCKED':
+        if (current) {
+          current.blocked = true;
+          current.closed = true;
+        }
+        blockedCount += 1;
+        break;
       default:
-        break; // PAUSED: the attempt is still open
+        break;
     }
   }
 
@@ -381,4 +407,50 @@ export function rankTasks(tasks: TaskInput[], ctx: RankingContext, weights: Rank
   });
 
   return { ready, blocked, excluded };
+}
+
+// ---------------------------------------------------------------- replay
+
+/**
+ * Recomputes a stored item's score from its own components. A snapshot is only
+ * trustworthy if this returns exactly what was written.
+ */
+export function replayScore(item: { components: Record<ComponentKey, Component> }): number {
+  const keys: ComponentKey[] = ['p', 'd', 'i', 'e', 'h', 'c'];
+  return round(keys.reduce((total, key) => total + item.components[key].value * item.components[key].weight, 0));
+}
+
+/**
+ * Rebuilds the ranking order from the stored items using the documented
+ * tie-break, so a snapshot's ranks can be verified after the fact.
+ */
+export function replayRanks(
+  items: Array<{ task_id: string; score: number; due_at?: string | null; created_at?: string }>,
+): string[] {
+  const dueOf = (item: { due_at?: string | null }) => {
+    if (!item.due_at) return null;
+    const time = new Date(item.due_at).getTime();
+    return Number.isNaN(time) ? null : time;
+  };
+  const createdOf = (item: { created_at?: string }) => {
+    const time = new Date(item.created_at ?? 0).getTime();
+    return Number.isNaN(time) ? 0 : time;
+  };
+
+  return [...items]
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const dueA = dueOf(a);
+      const dueB = dueOf(b);
+      if (dueA !== dueB) {
+        if (dueA === null) return 1;
+        if (dueB === null) return -1;
+        return dueA - dueB;
+      }
+      const createdA = createdOf(a);
+      const createdB = createdOf(b);
+      if (createdA !== createdB) return createdA - createdB;
+      return a.task_id < b.task_id ? -1 : a.task_id > b.task_id ? 1 : 0;
+    })
+    .map((item) => item.task_id);
 }

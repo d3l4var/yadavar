@@ -1,7 +1,10 @@
 import {
   DUE_NO_DATE,
   ENGINE_VERSION,
+  TIE_BREAK,
   WEIGHTS_V1,
+  replayRanks,
+  replayScore,
   capacityComponent,
   dueComponent,
   energyComponent,
@@ -265,6 +268,33 @@ describe('H — history with Laplace smoothing', () => {
     expect(summary.value).toBeGreaterThan(0);
   });
 
+  it('treats pause/resume as one attempt, not a new one', () => {
+    // The whole point: coming back after a pause must not look like a failure.
+    const summary = historySummary(events('STARTED', 'PAUSED', 'RESUMED', 'COMPLETED'), NOW);
+    expect(summary.attempts).toBe(1);
+    expect(summary.completed).toBe(1);
+    expect(summary.value).toBe(0.667);
+  });
+
+  it('treats a second STARTED while the attempt is still open as a resume', () => {
+    const summary = historySummary(events('STARTED', 'PAUSED', 'STARTED', 'COMPLETED'), NOW);
+    expect(summary.attempts).toBe(1);
+    expect(summary.completed).toBe(1);
+  });
+
+  it('counts a genuinely new attempt after a closed one', () => {
+    const summary = historySummary(events('STARTED', 'ABANDONED', 'STARTED', 'COMPLETED'), NOW);
+    expect(summary.attempts).toBe(2);
+    expect(summary.completed).toBe(1);
+    expect(summary.value).toBe(0.5);
+  });
+
+  it('does not reopen a closed attempt when RESUMED arrives late', () => {
+    const summary = historySummary(events('STARTED', 'COMPLETED', 'RESUMED'), NOW);
+    expect(summary.attempts).toBe(2); // the late RESUMED opens a fresh, open attempt
+    expect(summary.completed).toBe(1);
+  });
+
   it('ignores events older than the 90-day window', () => {
     const old: ExecutionEvent[] = [
       { kind: 'STARTED', occurred_at: new Date(NOW.getTime() - 120 * 86_400_000) },
@@ -301,6 +331,43 @@ describe('confidence', () => {
     expect(typeof scored.confidence).toBe('number');
     expect(scored.confidence).toBeLessThan(0.7);
     expect(scored.reasons).toEqual(expect.arrayContaining(['importance_unset', 'energy_unknown']));
+  });
+});
+
+describe('replay (snapshot reproducibility)', () => {
+  it('recomputes the exact score from the stored components', () => {
+    const scored = scoreTask(baseTask(), ctx(), WEIGHTS_V1);
+    expect(replayScore(scored)).toBe(scored.score);
+  });
+
+  it('recomputes the exact order from the stored items', () => {
+    const result = rankTasks(
+      [
+        baseTask({ id: 'a', due_date: hoursFromNow(48) }),
+        baseTask({ id: 'b', due_date: hoursFromNow(24) }),
+        baseTask({ id: 'c', due_date: null }),
+      ],
+      ctx(),
+      WEIGHTS_V1,
+    );
+
+    const stored = result.ready.map((item) => {
+      const task = [baseTask({ id: 'a', due_date: hoursFromNow(48) }), baseTask({ id: 'b', due_date: hoursFromNow(24) }), baseTask({ id: 'c', due_date: null })].find(
+        (candidate) => candidate.id === item.task_id,
+      )!;
+      return {
+        task_id: item.task_id,
+        score: item.score,
+        due_at: task.due_date ? new Date(task.due_date).toISOString() : null,
+        created_at: new Date(task.created_at).toISOString(),
+      };
+    });
+
+    expect(replayRanks(stored)).toEqual(result.ready.map((item) => item.task_id));
+  });
+
+  it('documents the tie-break rule that replay relies on', () => {
+    expect(TIE_BREAK).toBe('score_desc,due_asc_null_last,created_asc,id_asc');
   });
 });
 

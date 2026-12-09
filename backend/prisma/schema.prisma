@@ -812,6 +812,7 @@ enum focus_level {
 
 enum execution_event_kind {
   STARTED
+  RESUMED
   PAUSED
   ABANDONED
   COMPLETED

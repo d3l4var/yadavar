@@ -122,6 +122,18 @@ async function main() {
     'the snapshot stores per-item components and reasons',
     Array.isArray(snap?.items) && !!snap.items[0]?.components && Array.isArray(snap.items[0]?.reasons),
   );
+  check('the snapshot stores the weights it used', snap?.context?.weights?.p === 0.25 && snap?.context?.weights?.c === 0.15);
+  check('the snapshot stores the tie-break rule', snap?.context?.tie_break === 'score_desc,due_asc_null_last,created_asc,id_asc');
+  check('the snapshot stores the clock it used', typeof snap?.context?.now === 'string' && snap.context.now.endsWith('Z'));
+  check('the snapshot stores the user timezone', snap?.context?.timezone === 'Asia/Tehran', snap?.context?.timezone);
+  check(
+    'the snapshot stores the tie-break inputs per item',
+    'due_at' in (snap?.items?.[0] ?? {}) && typeof snap?.items?.[0]?.created_at === 'string',
+  );
+  const recomputed = (snap?.items ?? []).every(
+    (item) => Math.abs(['p', 'd', 'i', 'e', 'h', 'c'].reduce((total, key) => total + item.components[key].value * item.components[key].weight, 0) - item.score) < 0.002,
+  );
+  check('every stored score recomputes from its own components', recomputed);
   check('another user cannot read the snapshot', (await call('GET', `/ranking/snapshots/${snapshotId}`, null, b.token)).status === 404);
 
   // ---------------------------------------------------------- feedback
@@ -176,6 +188,21 @@ async function main() {
 
   const afterComplete = await call('POST', `/tasks/${ready.id}/execution-events`, { kind: 'STARTED' }, a.token);
   check('a completed task cannot be started again', afterComplete.status === 400, `status ${afterComplete.status}`);
+
+  // ---------------------------------------------------------- attempt lifecycle
+  const lifecycle = await createTask(a.token, { title: 'probe lifecycle' });
+  await call('POST', `/tasks/${lifecycle.id}/execution-events`, { kind: 'STARTED' }, a.token);
+  await call('POST', `/tasks/${lifecycle.id}/execution-events`, { kind: 'PAUSED' }, a.token);
+  await call('POST', `/tasks/${lifecycle.id}/execution-events`, { kind: 'RESUMED' }, a.token);
+  await call('POST', `/tasks/${lifecycle.id}/execution-events`, { kind: 'COMPLETED', minutes: 15 }, a.token);
+
+  const lifeEvents = await call('GET', `/tasks/${lifecycle.id}/execution-events`, null, a.token);
+  const life = lifeEvents.json?.data?.summary;
+  check(
+    'pause/resume stays one attempt',
+    life?.started === 1 && life?.completed === 1 && life?.abandoned === 0,
+    JSON.stringify(life),
+  );
 
   const foreignEvent = await call('POST', `/tasks/${ready.id}/execution-events`, { kind: 'STARTED' }, b.token);
   check('another user cannot record an attempt on this task', foreignEvent.status === 404, `status ${foreignEvent.status}`);

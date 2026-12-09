@@ -32,7 +32,7 @@ const FeedbackSchema = z.object({
 });
 
 const ExecutionEventSchema = z.object({
-  kind: z.enum(['STARTED', 'PAUSED', 'ABANDONED', 'COMPLETED', 'BLOCKED']),
+  kind: z.enum(['STARTED', 'RESUMED', 'PAUSED', 'ABANDONED', 'COMPLETED', 'BLOCKED']),
   minutes: z.number().int().min(0).max(24 * 60).nullable().optional(),
   note: z.string().max(300).nullable().optional(),
 });

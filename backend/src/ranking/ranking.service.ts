@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import {
   ENGINE_VERSION,
+  TIE_BREAK,
   rankTasks,
   validateWeights,
   type ExecutionEvent,
@@ -22,6 +23,8 @@ const FIXED_TYPES = ['FIXED_COMMITMENT', 'SHARED_COMMITMENT'] as const;
 
 interface ContextMeta {
   now: string;
+  weights: RankingWeights;
+  tie_break: string;
   timezone: string;
   local_date: string;
   checkin: { energy: Level | null; focus: string | null; minutes_available: number | null; skipped: boolean } | null;
@@ -94,7 +97,12 @@ export class RankingService {
 
   // ------------------------------------------------------------ context
 
-  async buildContext(userId: string, now: Date, filters: { context?: string; energy_level?: string } = {}) {
+  async buildContext(
+    userId: string,
+    now: Date,
+    filters: { context?: string; energy_level?: string } = {},
+    weights?: RankingWeights,
+  ) {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
     const timezone = safeTimezone(user?.timezone);
     const parts = localParts(now, timezone);
@@ -132,6 +140,8 @@ export class RankingService {
 
     const meta: ContextMeta = {
       now: now.toISOString(),
+      weights: weights ?? ({} as RankingWeights),
+      tie_break: TIE_BREAK,
       timezone,
       local_date: parts.dateKey,
       checkin: checkin
@@ -220,7 +230,7 @@ export class RankingService {
   async rank(userId: string, opts: { context?: string; energy_level?: string; now?: Date } = {}) {
     const now = opts.now ?? new Date();
     const { version, weights } = await this.activeWeights();
-    const built = await this.buildContext(userId, now, opts);
+    const built = await this.buildContext(userId, now, opts, weights);
 
     const rows = await this.loadTasks(userId, opts);
     const history = await this.loadHistory(userId, rows.map((row) => row.id), now);
@@ -244,7 +254,7 @@ export class RankingService {
   }
 
   /** Persists a snapshot; a failure here fails the request — never a dangling id. */
-  async persistSnapshot(userId: string, meta: ContextMeta, weightsVersion: number, items: ScoredTask[]) {
+  async persistSnapshot(userId: string, meta: ContextMeta, weightsVersion: number, items: Array<ScoredTask & Record<string, unknown>>) {
     const row = await this.prisma.ranking_snapshots.create({
       data: {
         user_id: userId,
@@ -306,7 +316,17 @@ export class RankingService {
 
     let snapshotId: string | undefined;
     if (q.snapshot === 'true') {
-      const snapshot = await this.persistSnapshot(userId, meta, weightsVersion, ranked.ready);
+      // Store the tie-break inputs too, so the order can be verified later.
+      const items = ranked.ready.map((item) => {
+        const task = byId.get(item.task_id)!;
+        return {
+          ...item,
+          status: task.status,
+          due_at: task.due_date ? new Date(task.due_date).toISOString() : null,
+          created_at: new Date(task.created_at).toISOString(),
+        };
+      });
+      const snapshot = await this.persistSnapshot(userId, meta, weightsVersion, items);
       snapshotId = snapshot.id;
     }
 
@@ -494,7 +514,7 @@ export class RankingService {
   async addExecutionEvent(
     userId: string,
     taskId: string,
-    dto: { kind: 'STARTED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED'; minutes?: number | null; note?: string | null },
+    dto: { kind: 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED'; minutes?: number | null; note?: string | null },
   ) {
     return this.prisma.$transaction(async (tx) => {
       const task = await tx.tasks.findFirst({ where: { id: taskId, user_id: userId, deleted_at: null } });

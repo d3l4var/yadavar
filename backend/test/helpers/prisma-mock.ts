@@ -63,6 +63,11 @@ const MODELS = [
   'notifications',
   'schedules',
   'user_preferences',
+  'daily_checkins',
+  'task_execution_events',
+  'ranking_weights',
+  'ranking_snapshots',
+  'ranking_feedback',
 ] as const;
 
 export type PrismaMock = Record<(typeof MODELS)[number], ModelMock> & {

@@ -23,6 +23,7 @@ import { CaptureModule } from './capture/capture.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { GeoModule } from './geo/geo.module';
 import { WeatherModule } from './weather/weather.module';
+import { RankingModule } from './ranking/ranking.module';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { WeatherModule } from './weather/weather.module';
     MetricsModule,
     GeoModule,
     WeatherModule,
+    RankingModule,
   ],
   controllers: [HealthController],
   providers: [

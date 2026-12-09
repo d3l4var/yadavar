@@ -95,7 +95,8 @@ export interface RankingResult {
 
 export const NEUTRAL = 0.5;
 export const DUE_HORIZON_HOURS = 168; // 7 days
-export const DUE_NO_DATE = 0.3;
+/** Unset due date is neutral: no penalty, no reward (spec §2.2). */
+export const DUE_NO_DATE = NEUTRAL;
 export const HISTORY_WINDOW_DAYS = 90;
 export const HISTORY_MAX_ATTEMPTS = 10;
 export const ENERGY_STEP: Record<Level, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
@@ -143,8 +144,10 @@ export function importanceComponent(task: TaskInput, weight: number): Component 
  * beyond the horizon → approaches 0 without ever being zeroed out.
  */
 export function dueComponent(task: TaskInput, now: Date, weight: number): Component {
-  if (!task.due_date) return { value: DUE_NO_DATE, weight, state: 'known', raw: null };
+  if (!task.due_date) return { value: DUE_NO_DATE, weight, state: 'unknown', raw: null };
   const due = toDate(task.due_date);
+  // Bad data must not poison the score with NaN: treat it as "unknown".
+  if (Number.isNaN(due.getTime())) return { value: DUE_NO_DATE, weight, state: 'unknown', raw: null };
   const hours = (due.getTime() - now.getTime()) / 36e5;
   if (hours <= 0) return { value: 1, weight, state: 'known', raw: due.toISOString() };
   return {
@@ -253,6 +256,7 @@ export function capacityComponent(task: TaskInput, ctx: RankingContext, weight: 
 
 const REASONS: Record<string, string> = {
   priority_unset: 'priority_unset',
+  due_date_unset: 'due_date_unset',
   importance_unset: 'importance_unset',
   energy_unknown: 'energy_unknown',
   capacity_unknown: 'capacity_unknown',
@@ -279,6 +283,7 @@ export function scoreTask(task: TaskInput, ctx: RankingContext, weights: Ranking
 
   const reasons: string[] = [];
   if (components.p.state === 'unknown') reasons.push(REASONS.priority_unset);
+  if (components.d.state === 'unknown') reasons.push(REASONS.due_date_unset);
   if (components.i.state === 'unknown') reasons.push(REASONS.importance_unset);
   if (components.e.state === 'unknown') reasons.push(REASONS.energy_unknown);
   if (components.c.state === 'unknown') reasons.push(REASONS.capacity_unknown);
@@ -342,17 +347,31 @@ export function rankTasks(tasks: TaskInput[], ctx: RankingContext, weights: Rank
     ready.push(scoreTask(task, ctx, weights));
   }
 
+  // Index once: the comparator runs O(n log n) times, so a find() per call
+  // would make ranking quadratic on large lists.
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const dueOf = (id: string): number | null => {
+    const due = byId.get(id)?.due_date;
+    if (!due) return null;
+    const time = toDate(due).getTime();
+    return Number.isNaN(time) ? null : time;
+  };
+  const createdOf = (id: string): number => {
+    const time = toDate(byId.get(id)?.created_at ?? new Date(0)).getTime();
+    return Number.isNaN(time) ? 0 : time;
+  };
+
   ready.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    const dueA = dueTime(tasks, a.task_id);
-    const dueB = dueTime(tasks, b.task_id);
+    const dueA = dueOf(a.task_id);
+    const dueB = dueOf(b.task_id);
     if (dueA !== dueB) {
       if (dueA === null) return 1;
       if (dueB === null) return -1;
       return dueA - dueB;
     }
-    const createdA = createdTime(tasks, a.task_id);
-    const createdB = createdTime(tasks, b.task_id);
+    const createdA = createdOf(a.task_id);
+    const createdB = createdOf(b.task_id);
     if (createdA !== createdB) return createdA - createdB;
     return a.task_id < b.task_id ? -1 : a.task_id > b.task_id ? 1 : 0;
   });
@@ -363,13 +382,3 @@ export function rankTasks(tasks: TaskInput[], ctx: RankingContext, weights: Rank
 
   return { ready, blocked, excluded };
 }
-
-const dueTime = (tasks: TaskInput[], id: string): number | null => {
-  const task = tasks.find((candidate) => candidate.id === id);
-  return task?.due_date ? toDate(task.due_date).getTime() : null;
-};
-
-const createdTime = (tasks: TaskInput[], id: string): number => {
-  const task = tasks.find((candidate) => candidate.id === id);
-  return task ? toDate(task.created_at).getTime() : 0;
-};

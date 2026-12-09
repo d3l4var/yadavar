@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
 import { CalendarService } from '../calendar/calendar.service';
+import { RankingService } from '../ranking/ranking.service';
 import { resolveLimit } from '../common/pagination';
 import { executionReadiness, proposeSubtasks, systemRanking } from './task-scoring';
 
@@ -62,6 +63,7 @@ export class TasksService {
     private readonly prisma: PrismaService,
     private readonly labels: LabelsService,
     private readonly calendar: CalendarService,
+    private readonly ranking: RankingService,
   ) {}
 
   // ---------- Read ----------
@@ -324,33 +326,12 @@ export class TasksService {
   }
 
   // ---------- Next actions / quick wins (F09, F13) ----------
+  /**
+   * Delegates to the adaptive ranking engine (P2.1). The response keeps every
+   * field the previous implementation returned and only adds new ones.
+   */
   async nextActions(userId: string, q: Record<string, string | undefined>) {
-    const rows = await this.prisma.tasks.findMany({
-      where: {
-        user_id: userId,
-        deleted_at: null,
-        status: { in: ['READY', 'INBOX'] },
-        ...(q.context ? { context: q.context } : {}),
-        ...(q.energy_level ? { energy_level: q.energy_level as any } : {}),
-      },
-      orderBy: [{ system_ranking: 'desc' }, { due_date: 'asc' }],
-      take: Math.min(resolveLimit(q, 10), 50),
-    });
-    return {
-      context: q.context ?? null,
-      energy_level: q.energy_level ?? null,
-      next_actions: rows.map((t) => ({
-        id: t.id,
-        title: t.title,
-        status: t.status,
-        context: t.context,
-        energy_level: t.energy_level,
-        estimated_duration_minutes: t.estimated_duration_minutes,
-        due_date: t.due_date,
-        execution_readiness: t.execution_readiness,
-        system_ranking: t.system_ranking,
-      })),
-    };
+    return this.ranking.nextActions(userId, q);
   }
 
   async quickWins(userId: string) {

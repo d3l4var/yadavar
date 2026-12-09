@@ -108,10 +108,30 @@ describe('D — due pressure moves with time', () => {
     expect(at(-48)).toBe(1);
   });
 
-  it('does not punish a task without a due date', () => {
+  it('treats an unset due date as neutral, not as a penalty', () => {
     const component = dueComponent(baseTask({ due_date: null }), NOW, 0.2);
+    expect(component.value).toBe(0.5);
     expect(component.value).toBe(DUE_NO_DATE);
-    expect(component.value).toBeGreaterThan(0);
+    expect(component.state).toBe('unknown');
+  });
+
+  it('scores a task without a due date no lower than the same task due far away', () => {
+    const unset = scoreTask(baseTask({ id: 'a', due_date: null }), ctx(), WEIGHTS_V1);
+    const distant = scoreTask(baseTask({ id: 'b', due_date: hoursFromNow(24 * 30) }), ctx(), WEIGHTS_V1);
+    expect(unset.components.d.value).toBe(0.5);
+    expect(distant.components.d.value).toBeLessThan(0.5);
+    expect(unset.score).toBeGreaterThan(distant.score);
+    expect(unset.reasons).toContain('due_date_unset');
+  });
+
+  it('survives an invalid due date without producing NaN', () => {
+    const component = dueComponent(baseTask({ due_date: 'not-a-date' }), NOW, 0.2);
+    expect(Number.isNaN(component.value)).toBe(false);
+    expect(component.value).toBe(0.5);
+    expect(component.state).toBe('unknown');
+
+    const scored = scoreTask(baseTask({ due_date: 'not-a-date' }), ctx(), WEIGHTS_V1);
+    expect(Number.isNaN(scored.score)).toBe(false);
   });
 
   it('keeps a far deadline small but above zero', () => {

@@ -10,6 +10,15 @@ import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningProfile, User } from '../lib/types';
 
+const TIMEZONES: string[] = (() => {
+  const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
+  try {
+    return supported ? supported('timeZone') : [];
+  } catch {
+    return [];
+  }
+})();
+
 export default function Settings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -68,7 +77,23 @@ export default function Settings() {
                 <input className="input" value={form.display_name} onChange={(event) => setForm({ ...form, display_name: event.target.value })} />
               </Field>
               <Field label={t('settings.timezone')}>
-                <input className="input" value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} dir="ltr" />
+                {/* Free text let a typo ("Asia/babol") reach the database and
+                    break every local-date calculation. A datalist keeps the
+                    value discoverable while still allowing an exact IANA zone. */}
+                <input
+                  className="input"
+                  list="timezones"
+                  value={form.timezone}
+                  onChange={(event) => setForm({ ...form, timezone: event.target.value })}
+                  dir="ltr"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <datalist id="timezones">
+                  {TIMEZONES.map((zone) => (
+                    <option key={zone} value={zone} />
+                  ))}
+                </datalist>
               </Field>
               <div className="flex items-center gap-2">
                 <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending} type="button">

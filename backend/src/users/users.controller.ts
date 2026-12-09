@@ -5,9 +5,22 @@ import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AppError } from '../common/http/app-error';
 
+/** A timezone is only accepted if the runtime can actually format with it. */
+const IanaTimezone = z.string().max(50).refine(
+  (zone) => {
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: zone }).format(0);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'timezone must be a valid IANA zone (e.g. Asia/Tehran)' },
+);
+
 const UpdateProfileSchema = z.object({
   display_name: z.string().max(100).nullable().optional(),
-  timezone: z.string().max(50).optional(),
+  timezone: IanaTimezone.optional(),
   locale: z.string().max(10).optional(),
   preferences: z.record(z.any()).nullable().optional(),
 });

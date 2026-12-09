@@ -10,6 +10,7 @@ describe('TasksService', () => {
   let prisma: PrismaMock;
   let labels: { labelsFor: jest.Mock; assignMany: jest.Mock; replaceMany: jest.Mock };
   let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; resolveBlockFor: jest.Mock };
+  let ranking: { nextActions: jest.Mock };
 
   const USER = '11111111-1111-1111-1111-111111111111';
   const TASK = '22222222-2222-2222-2222-222222222222';
@@ -22,7 +23,8 @@ describe('TasksService', () => {
       replaceMany: jest.fn().mockResolvedValue(undefined),
     };
     calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null) };
-    service = new TasksService(prisma as never, labels as never, calendar as never);
+    ranking = { nextActions: jest.fn().mockResolvedValue({ next_actions: [], blocked: [] }) };
+    service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));
@@ -155,21 +157,18 @@ describe('TasksService', () => {
   });
 
   describe('nextActions (F09 — Context Awareness)', () => {
-    it('filters by context and energy level when provided', async () => {
-      prisma.tasks.findMany.mockResolvedValue([]);
-
-      await service.nextActions(USER, { context: 'home', energy_level: 'LOW' });
-
-      const where = prisma.tasks.findMany.mock.calls[0][0].where;
-      expect(where.context).toBe('home');
-      expect(where.energy_level).toBe('LOW');
+    // The filtering and ranking moved into RankingService (P2.1); the task
+    // service only forwards the request. Behaviour is covered by
+    // ranking.service.spec.ts and the HTTP probes.
+    it('delegates to the adaptive ranking engine with the same filters', async () => {
+      await service.nextActions(USER, { context: 'home', energy_level: 'LOW', limit: '5' });
+      expect(ranking.nextActions).toHaveBeenCalledWith(USER, { context: 'home', energy_level: 'LOW', limit: '5' });
     });
 
-    it('never returns completed tasks', async () => {
-      prisma.tasks.findMany.mockResolvedValue([]);
-      await service.nextActions(USER, {});
-      const where = prisma.tasks.findMany.mock.calls[0][0].where;
-      expect(JSON.stringify(where.status)).not.toContain('COMPLETED');
+    it('returns whatever the engine returns, unchanged', async () => {
+      ranking.nextActions.mockResolvedValue({ next_actions: [{ id: TASK }], blocked: [] });
+      const result = await service.nextActions(USER, {});
+      expect(result.next_actions).toEqual([{ id: TASK }]);
     });
   });
 

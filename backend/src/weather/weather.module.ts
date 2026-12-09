@@ -1,4 +1,5 @@
 import { BadRequestException, Controller, Get, Injectable, Logger, Module, Query } from '@nestjs/common';
+import { Public } from '../common/auth/public.decorator';
 import { RedisService } from '../common/redis/redis.service';
 
 /**
@@ -122,6 +123,7 @@ export class WeatherService {
 export class WeatherController {
   constructor(private readonly weather: WeatherService) {}
 
+  @Public()
   @Get('current')
   current(@Query('lat') lat?: string, @Query('lon') lon?: string) {
     const latitude = Number(lat);

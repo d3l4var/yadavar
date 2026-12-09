@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { get, patch } from '../lib/api';
+import { useAuth } from '../store/auth';
 
 /**
  * Theme + season engine.
@@ -117,6 +118,9 @@ export function ThemeProvider({ children, initialPreferences }: { children: Reac
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [geoLoading, setGeoLoading] = useState(true);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  // Re-resolve location when the session changes (the provider also mounts on the
+  // login screen, where the API is not yet authenticated).
+  const token = useAuth((state) => state.token);
 
   // ---- location + weather -------------------------------------------------
   useEffect(() => {
@@ -154,7 +158,7 @@ export function ThemeProvider({ children, initialPreferences }: { children: Reac
     return () => {
       cancelled = true;
     };
-  }, [manual]);
+  }, [manual, token]);
 
   // ---- OS theme listener --------------------------------------------------
   useEffect(() => {

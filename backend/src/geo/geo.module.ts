@@ -1,4 +1,5 @@
 import { Controller, Get, Injectable, Logger, Module, Query, Req } from '@nestjs/common';
+import { Public } from '../common/auth/public.decorator';
 import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { RedisService } from '../common/redis/redis.service';
@@ -164,6 +165,7 @@ export class GeoController {
   constructor(private readonly geo: GeoService) {}
 
   /** Approximate location for the calling client, derived from its IP. */
+  @Public()
   @Get('locate')
   locate(@Req() req: any, @Query('timezone') timezone?: string) {
     const forwarded = req.headers?.['x-forwarded-for'] ?? req.headers?.['x-real-ip'] ?? req.ip;

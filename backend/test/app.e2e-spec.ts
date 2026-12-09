@@ -564,5 +564,55 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
+
+  describe('daily review (F10)', () => {
+    it('summarises the day and applies postpone/drop decisions', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const done = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار انجام‌شده امروز' }).expect(201);
+      await request(http).post(`/api/v1/tasks/${done.body.data.id}/complete`).set(auth()).send({}).expect(201);
+
+      const pending = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار باز امروز', due_date: `${today}T12:00:00.000Z` })
+        .expect(201);
+      const overdue = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار عقب‌افتاده', due_date: '2026-01-01T10:00:00.000Z' })
+        .expect(201);
+
+      const review = await request(http).get(`/api/v1/planning/daily-review?date=${today}`).set(auth()).expect(200);
+      expect(review.body.data.date).toBe(today);
+      expect(review.body.data.completed.map((t: any) => t.id)).toContain(done.body.data.id);
+      expect(review.body.data.pending.map((t: any) => t.id)).toContain(pending.body.data.id);
+      expect(review.body.data.overdue.map((t: any) => t.id)).toContain(overdue.body.data.id);
+      expect(review.body.data.message).toBeTruthy();
+
+      const applied = await request(http)
+        .post('/api/v1/planning/daily-review/decisions')
+        .set(auth())
+        .send({
+          decisions: [
+            { task_id: pending.body.data.id, action: 'postpone' },
+            { task_id: overdue.body.data.id, action: 'drop' },
+            { task_id: done.body.data.id, action: 'breakdown' },
+          ],
+        })
+        .expect(201);
+      expect(applied.body.data.applied).toBe(3);
+      const postponed = await prisma.tasks.findUnique({ where: { id: pending.body.data.id } });
+      expect(postponed!.due_date!.getTime()).toBeGreaterThan(new Date(`${today}T12:00:00.000Z`).getTime());
+      const dropped = await prisma.tasks.findUnique({ where: { id: overdue.body.data.id } });
+      expect(dropped!.status).toBe('CANCELED');
+      const proposal = applied.body.data.results.find((r: any) => r.action === 'breakdown');
+      expect(Array.isArray(proposal.proposals)).toBe(true);
+    });
+
+    it('rejects an invalid review date', async () => {
+      const res = await request(http).get('/api/v1/planning/daily-review?date=2026-02-31').set(auth()).expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
   });
 });

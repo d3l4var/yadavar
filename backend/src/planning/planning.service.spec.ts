@@ -22,7 +22,7 @@ describe('PlanningService', () => {
 
   beforeEach(() => {
     prisma = prismaMock();
-    service = new PlanningService(prisma as never);
+    service = new PlanningService(prisma as never, { breakdown: jest.fn() } as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { decideChangeSetStatus } from './autonomy';
+import { TasksService } from '../tasks/tasks.service';
 
 export const GenerateChangeSetSchema = z.object({
   trigger_type: z.enum(['DELAY', 'CANCEL', 'RESCHEDULE', 'CAPACITY_CHANGE', 'USER_REQUEST']),
@@ -18,9 +19,24 @@ export const GenerateChangeSetSchema = z.object({
 
 export const ApproveChangeSetSchema = z.object({ approved_changes: z.array(z.string().uuid()).optional() });
 
+export const DailyReviewDecisionsSchema = z.object({
+  decisions: z
+    .array(
+      z.object({
+        task_id: z.string().uuid(),
+        action: z.enum(['keep', 'postpone', 'drop', 'breakdown']),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
 @Injectable()
 export class PlanningService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tasks: TasksService,
+  ) {}
 
   // ---------- Change Set generation ----------
   async generateChangeSet(userId: string, dto: any) {
@@ -229,6 +245,152 @@ export class PlanningService {
       });
     });
     return this.getChangeSet(userId, id);
+  }
+
+  // ---------- Daily Review (F10) ----------
+  async dailyReview(userId: string, date?: string) {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    const dateKey = date ?? (await this.todayKey(userId));
+    if (!this.isDateKey(dateKey)) throw AppError.validation('date must be a valid YYYY-MM-DD calendar date', { date });
+
+    const { start, end } = this.dayBounds(dateKey, timeZone);
+    const nextStart = new Date(end.getTime() + 1);
+    const nextEnd = new Date(nextStart.getTime() + 24 * 3600 * 1000 - 1);
+
+    const [completed, open, overdue, tomorrowEntries, suggestions] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, deleted_at: null, completed_at: { gte: start, lte: end } },
+        orderBy: { completed_at: 'desc' },
+      }),
+      this.prisma.tasks.findMany({
+        where: {
+          user_id: userId,
+          deleted_at: null,
+          status: { in: ['INBOX', 'READY', 'SCHEDULED', 'IN_PROGRESS', 'BLOCKED', 'STUCK'] },
+          OR: [{ due_date: { gte: start, lte: end } }, { due_date: null }],
+        },
+        orderBy: [{ system_ranking: 'desc' }, { created_at: 'asc' }],
+        take: 50,
+      }),
+      this.prisma.tasks.findMany({
+        where: {
+          user_id: userId,
+          deleted_at: null,
+          due_date: { lt: start },
+          status: { notIn: ['COMPLETED', 'CANCELED', 'ARCHIVED'] },
+        },
+        orderBy: { due_date: 'asc' },
+        take: 50,
+      }),
+      this.prisma.calendar_entries.findMany({
+        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: nextStart, lte: nextEnd } },
+        orderBy: { start_at: 'asc' },
+      }),
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, deleted_at: null, status: { in: ['READY', 'INBOX'] } },
+        orderBy: [{ system_ranking: 'desc' }, { due_date: 'asc' }],
+        take: 3,
+      }),
+    ]);
+
+    const brief = (t: any) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      due_date: t.due_date,
+      estimated_duration_minutes: t.estimated_duration_minutes,
+      user_priority: t.user_priority,
+      context: t.context,
+    });
+
+    return {
+      date: dateKey,
+      timezone: timeZone,
+      stats: { completed: completed.length, open: open.length, overdue: overdue.length },
+      completed: completed.map(brief),
+      pending: open.map(brief),
+      overdue: overdue.map(brief),
+      tomorrow_commitments: tomorrowEntries.map((e) => ({
+        id: e.id,
+        title: e.title,
+        entry_type: e.entry_type,
+        start_at: e.start_at,
+        end_at: e.end_at,
+      })),
+      suggestions: suggestions.map(brief),
+      // Non-punitive framing (F10): the review reports facts and offers choices.
+      message:
+        completed.length > 0
+          ? `امروز ${completed.length} کار انجام شد. فردا ${tomorrowEntries.length} تعهد ثابت داری.`
+          : 'امروز چیزی ثبت نشده؛ فردا با یک قدم کوچک شروع کنیم.',
+    };
+  }
+
+  async applyDailyReviewDecisions(userId: string, dto: any) {
+    const results: Array<{ task_id: string; action: string; status: string; proposals?: unknown }> = [];
+    for (const decision of dto.decisions) {
+      const task = await this.prisma.tasks.findFirst({ where: { id: decision.task_id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', decision.task_id);
+
+      if (decision.action === 'postpone') {
+        const base = task.due_date ?? new Date();
+        await this.prisma.tasks.update({ where: { id: task.id }, data: { due_date: new Date(base.getTime() + 24 * 3600 * 1000) } });
+        results.push({ task_id: task.id, action: 'postpone', status: task.status });
+      } else if (decision.action === 'drop') {
+        await this.prisma.tasks.update({ where: { id: task.id }, data: { status: 'CANCELED', completed_at: null } });
+        results.push({ task_id: task.id, action: 'drop', status: 'CANCELED' });
+      } else if (decision.action === 'breakdown') {
+        const proposal = await this.tasks.breakdown(userId, task.id, { mode: 'ai_suggested' });
+        results.push({ task_id: task.id, action: 'breakdown', status: task.status, proposals: (proposal as any).proposed_subtasks });
+      } else {
+        results.push({ task_id: task.id, action: 'keep', status: task.status });
+      }
+    }
+    return { applied: results.length, results };
+  }
+
+  private isDateKey(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }
+
+  private async todayKey(userId: string): Promise<string> {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  /** UTC bounds of a local calendar day in the user's timezone. */
+  private dayBounds(dateKey: string, timeZone: string): { start: Date; end: Date } {
+    const [year, month, day] = dateKey.split('-').map(Number);
+    const guess = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+    const offsetMinutes = this.tzOffsetMinutes(guess, timeZone);
+    const start = new Date(guess.getTime() - offsetMinutes * 60_000);
+    return { start, end: new Date(start.getTime() + 24 * 3600 * 1000 - 1) };
+  }
+
+  private tzOffsetMinutes(at: Date, timeZone: string): number {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(at);
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    return (asUtc - at.getTime()) / 60_000;
   }
 
   // ---------- Context snapshot (F09/F14) ----------

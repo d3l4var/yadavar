@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApproveChangeSetSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
+import { ApproveChangeSetSchema, DailyReviewDecisionsSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
@@ -43,6 +43,16 @@ export class PlanningController {
   @Post('change-sets/:id/undo')
   undo(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.planning.undo(user.userId, id);
+  }
+
+  @Get('daily-review')
+  dailyReview(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
+    return this.planning.dailyReview(user.userId, date);
+  }
+
+  @Post('daily-review/decisions')
+  dailyReviewDecisions(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(DailyReviewDecisionsSchema)) body: any) {
+    return this.planning.applyDailyReviewDecisions(user.userId, body);
   }
 
   @Get('context')

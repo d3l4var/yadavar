@@ -7,6 +7,8 @@ import { CryptoService } from '../common/crypto/crypto.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { TasksService } from '../tasks/tasks.service';
 import { resolveLimit } from '../common/pagination';
+import { unlink } from 'node:fs/promises';
+import { resolve as resolvePath, sep } from 'node:path';
 
 const Privacy = z.enum(['PUBLIC', 'STANDARD', 'PRIVATE']);
 const TemplateType = z.enum(['TEXT', 'RESEARCH', 'IDEA', 'MEETING', 'JOURNAL']);
@@ -99,7 +101,7 @@ export class NotesService {
       const folder = await this.ensureDailyFolder(userId);
       folderId = folder.id;
       template = 'JOURNAL';
-      title = title ?? `یادداشت روزانه ${this.todayKey()}`;
+      title = title ?? `یادداشت روزانه ${await this.todayKeyFor(userId)}`;
     }
     if (!title) title = this.extractTitle(dto.content);
 
@@ -238,6 +240,7 @@ export class NotesService {
 
   // ---------- Daily note (F15) ----------
   async daily(userId: string, date: string) {
+    if (!this.isDateKey(date)) throw AppError.validation('date must be a valid YYYY-MM-DD calendar date', { date });
     const folder = await this.ensureDailyFolder(userId);
     const title = `یادداشت روزانه ${date}`;
     const existing = await this.prisma.notes.findFirst({ where: { user_id: userId, folder_id: folder.id, title } });
@@ -291,6 +294,12 @@ export class NotesService {
     const att = await this.prisma.attachments.findFirst({ where: { id: attachmentId, user_id: userId } });
     if (!att) throw AppError.notFound('Attachment', attachmentId);
     await this.prisma.attachments.delete({ where: { id: attachmentId } });
+    // Best-effort file cleanup; never unlink outside the configured storage root.
+    const storageRoot = resolvePath(process.env.STORAGE_DIR ?? resolvePath(process.cwd(), 'var', 'uploads'));
+    const filePath = resolvePath(att.storage_path);
+    if (filePath.startsWith(storageRoot + sep)) {
+      await unlink(filePath).catch(() => undefined);
+    }
     return { deleted: true, storage_path: att.storage_path };
   }
 
@@ -307,7 +316,23 @@ export class NotesService {
     return `${start > 0 ? '…' : ''}${content.slice(start, idx + q.length + 100)}…`;
   }
 
-  private todayKey(): string {
-    return new Date().toISOString().slice(0, 10);
+  /** True only for real calendar dates in YYYY-MM-DD form (rejects 2026-02-31). */
+  private isDateKey(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }
+
+  /** Today's date key in the user's timezone (users.timezone), not the server's UTC day. */
+  private async todayKeyFor(userId: string): Promise<string> {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
   }
 }

@@ -307,7 +307,7 @@ export class TasksService {
         ...(q.energy_level ? { energy_level: q.energy_level as any } : {}),
       },
       orderBy: [{ system_ranking: 'desc' }, { due_date: 'asc' }],
-      take: Math.min(Number(q.limit ?? 10), 50),
+      take: Math.min(resolveLimit(q, 10), 50),
     });
     return {
       context: q.context ?? null,

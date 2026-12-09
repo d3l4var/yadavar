@@ -90,16 +90,43 @@ export class RelationsService {
     if (ownerId !== userId) throw AppError.forbidden('Entity belongs to another user');
   }
 
-  private async filterOwned(userId: string, rels: any[]) {
-    const out: any[] = [];
+  /**
+ * Keeps only relations whose source entity belongs to the caller.
+ *
+ * Batched per entity type (at most one query per type) instead of one lookup
+ * per row — the previous per-row loop issued up to 200 sequential queries for
+ * a single list request.
+ */
+private async filterOwned(userId: string, rels: any[]) {
+    if (!rels.length) return [];
+    const idsByType = new Map<string, Set<string>>();
     for (const r of rels) {
-      try {
-        await this.assertOwned(userId, r.source_entity_type, r.source_entity_id);
-        out.push(r);
-      } catch {
-        /* skip foreign rows */
-      }
+      const type = String(r.source_entity_type).toUpperCase();
+      if (!idsByType.has(type)) idsByType.set(type, new Set());
+      idsByType.get(type)!.add(r.source_entity_id);
     }
-    return out;
+
+    const ownedIds = new Map<string, Set<string>>();
+    await Promise.all(
+      [...idsByType.entries()].map(async ([type, ids]) => {
+        const idList = [...ids];
+        let rows: Array<{ id: string }> = [];
+        if (type === 'TASK') {
+          rows = await this.prisma.tasks.findMany({ where: { id: { in: idList }, user_id: userId }, select: { id: true } });
+        } else if (type === 'NOTE') {
+          rows = await this.prisma.notes.findMany({ where: { id: { in: idList }, user_id: userId }, select: { id: true } });
+        } else if (type === 'EVENT') {
+          rows = await this.prisma.events.findMany({ where: { id: { in: idList }, user_id: userId }, select: { id: true } });
+        } else if (type === 'CALENDAR_ENTRY') {
+          rows = await this.prisma.calendar_entries.findMany({
+            where: { id: { in: idList }, calendars: { user_id: userId } },
+            select: { id: true },
+          });
+        }
+        ownedIds.set(type, new Set(rows.map((row) => row.id)));
+      }),
+    );
+
+    return rels.filter((r) => ownedIds.get(String(r.source_entity_type).toUpperCase())?.has(r.source_entity_id));
   }
 }

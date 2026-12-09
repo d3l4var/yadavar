@@ -4,6 +4,10 @@ import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { ResponseInterceptor } from './common/http/response.interceptor';
 import { AllExceptionsFilter } from './common/http/all-exceptions.filter';
+import { UuidParamsInterceptor } from './common/http/uuid-params.interceptor';
+import { MetricsInterceptor, MetricsService } from './metrics/metrics.module';
+import { ConfigService } from '@nestjs/config';
+import { corsOrigin } from './common/config/security';
 import { installBigIntSerializer } from './common/bigint-serializer';
 
 async function bootstrap() {
@@ -17,9 +21,13 @@ async function bootstrap() {
     });
     next();
   });
-  app.setGlobalPrefix('api/v1', { exclude: ['health'] });
-  app.enableCors({ origin: true, credentials: true });
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'metrics'] });
+  app.enableCors({ origin: corsOrigin(app.get(ConfigService)), credentials: true });
+  app.useGlobalInterceptors(
+    new UuidParamsInterceptor(),
+    new MetricsInterceptor(app.get(MetricsService)),
+    new ResponseInterceptor(),
+  );
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 3000);

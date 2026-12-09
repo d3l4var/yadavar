@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import * as fs from 'node:fs';
 import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
@@ -360,6 +361,83 @@ describe('Yadavar API (e2e)', () => {
         .send({ content: 'خط اول\nخط دوم\nخط سوم', suggested_type: 'note' })
         .expect(201);
       expect(note.body.data.entity_type).toBe('NOTE');
+    });
+  });
+
+  describe('regression guards', () => {
+    it('bounds next-actions when limit is not a number', async () => {
+      const res = await request(http).get('/api/v1/tasks/next-actions?limit=abc').set(auth()).expect(200);
+      expect(Array.isArray(res.body.data.next_actions)).toBe(true);
+    });
+
+    it('lets the user move a confirmed event (explicit edit is the confirmation)', async () => {
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'جلسه قابل جابه‌جایی',
+          event_type: 'MEETING',
+          commitment_status: 'CONFIRMED',
+          start_at: '2026-12-21T09:00:00Z',
+          end_at: '2026-12-21T10:00:00Z',
+        })
+        .expect(201);
+      expect(created.body.data.calendar_entry_id).toBeTruthy();
+
+      const moved = await request(http)
+        .patch(`/api/v1/events/${created.body.data.id}`)
+        .set(auth())
+        .send({ start_at: '2026-12-21T11:00:00Z', end_at: '2026-12-21T12:00:00Z' })
+        .expect(200);
+      expect(new Date(moved.body.data.start_at).toISOString()).toBe('2026-12-21T11:00:00.000Z');
+
+      const entry = await prisma.calendar_entries.findUnique({ where: { id: created.body.data.calendar_entry_id } });
+      expect(entry!.start_at.toISOString()).toBe('2026-12-21T11:00:00.000Z');
+      expect(entry!.entry_type).toBe('FIXED_COMMITMENT');
+    });
+
+    it('rejects a malformed daily-note date instead of creating a note', async () => {
+      const res = await request(http).get('/api/v1/notes/daily/not-a-date').set(auth()).expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      const impossible = await request(http).get('/api/v1/notes/daily/2026-02-31').set(auth()).expect(400);
+      expect(impossible.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('refuses to undo the same change set twice', async () => {
+      const entry = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'بلوک بازگردانی',
+          start_at: new Date(Date.now() + 3 * 36e5).toISOString(),
+          end_at: new Date(Date.now() + 4 * 36e5).toISOString(),
+        })
+        .expect(201);
+      const cs = await request(http)
+        .post('/api/v1/planning/generate-change-set')
+        .set(auth())
+        .send({ trigger_type: 'DELAY', context: { delay_minutes: 15 } })
+        .expect(201);
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/apply-auto`).set(auth()).expect(201);
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(201);
+      const second = await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(409);
+      expect(second.body.error.code).toBe('CONFLICT_STATUS');
+      void entry;
+    });
+
+    it('deletes the stored file when an attachment is removed', async () => {
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'پیوست' }).expect(201);
+      const upload = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/attachments`)
+        .set(auth())
+        .attach('file', Buffer.from('hello yadavar'), 'hello.txt')
+        .expect(201);
+      const path = upload.body.data.storage_path as string;
+      expect(fs.existsSync(path)).toBe(true);
+      await request(http).delete(`/api/v1/attachments/${upload.body.data.id}`).set(auth()).expect(200);
+      expect(fs.existsSync(path)).toBe(false);
     });
   });
 });

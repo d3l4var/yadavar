@@ -7,6 +7,7 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { CryptoModule } from './common/crypto/crypto.module';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
+import { jwtSecret } from './common/config/security';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { HealthController } from './health/health.controller';
@@ -19,6 +20,7 @@ import { RelationsModule } from './relations/relations.module';
 import { PlanningModule } from './planning/planning.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CaptureModule } from './capture/capture.module';
+import { MetricsModule } from './metrics/metrics.module';
 
 @Module({
   imports: [
@@ -27,7 +29,7 @@ import { CaptureModule } from './capture/capture.module';
       global: true,
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'),
+        secret: jwtSecret(config),
       }),
     }),
     // Rate limits from API Specification §17 / Security Architecture §10.2.
@@ -50,6 +52,7 @@ import { CaptureModule } from './capture/capture.module';
     PlanningModule,
     NotificationsModule,
     CaptureModule,
+    MetricsModule,
   ],
   controllers: [HealthController],
   providers: [

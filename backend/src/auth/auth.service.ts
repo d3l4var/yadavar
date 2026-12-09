@@ -7,6 +7,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { RedisService } from '../common/redis/redis.service';
 import { AppError } from '../common/http/app-error';
 import { LoginInput, RegisterInput } from './auth.schemas';
+import { jwtSecret } from '../common/config/security';
 
 const REFRESH_PREFIX = 'yadavar:refresh:';
 const LOGIN_FAIL_PREFIX = 'yadavar:loginfail:';
@@ -36,12 +37,12 @@ export class AuthService {
   private async issueTokens(user: { id: string; email: string }) {
     const access_token = await this.jwt.signAsync(
       { sub: user.id, email: user.email, type: 'access' },
-      { secret: this.config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'), expiresIn: this.accessTtl },
+      { secret: jwtSecret(this.config), expiresIn: this.accessTtl },
     );
     const jti = randomUUID();
     const refresh_token = await this.jwt.signAsync(
       { sub: user.id, email: user.email, type: 'refresh', jti },
-      { secret: this.config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'), expiresIn: this.refreshTtl },
+      { secret: jwtSecret(this.config), expiresIn: this.refreshTtl },
     );
     await this.redis.setEx(`${REFRESH_PREFIX}${user.id}:${jti}`, '1', this.refreshTtl);
     return { access_token, refresh_token, expires_in: this.accessTtl };
@@ -150,7 +151,7 @@ export class AuthService {
     let payload: any;
     try {
       payload = await this.jwt.verifyAsync(refreshToken, {
-        secret: this.config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'),
+        secret: jwtSecret(this.config),
       });
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
@@ -169,7 +170,7 @@ export class AuthService {
     if (refreshToken) {
       try {
         const payload: any = await this.jwt.verifyAsync(refreshToken, {
-          secret: this.config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'),
+          secret: jwtSecret(this.config),
         });
         if (payload?.jti) await this.redis.del(`${REFRESH_PREFIX}${userId}:${payload.jti}`);
       } catch {

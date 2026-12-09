@@ -189,6 +189,9 @@ export class PlanningService {
     const cs = await this.prisma.change_sets.findFirst({ where: { id, user_id: userId }, include: { change_set_items: true } });
     if (!cs) throw AppError.notFound('ChangeSet', id);
     if (cs.status !== 'APPLIED') throw new AppError('CONFLICT_STATUS', 'Only applied change sets can be undone', 409);
+    if ((cs.impact_analysis as any)?.undone) {
+      throw new AppError('CONFLICT_STATUS', 'Change set has already been undone', 409);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       for (const item of cs.change_set_items) {

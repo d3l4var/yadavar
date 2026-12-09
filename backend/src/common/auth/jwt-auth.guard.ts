@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { jwtSecret } from '../config/security';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -22,7 +23,7 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwt.verifyAsync(header.slice(7), {
-        secret: this.config.get<string>('JWT_SECRET', 'dev-only-secret-change-me-please-32chars'),
+        secret: jwtSecret(this.config),
       });
       if (payload.type !== 'access') throw new Error('wrong token type');
       req.user = { userId: payload.sub, email: payload.email };

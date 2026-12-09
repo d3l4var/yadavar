@@ -123,6 +123,24 @@ Database
 | **Users** | `/api/v1/users` | مدیریت کاربر و تنظیمات |
 | **Auth** | `/api/v1/auth` | احراز هویت |
 
+**نگاشت به سرویس‌های معماری** (System Architecture v1.0 §۵-§۷):
+
+| سرویس API | سرویس معماری | نکته |
+|---|---|---|
+| Calendar | Calendar Service (§۶.۱) | |
+| Tasks | Task Service (§۶.۲) | |
+| Notes | Notes Service (§۶.۳) | |
+| Events | Events Service (§۶.۴) | |
+| Labels | Labels Service (§۷) | سرویس سراسری |
+| Relations | Relations Service (§۷، ADR-007) | سرویس سراسری |
+| Planning | Planning Engine (§۷) | Change Set + Autonomy Gateway |
+| Notifications | Notification Service (§۷) | |
+| Quick Capture | بخشی از Notes Service (§۶.۳) | با endpoint مستقل `/capture` |
+| Users | مدیریت کاربر — لایه احراز هویت و امنیت (§۱۱) | |
+| Auth | API Gateway + Authentication (§۳.۲، §۱۱) | |
+
+سرویس‌های داخلی **Privacy Service** و **AI Service** بدون API عمومی مستقیم‌اند؛ اثر آن‌ها در کدهای خطا (`PRIVACY_VIOLATION`، `AUTONOMY_VIOLATION`) و محدودیت‌های Planning ظاهر می‌شود.
+
 ### ۳.۳ — فرمت Request/Response
 
 | مورد | فرمت |
@@ -172,7 +190,48 @@ POST /api/v1/auth/login
 POST /api/v1/auth/refresh
   Body: { "refresh_token": "..." }
   Response: { "access_token": "..." }
+
+POST /api/v1/auth/logout
+  ابطال refresh_token جاری — نشست خاتمه می‌یابد
+
+GET /api/v1/auth/me
+  میان‌بر کلاینت برای پروفایل جاری — منبع اصلی: GET /api/v1/users/me
 ```
+
+### ۴.۵ — سایر Endpoints احراز هویت
+
+#### POST /api/v1/auth/logout
+
+خروج و ابطال refresh_token جاری. پاسخ: `204 No Content`.
+
+#### GET /api/v1/auth/me
+
+پروفایل کاربر جاری — میان‌بر کلاینت (همان پاسخ `GET /api/v1/users/me`).
+
+### ۴.۶ — Users API (مدیریت کاربر)
+
+#### GET /api/v1/users/me
+
+پروفایل کاربر جاری (منبع اصلی سرویس Users — جدول ۳.۲).
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "display_name": "...",
+    "timezone": "Asia/Tehran",
+    "locale": "fa",
+    "preferences": { }
+  }
+}
+```
+
+#### PATCH /api/v1/users/me
+
+به‌روزرسانی بخشی از پروفایل؛ همه فیلدها اختیاری: `display_name`، `timezone`، `locale`، `preferences`.
 
 ---
 
@@ -252,7 +311,7 @@ POST /api/v1/auth/refresh
 لیست Calendar Entry‌ها با فیلتر.
 
 **Query Parameters:**
-- `calendar_id` (UUID) — 필터 بر اساس تقویم
+- `calendar_id` (UUID) — فیلتر بر اساس تقویم
 - `entry_type` (enum) — FIXED_COMMITMENT / FLEXIBLE_ACTIVITY / PROTECTED_TIME / SHARED_COMMITMENT
 - `start_date`، `end_date` (ISO 8601) — فیلتر زمانی
 - `label_id` (UUID) — فیلتر بر اساس لیبل
@@ -563,6 +622,42 @@ POST /api/v1/auth/refresh
 
 وظایف با `estimated_duration_minutes < 2`.
 
+### ۷.۷ — Task Initiation Assist (F08 — فاز ۲)
+
+#### GET /api/v1/tasks/{id}/start-assist
+
+وقتی تسک Stuck است یا مدت‌ها شروع نشده: گام اول کوچک، نسخه کوچک‌تر و مدت تخمینی گام اول پیشنهاد می‌شود (اصل P7 — رسیدن به اقدام).
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "task_id": "uuid",
+    "first_step": "فقط فایل‌های هزینه را باز کن",
+    "smaller_version": "به‌جای کل گزارش، فقط بخش اول",
+    "estimated_first_step_minutes": 10
+  }
+}
+```
+
+#### GET /api/v1/tasks/{id}/continue-assist
+
+وقتی کاربر به تسک In Progress برمی‌گردد: آخرین گام انجام‌شده، گام بعدی و زمان تخمینی باقی‌مانده («کجا بودم؟»). رفع کال‌بک بدون هزینه شناختی.
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "task_id": "uuid",
+    "last_completed_step": "وارد کردن ۳ هزینه اول",
+    "next_step": "حالا هزینه چهارم را وارد کن",
+    "estimated_remaining_minutes": 20
+  }
+}
+```
+
 ---
 
 ## ۸. Notes API
@@ -684,6 +779,23 @@ POST /api/v1/auth/refresh
   ]
 }
 ```
+
+### ۸.۷ — Daily Note (F15)
+
+#### GET /api/v1/notes/daily/{date}
+
+Daily Note روز مورد نظر (`date` به فرمت ISO 8601 در منطقه زمانی کاربر). اگر برای تاریخ داده‌شده وجود نداشته باشد، در زمان پیکربندی‌شده (پیش‌فرض ۰۶:۰۰) یا در اولین دسترسی ایجاد می‌شود.
+
+نقش Daily Note در معماری:
+- نقطه ورود یکپارچه روز — تعهدات ثابت، تسک‌های امروز، یادداشت‌های امروز و بخش آزاد
+- Quick Capture بدون نوع مشخص پیش‌فرض به Daily Note می‌رود (F01 ↔ F15)
+- پایه Daily Review (F10)
+
+**Response:** همان schema استاندارد `Note`.
+
+#### POST /api/v1/notes (با `daily_note=true`)
+
+ایجاد صریح Daily Note؛ فیلد `daily_note` به `NoteCreate` اضافه شده است (هم‌خوان با OpenAPI).
 
 ---
 
@@ -1213,7 +1325,7 @@ X-RateLimit-Reset: 1702142400
 
 | نسخه | تاریخ | تغییرات |
 |---|---|---|
-| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه API Specification |
+| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه API Specification؛ همگام‌سازی با OpenAPI (auth logout/me، Users API، Start/Continue Assist، Daily Note) و نگاشت سرویس‌ها به System Architecture |
 
 ---
 
@@ -1227,13 +1339,14 @@ X-RateLimit-Reset: 1702142400
 - **Planning Engine Module v1.0** — Change Set، Autonomy Gateway
 - **Notes Module v1.0** — Privacy Levels، Quick Capture
 - **Tasks Module v1.0** — Next Actions، 2-Minute Rule
+- **Feature Specifications v1.0** — قابلیت‌های F01-F16 و endpoint‌های متناظر
+- **OpenAPI Specification (openapi.yaml)** — قرارداد اجرایی هم‌خوان با همین سند
 
 ### اسناد بعدی
 
 - **Technical Stack Selection v1.0** — انتخاب تکنولوژی
 - **Physical Schema (PostgreSQL DDL) v1.0** — شمای فیزیکی
-- **OpenAPI/Swagger Specification** — مستندات قابل اجرا
 
 ---
 
-*این سند به‌عنوان مرجع رسمی API یادآور شناخته می‌شود. مستندات OpenAPI/Swagger در فاز بعدی تولید خواهد شد.*
+*این سند به‌عنوان مرجع رسمی API یادآور شناخته می‌شود. قرارداد اجرایی OpenAPI در فایل openapi.yaml نگهداری و با این سند ممیزی سه‌طرفه شده است.*

@@ -11,6 +11,8 @@
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 - [Notes Module v1.0](./Notes_Module_v1.0.md) — ماژول یادداشت‌ها  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
+- [Events Module v1.0](./Events_Module_v1.0.md) — ماژول رویدادها  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 
 ## ماژول‌های اصلی
 
@@ -19,8 +21,8 @@
 | Smart Adaptive Calendar | v1.0 | تثبیت شد |
 | Task Management | v1.0 | تثبیت شد |
 | Notes | v1.0 | تثبیت شد |
-| Events | v1.0 | در حال تدوین |
-| Labels & Workflows | v0.0 | نیازمند تدوین |
+| Events | v1.0 | تثبیت شد |
+| Labels & Workflows | v1.0 | در حال تدوین |
 | Planning Engine | v0.0 | نیازمند تدوین |
 
 ## ترتیب تدوین
@@ -28,10 +30,11 @@
 ۱. ~~Smart Adaptive Calendar Module v1.0~~ ✓
 ۲. ~~Task Management Module v1.0~~ ✓
 ۳. ~~Notes Module v1.0~~ ✓
-۴. Events Module v1.0 (در حال انجام)
-۵. Labels & Workflows Module v1.0
+۴. ~~Events Module v1.0~~ ✓
+۵. Labels & Workflows Module v1.0 (در حال انجام)
 ۶. Planning Engine Module v1.0
 
 ## وضعیت
 
-- **مرحله فعلی:** تدوین Events Module v1.0
+- **مرحله فعلی:** تدوین Labels & Workflows Module v1.0
+- **توضیح:** این ماژول به‌عنوان سرویس سراسری (Cross-cutting) طراحی می‌شود، نه زیرمجموعه یک ماژول خاص.

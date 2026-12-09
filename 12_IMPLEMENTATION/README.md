@@ -1,0 +1,136 @@
+# Yadavar — Implementation (MVP)
+
+پیاده‌سازی MVP یادآور بر اساس اسناد تثبیت‌شدهٔ همین مخزن (۱۹ سند، چهار دوره). این سند نگاشت اسناد به کد، تصمیم‌های اجرایی و راهنمای بهره‌برداری است.
+
+---
+
+## ۱. وضعیت
+
+| بخش | وضعیت |
+|---|---|
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۱۱ سرویس API، ۸۷ operation |
+| Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۹ صفحه |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۳۳ جدول، ۳۳ ENUM، ۸۸ ایندکس، ۱ View، ۱۰ تریگر، ۴۲ کلید خارجی، ۲۲۹ CHECK) |
+| تست | ۷۲ unit + ۲۴ e2e (PostgreSQL/Redis واقعی) + smoke سرتاسری با ۱۰۱ بررسی (هر ۸۷ عملیات) |
+| استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx |
+| CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build |
+
+---
+
+## ۲. نگاشت سند ↔ کد
+
+| سند | پیاده‌سازی |
+|---|---|
+| `09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md` | `backend/prisma/migrations/0001_init/migration.sql` (استخراج مستقیم، مرجع کانونی) |
+| `openapi.yaml` | `backend/src/*/*.controller.ts` — همان مسیرها، همان پوشش پاسخ `{success,data,meta}` |
+| `API_Specification_v1.0.md` | همان ۱۱ سرویس: auth، users، capture، calendar، tasks، notes، events، labels، relations، planning، notifications |
+| `Feature_Specifications_v1.0.md` | F01/F13 (capture + quick-wins)، F03 (breakdown)، F04 (actual duration)، F08 (start/continue assist)، F09/F14 (context/energy)، F12 (labels)، F15 (daily note)، F16 (convert & schedule) |
+| `System_Architecture_v1.0.md` | ماژول‌های مستقل + Labels/Relations سراسری + Change Set/Autonomy Gateway |
+| `Security_Architecture_v1.0.md` | argon2id، JWT + refresh rotation در Redis، AES-256-GCM برای یادداشت Private، تریگر DB به‌عنوان خط دفاع دوم |
+| `Testing_QA_Strategy_v1.0.md` | Jest + Supertest، e2e روی DB واقعی، smoke script |
+| `Runbook_Deployment_v1.0.md` | `deploy/` + `scripts/` (systemd، nginx، backup، reseed) |
+
+---
+
+## ۳. ساختار مخزن
+
+```
+backend/                 NestJS API
+  prisma/migrations/     DDL کانونی (اجراشده با psql، سپس db pull برای کلاینت)
+  prisma/seed.ts         داده نمونه (کاربر demo، لیبل‌ها، پروفایل برنامه‌ریزی)
+  src/<module>/          controller + service + zod schemas
+  test/                  e2e (global-setup با psql، setup-env)
+frontend/                React + Vite + Tailwind (RTL)
+deploy/                  yadavar-api.service، nginx-yadavar.conf
+scripts/                 sync-to-container، db-reset، install-api-service، install-web، smoke-test، reseed-demo
+.github/workflows/ci.yml
+12_IMPLEMENTATION/       همین سند
+```
+
+---
+
+## ۴. معماری اجرا (Incus، بدون Docker)
+
+```
+Host (Manjaro)
+└── Incus container `yadavar` (Ubuntu 24.04, 10.39.99.209)
+    ├── nginx :80  →  /srv/yadavar/frontend/dist  +  proxy /api → 127.0.0.1:3000
+    ├── systemd `yadavar-api` → node dist/main.js (User=ubuntu, :3000)
+    ├── PostgreSQL 16 (yadavar / yadavar_test)
+    └── Redis 7 (refresh token rotation + شمارش شکست ورود)
+```
+
+کد روی هاست در `~/Projects/yadavar` نگهداری می‌شود و با `scripts/sync-to-container.sh` به `/srv/yadavar` کانتینر همگام می‌شود (بدون node_modules/dist).
+
+### راه‌اندازی از صفر
+
+```bash
+incus launch images:ubuntu/24.04 yadavar
+# نصب Node 22/26، PostgreSQL 16، Redis 7، nginx (اسکریپت‌های scripts/ و deploy/)
+./scripts/sync-to-container.sh
+incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && npm ci && npx prisma generate && npm run build'
+incus exec yadavar -- runuser -u ubuntu -- bash -lc 'bash /srv/yadavar/scripts/db-reset.sh'   # DDL + شمارش‌ها
+incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && npm run db:seed'
+./scripts/install-api-service.sh
+./scripts/install-web.sh
+```
+
+دسترسی: `http://10.39.99.209/` — حساب نمونه `demo@yadavar.app / Demo12345!`
+
+---
+
+## ۵. تصمیم‌های اجرایی (و انحراف‌های مستند)
+
+| موضوع | تصمیم | دلیل |
+|---|---|---|
+| منبع Schema | DDL سند مستقیماً اجرا و سپس `prisma db pull` | حفظ وفاداری کامل به سند کانونی؛ Prisma فقط کلاینت |
+| `notes_ai_processable` | حذف شرط `deleted_at` از View | جدول `notes` ستون `deleted_at` ندارد (ناسازگاری سند) — بایگانی با `archived_at` |
+| ثبت‌نام | افزودن `POST /auth/register` | OpenAPI فقط login دارد؛ برای bootstrap کاربر لازم بود (non-breaking) |
+| تقویم‌ها | افزودن `GET/POST /calendar/calendars` | Entry بدون Calendar قابل ساخت نیست و سند endpoint تقویم ندارد |
+| رویداد زمان‌دار | ایجاد خودکار Calendar Entry | Golden Statement «Event مثل تقویم سنتی ثبت شود»؛ ADR-004 تفکیک موجودیت را حفظ می‌کند |
+| Daily Note | پوشه «یادداشت‌های روزانه» + عنوان تاریخ | جدول notes ستون نشانگر روزانه ندارد |
+| Capture خودکار | متن تک‌خطی کوتاه → Task، چندخطی/بلند → Daily Note | جمع F01 و F15 |
+| Refresh Token | Redis با rotation تک‌مصرف | جدول session در DDL نیست |
+| رمزنگاری Private | AES-256-GCM با `NOTES_ENCRYPTION_KEY` | Security Architecture §۱۶؛ یادداشت Private از جست‌وجو و AI حذف می‌شود |
+| Breakdown هوشمند | قاعده‌محور (بدون LLM) | ADR-005: MVP بدون AI خارجی؛ خروجی نیازمند تأیید کاربر |
+| Change Set | فقط `FLEXIBLE_ACTIVITY` جابه‌جا می‌شود؛ FIXED/PROTECTED دست‌نخورده | Autonomy Gateway + اصل «تعهد ثابت بدون تأیید تغییر نمی‌کند» |
+| Throttler | سقف مسیرمحور طبق API Spec §۱۷ (auth ۱۰/min، capture ۳۰۰/min، planning ۳۰/min، بقیه ۱۰۰/min + سقف ساعتی) | Redis storage فاز ۲ |
+| قفل ورود | تأخیر تدریجی ۱s→۲s→۵s→۱۵s پس از ۵ شکست، بلاک پس از ۱۰ | Security Architecture §۵ |
+| اندازهٔ صفحه | پیش‌فرض ۲۰، حداکثر ۱۰۰ (`resolveLimit`) | API Spec §۵ + OWASP API4 |
+| سخت‌سازی HTTP | helmet + تایم‌اوت ۱۰ ثانیه + CSP در nginx | Security Architecture §۱۰–۱۱ |
+
+---
+
+## ۶. تست و راستی‌آزمایی
+
+```bash
+# داخل کانتینر
+cd /srv/yadavar/backend
+npm run build && npx jest            # ۷۲ unit
+npm run test:e2e                     # ۲۴ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۱ بررسی HTTP — هر ۸۷ عملیات OpenAPI
+```
+
+e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، چرخهٔ وظیفه، Quick Wins، Next Actions، Breakdown، رمزنگاری و حذف تحلیل AI یادداشت Private، محافظت تعهد ثابت (AUTONOMY_VIOLATION)، تولید/اعمال/بازگردانی Change Set، لیبل‌ها، رویداد و Capture، تصمیم رویدادهای پیشنهادی (پذیرش/رد/بعداً)، و **جداسازی مالکیت (OWASP API1)**.
+
+---
+
+## ۷. گام‌های بعدی
+
+- فاز ۲: WebSocket، BullMQ برای یادآوری‌ها، Focus Mode، Daily Review، Notificationهای زمینه‌ای
+- فاز ۳: pgvector/جست‌وجوی معنایی، AI اختیاری با Privacy Service، تحلیل الگوی زمان
+- عملیاتی: PITR و تست بازیابی، Prometheus/Grafana/Loki، backup زمان‌بندی‌شده (`scripts/backup-db.sh`)
+
+---
+
+## ۸. وضعیت تأییدشده (آخرین اجرا)
+
+| بررسی | نتیجه |
+|---|---|
+| `npm run typecheck` (build + spec) | بدون خطا |
+| `npm test` | ۷۲/۷۲ |
+| `npm run test:e2e` | ۲۴/۲۴ |
+| `node scripts/smoke-test.mjs` | ۱۰۱/۱۰۱ — هر ۸۷ عملیات |
+| `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
+| ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
+| rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |

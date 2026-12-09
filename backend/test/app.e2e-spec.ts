@@ -81,6 +81,35 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+  describe('ownership isolation (OWASP API1)', () => {
+    it('never exposes another user\'s task, note, event or calendar entry', async () => {
+      const mine = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار خصوصی من' }).expect(201);
+      const myNote = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'یادداشت خصوصی من' }).expect(201);
+
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `intruder-${Date.now()}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      const otherToken = other.body.data.access_token;
+
+      await request(http).get(`/api/v1/tasks/${mine.body.data.id}`).set({ Authorization: `Bearer ${otherToken}` }).expect(404);
+      await request(http).get(`/api/v1/notes/${myNote.body.data.id}`).set({ Authorization: `Bearer ${otherToken}` }).expect(404);
+      await request(http)
+        .patch(`/api/v1/tasks/${mine.body.data.id}`)
+        .set({ Authorization: `Bearer ${otherToken}` })
+        .send({ title: 'دستکاری' })
+        .expect(404);
+      await request(http).delete(`/api/v1/tasks/${mine.body.data.id}`).set({ Authorization: `Bearer ${otherToken}` }).expect(404);
+
+      const otherList = await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${otherToken}` }).expect(200);
+      expect(otherList.body.data.some((t: any) => t.id === mine.body.data.id)).toBe(false);
+
+      // the owner still sees it untouched
+      const stillThere = await request(http).get(`/api/v1/tasks/${mine.body.data.id}`).set(auth()).expect(200);
+      expect(stillThere.body.data.title).toBe('کار خصوصی من');
+    });
+  });
+
   describe('tasks', () => {
     let taskId = '';
 

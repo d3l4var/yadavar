@@ -1,0 +1,149 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens — UX_Principles_Design_System_v1.0.md §4–6 */
+:root {
+  color-scheme: light;
+  --color-primary: #4a90e2;
+  --color-primary-dark: #357abd;
+  --color-bg: #fafafa;
+  --color-surface: #ffffff;
+  --color-text: #1f2937;
+  --color-text-secondary: #6b7280;
+  --color-border: #e5e7eb;
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+html {
+  font-family: Vazirmatn, system-ui, 'Segoe UI', Tahoma, sans-serif;
+}
+
+body {
+  @apply bg-ink-50 text-ink-800 antialiased;
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: #d9e9fb;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-ink-200 bg-white shadow-card;
+  }
+
+  .btn {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary-500 text-white hover:bg-primary-600;
+  }
+
+  .btn-soft {
+    @apply btn bg-primary-50 text-primary-700 hover:bg-primary-100;
+  }
+
+  .btn-ghost {
+    @apply btn bg-transparent text-ink-600 hover:bg-ink-100;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-50 text-red-700 hover:bg-red-100;
+  }
+
+  .btn-success {
+    @apply btn bg-emerald-50 text-emerald-700 hover:bg-emerald-100;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400
+      focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100;
+    min-height: 40px;
+  }
+
+  .label {
+    @apply mb-1 block text-xs font-medium text-ink-500;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium;
+  }
+
+  .kbd {
+    @apply rounded border border-ink-200 bg-ink-50 px-1.5 py-0.5 font-mono text-[10px] text-ink-500;
+  }
+
+  .nav-link {
+    @apply flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 text-sm text-ink-600 transition hover:bg-ink-100;
+  }
+
+  .nav-link-active {
+    @apply bg-primary-50 font-medium text-primary-700 hover:bg-primary-50;
+  }
+
+  .section-title {
+    @apply text-sm font-semibold text-ink-700;
+  }
+
+  .muted {
+    @apply text-xs text-ink-400;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-ink-100;
+  }
+}
+
+/* Week grid: seven equal columns that stay usable on small screens. */
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .week-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .week-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Hour timeline for the day view. */
+.hour-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  min-height: 56px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.hour-row:first-child {
+  border-top: 0;
+}
+
+.timeline-scroll {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+}

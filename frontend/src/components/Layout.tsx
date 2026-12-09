@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import {
+  CalendarDays,
+  CheckSquare,
+  FileText,
+  Home,
+  LogOut,
+  Settings,
+  Sparkles,
+  Tag,
+  Ticket,
+  Zap,
+} from 'lucide-react';
+import clsx from 'clsx';
+import { useAuth } from '../store/auth';
+import { QuickCapture } from './QuickCapture';
+
+const NAV = [
+  { to: '/', label: 'امروز', icon: Home },
+  { to: '/calendar', label: 'تقویم', icon: CalendarDays },
+  { to: '/tasks', label: 'وظایف', icon: CheckSquare },
+  { to: '/notes', label: 'یادداشت‌ها', icon: FileText },
+  { to: '/events', label: 'رویدادها', icon: Ticket },
+  { to: '/labels', label: 'لیبل‌ها', icon: Tag },
+  { to: '/planning', label: 'برنامه‌ریزی', icon: Sparkles },
+  { to: '/settings', label: 'تنظیمات', icon: Settings },
+];
+
+export default function Layout() {
+  const { user, clear } = useAuth();
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCaptureOpen(true);
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n' && !typing) {
+        event.preventDefault();
+        navigate('/tasks?new=1');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+
+  const logout = () => {
+    clear();
+    navigate('/login');
+  };
+
+  const navItems = (
+    <nav className="flex flex-1 flex-col gap-1" aria-label="ناوبری اصلی">
+      {NAV.map(({ to, label, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={to === '/'}
+          onClick={() => setMobileNav(false)}
+          className={({ isActive }) => clsx('nav-link', isActive && 'nav-link-active')}
+        >
+          <Icon size={18} />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-ink-50">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-l border-ink-200 bg-white p-4 md:flex">
+        <div className="mb-6 flex items-center gap-2 px-2">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary-500 text-white">
+            <Sparkles size={19} />
+          </div>
+          <div>
+            <p className="text-sm font-bold leading-tight">یادآور</p>
+            <p className="text-[11px] text-ink-400">حافظه بیرونی تو</p>
+          </div>
+        </div>
+
+        <button className="btn-primary mb-4 w-full" onClick={() => setCaptureOpen(true)} type="button">
+          <Zap size={16} /> ثبت سریع
+          <kbd className="kbd bg-white/20 text-white">Ctrl K</kbd>
+        </button>
+
+        {navItems}
+
+        <div className="mt-4 rounded-xl bg-ink-50 p-3">
+          <p className="truncate text-xs font-medium">{user?.display_name || user?.email}</p>
+          <p className="mb-2 truncate text-[11px] text-ink-400">{user?.email}</p>
+          <button className="btn-ghost w-full justify-start px-2 py-1 text-xs" onClick={logout} type="button">
+            <LogOut size={14} /> خروج
+          </button>
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-ink-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-8">
+          <div className="flex items-center gap-2">
+            <button
+              className="btn-ghost px-2 py-1 md:hidden"
+              onClick={() => setMobileNav((value) => !value)}
+              aria-expanded={mobileNav}
+              aria-label="منوی ناوبری"
+              type="button"
+            >
+              <span className="text-lg">☰</span>
+            </button>
+            <span className="text-sm font-bold md:hidden">یادآور</span>
+            <span className="hidden text-xs text-ink-400 md:block">
+              {user?.display_name ? `${user.display_name}، امروز یک قدم کوچک کافی است.` : 'امروز یک قدم کوچک کافی است.'}
+            </span>
+          </div>
+          <button className="btn-soft md:hidden" onClick={() => setCaptureOpen(true)} type="button">
+            <Zap size={16} /> ثبت
+          </button>
+        </header>
+
+        {mobileNav && (
+          <div className="border-b border-ink-200 bg-white p-3 md:hidden">{navItems}</div>
+        )}
+
+        <main className="mx-auto max-w-6xl p-4 md:p-8">
+          <Outlet />
+        </main>
+      </div>
+
+      <QuickCapture open={captureOpen} onClose={() => setCaptureOpen(false)} />
+    </div>
+  );
+}

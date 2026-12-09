@@ -1,0 +1,158 @@
+import { useAuth } from '../store/auth';
+import type { ApiErrorBody, PaginationMeta, TokenPair } from './types';
+
+/**
+ * Same-origin by default: in development Vite proxies /api to the API server,
+ * and in production nginx proxies /api on the same host. Set VITE_API_BASE_URL
+ * only when the API lives on a different origin (e.g. http://10.39.99.209:3000).
+ */
+const RAW_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+export const API_BASE = `${RAW_BASE}/api/v1`;
+
+interface SuccessEnvelope<T> {
+  success: true;
+  data: T;
+  meta?: PaginationMeta;
+}
+
+interface ErrorEnvelope {
+  success: false;
+  error: ApiErrorBody;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly details?: unknown;
+
+  constructor(code: string, message: string, status: number, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { success?: unknown; error?: unknown };
+  return candidate.success === false && typeof candidate.error === 'object' && candidate.error !== null;
+}
+
+function isSuccessEnvelope<T>(value: unknown): value is SuccessEnvelope<T> {
+  return typeof value === 'object' && value !== null && (value as { success?: unknown }).success === true;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  const { refreshToken, setSession, clear, user } = useAuth.getState();
+  if (!refreshToken) return false;
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    const body: unknown = await res.json().catch(() => null);
+    if (!res.ok || !isSuccessEnvelope<TokenPair>(body)) {
+      clear();
+      return false;
+    }
+    setSession(body.data.access_token, body.data.refresh_token, user);
+    return true;
+  } catch {
+    clear();
+    return false;
+  }
+}
+
+function ensureRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSession().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function request<T>(path: string, init: RequestInit, allowRetry = true): Promise<T> {
+  const token = useAuth.getState().token;
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData) && init.body !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  if (token) headers.set('authorization', `Bearer ${token}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError('NETWORK_ERROR', 'ارتباط با سرور برقرار نشد. اتصال شبکه را بررسی کن.', 0);
+  }
+
+  if (res.status === 401 && allowRetry && useAuth.getState().refreshToken) {
+    const refreshed = await ensureRefresh();
+    if (refreshed) return request<T>(path, init, false);
+  }
+
+  if (res.status === 204) return undefined as T;
+
+  const body: unknown = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    if (isErrorEnvelope(body)) {
+      throw new ApiError(body.error.code, body.error.message, res.status, body.error.details);
+    }
+    throw new ApiError('HTTP_ERROR', `خطای سرور (${res.status})`, res.status);
+  }
+
+  if (isSuccessEnvelope<T>(body)) return body.data;
+  // A few legacy endpoints return the payload without an envelope.
+  return body as T;
+}
+
+export function apiGet<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'GET' });
+}
+
+export function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) });
+}
+
+export function apiDelete<T = void>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' });
+}
+
+export function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  return request<T>(path, { method: 'POST', body: form });
+}
+
+export function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
+  }
+  const serialised = search.toString();
+  return serialised ? `?${serialised}` : '';
+}
+
+// Short aliases used across the app.
+export const get = apiGet;
+export const post = apiPost;
+export const patch = apiPatch;
+export const del = apiDelete;
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return 'خطای نامشخص';
+}

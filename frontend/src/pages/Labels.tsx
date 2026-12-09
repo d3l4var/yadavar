@@ -1,0 +1,310 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Tag, X } from 'lucide-react';
+import { del, errorMessage, get, post, qs } from '../lib/api';
+import {
+  Badge,
+  EmptyState,
+  ErrorState,
+  Field,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  useToast,
+} from '../components/ui';
+import { FAMILY_COLORS, FAMILY_LABELS } from '../lib/format';
+import type {
+  CalendarEntry,
+  Event,
+  Label,
+  LabeledEntityType,
+  LabelEntities,
+  LabelFamily,
+  Note,
+  Task,
+} from '../lib/types';
+
+const ENTITY_LABELS: Record<LabeledEntityType, string> = {
+  TASK: 'وظیفه',
+  NOTE: 'یادداشت',
+  EVENT: 'رویداد',
+  CALENDAR_ENTRY: 'بلوک تقویم',
+  PROJECT: 'پروژه',
+};
+
+interface EntityOption {
+  id: string;
+  label: string;
+}
+
+export default function Labels() {
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState<{ name: string; family: LabelFamily; color: string }>({
+    name: '',
+    family: 'SUBJECT',
+    color: FAMILY_COLORS.SUBJECT,
+  });
+  const [selected, setSelected] = useState<Label | null>(null);
+  const [assignType, setAssignType] = useState<LabeledEntityType>('TASK');
+  const [assignId, setAssignId] = useState('');
+
+  const labels = useQuery({ queryKey: ['labels'], queryFn: () => get<Label[]>('/labels') });
+  const entities = useQuery({
+    queryKey: ['label-entities', selected?.id],
+    queryFn: () => get<LabelEntities>(`/labels/${selected?.id}/entities`),
+    enabled: !!selected,
+  });
+  const tasks = useQuery({
+    queryKey: ['label-picker-tasks'],
+    queryFn: () => get<Task[]>('/tasks?limit=100'),
+    enabled: !!selected && assignType === 'TASK',
+  });
+  const notes = useQuery({
+    queryKey: ['label-picker-notes'],
+    queryFn: () => get<Note[]>('/notes?limit=100'),
+    enabled: !!selected && assignType === 'NOTE',
+  });
+  const events = useQuery({
+    queryKey: ['label-picker-events'],
+    queryFn: () => get<Event[]>('/events?limit=100'),
+    enabled: !!selected && assignType === 'EVENT',
+  });
+  const entries = useQuery({
+    queryKey: ['label-picker-entries'],
+    queryFn: () => get<CalendarEntry[]>('/calendar/entries?limit=100'),
+    enabled: !!selected && assignType === 'CALENDAR_ENTRY',
+  });
+
+  const create = useMutation({
+    mutationFn: () => post<Label>('/labels', form),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['labels'] });
+      setCreateOpen(false);
+      setForm({ name: '', family: 'SUBJECT', color: FAMILY_COLORS.SUBJECT });
+      notify('لیبل ساخته شد.', 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const assign = useMutation({
+    mutationFn: () => post(`/labels/${selected?.id}/assign`, { entity_type: assignType, entity_id: assignId }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
+      setAssignId('');
+      notify('به لیبل اضافه شد.', 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const unassign = useMutation({
+    mutationFn: ({ entityType, entityId }: { entityType: LabeledEntityType; entityId: string }) =>
+      del(`/labels/${selected?.id}/assign${qs({ entity_type: entityType, entity_id: entityId })}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
+      notify('از لیبل حذف شد.', 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, Label[]>();
+    for (const label of labels.data ?? []) {
+      const list = map.get(label.family) ?? [];
+      list.push(label);
+      map.set(label.family, list);
+    }
+    return Array.from(map.entries());
+  }, [labels.data]);
+
+  const pickerOptions: EntityOption[] = useMemo(() => {
+    if (assignType === 'TASK') return (tasks.data ?? []).map((item) => ({ id: item.id, label: item.title }));
+    if (assignType === 'NOTE')
+      return (notes.data ?? []).map((item) => ({ id: item.id, label: item.title || item.content.slice(0, 60) }));
+    if (assignType === 'EVENT') return (events.data ?? []).map((item) => ({ id: item.id, label: item.title }));
+    if (assignType === 'CALENDAR_ENTRY')
+      return (entries.data ?? []).map((item) => ({ id: item.id, label: item.title }));
+    return [];
+  }, [assignType, tasks.data, notes.data, events.data, entries.data]);
+
+  const pickerLoading =
+    (assignType === 'TASK' && tasks.isLoading) ||
+    (assignType === 'NOTE' && notes.isLoading) ||
+    (assignType === 'EVENT' && events.isLoading) ||
+    (assignType === 'CALENDAR_ENTRY' && entries.isLoading);
+
+  const entityGroups: { key: LabeledEntityType; items: EntityOption[] }[] = [
+    { key: 'NOTE', items: (entities.data?.entities.notes ?? []).map((item) => ({ id: item.id, label: item.title || item.content.slice(0, 60) })) },
+    { key: 'TASK', items: (entities.data?.entities.tasks ?? []).map((item) => ({ id: item.id, label: item.title })) },
+    { key: 'EVENT', items: (entities.data?.entities.events ?? []).map((item) => ({ id: item.id, label: item.title })) },
+    {
+      key: 'CALENDAR_ENTRY',
+      items: (entities.data?.entities.calendar_entries ?? []).map((item) => ({ id: item.id, label: item.title })),
+    },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        title="لیبل‌ها"
+        subtitle="لایه ارتباطی و کاتالیزور — نه فقط یک برچسب"
+        actions={
+          <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
+            <Plus size={16} /> لیبل
+          </button>
+        }
+      />
+
+      {labels.isLoading ? (
+        <LoadingBlock />
+      ) : labels.isError ? (
+        <ErrorState message={errorMessage(labels.error)} onRetry={() => void labels.refetch()} />
+      ) : grouped.length ? (
+        <div className="space-y-5">
+          {grouped.map(([family, list]) => (
+            <section key={family}>
+              <h2 className="mb-2 text-xs font-semibold text-ink-500">{FAMILY_LABELS[family as LabelFamily] ?? family}</h2>
+              <div className="flex flex-wrap gap-2">
+                {list.map((label) => (
+                  <button
+                    key={label.id}
+                    onClick={() => {
+                      setSelected(label);
+                      setAssignId('');
+                    }}
+                    className="card flex items-center gap-2 px-3 py-2 text-sm hover:shadow-md"
+                    type="button"
+                  >
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: label.color ?? FAMILY_COLORS[label.family] }} />
+                    {label.name}
+                    {label.workflow_enabled && <Badge tone="violet">Workflow</Badge>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <EmptyState title="لیبلی نیست" hint="از لیبل برای اتصال یادداشت، وظیفه و رویداد استفاده کن." />
+      )}
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="لیبل جدید"
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
+              انصراف
+            </button>
+            <button className="btn-primary" onClick={() => create.mutate()} disabled={!form.name.trim() || create.isPending} type="button">
+              ثبت
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="نام">
+            <input className="input" data-autofocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="خانواده">
+              <select
+                className="input"
+                value={form.family}
+                onChange={(event) => {
+                  const family = event.target.value as LabelFamily;
+                  setForm({ ...form, family, color: FAMILY_COLORS[family] });
+                }}
+              >
+                {Object.entries(FAMILY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="رنگ">
+              <input type="color" className="input h-10 p-1" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} />
+            </Field>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={!!selected} onClose={() => setSelected(null)} title={`لیبل: ${selected?.name ?? ''}`} wide>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-ink-100 p-3">
+            <h3 className="mb-2 text-xs font-semibold text-ink-600">افزودن موجودیت</h3>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="نوع">
+                <select
+                  className="input w-40"
+                  value={assignType}
+                  onChange={(event) => {
+                    setAssignType(event.target.value as LabeledEntityType);
+                    setAssignId('');
+                  }}
+                >
+                  {(['TASK', 'NOTE', 'EVENT', 'CALENDAR_ENTRY'] as LabeledEntityType[]).map((type) => (
+                    <option key={type} value={type}>
+                      {ENTITY_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="موجودیت">
+                <select className="input min-w-[220px]" value={assignId} onChange={(event) => setAssignId(event.target.value)}>
+                  <option value="">{pickerLoading ? 'در حال بارگذاری…' : 'انتخاب کن'}</option>
+                  {pickerOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <button className="btn-primary" onClick={() => assign.mutate()} disabled={!assignId || assign.isPending} type="button">
+                افزودن
+              </button>
+            </div>
+          </div>
+
+          {entities.isLoading ? (
+            <LoadingBlock />
+          ) : entities.isError ? (
+            <ErrorState message={errorMessage(entities.error)} onRetry={() => void entities.refetch()} />
+          ) : (
+            <div className="space-y-3">
+              {entityGroups.map((group) => (
+                <section key={group.key}>
+                  <h3 className="mb-1 flex items-center gap-1 text-xs font-semibold text-ink-500">
+                    <Tag size={13} /> {ENTITY_LABELS[group.key]} ({group.items.length})
+                  </h3>
+                  {group.items.length ? (
+                    <ul className="space-y-1 text-sm">
+                      {group.items.map((item) => (
+                        <li key={item.id} className="flex items-center justify-between rounded-lg bg-ink-50 px-2 py-1.5">
+                          <span className="truncate">{item.label}</span>
+                          <button
+                            className="text-red-500 hover:text-red-700"
+                            onClick={() => unassign.mutate({ entityType: group.key, entityId: item.id })}
+                            aria-label={`حذف ${item.label} از لیبل`}
+                            type="button"
+                          >
+                            <X size={14} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-ink-300">خالی</p>
+                  )}
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
+    </div>
+  );
+}

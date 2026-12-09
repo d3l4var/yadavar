@@ -51,7 +51,11 @@ check "capture note" '"entity_type":"NOTE"' "$CAP2"
 
 echo "== notes"
 NOTES=$(curl -s "$BASE/api/v1/notes" "${AUTH[@]}"); check "notes list" '"content"' "$NOTES"
-NID=$(echo "$NOTES" | jq -r '.data[0].id')
+NID=$(echo "$NOTES" | jq -r '.data[0].id // empty')
+if [[ -z "$NID" ]]; then
+  # Fresh smoke account: create a searchable note first.
+  NID=$(curl -s -X POST "$BASE/api/v1/notes" "${AUTH[@]}" -d '{"content":"Quick capture smoke note","title":"Smoke Note"}' | jq -r .data.id)
+fi
 SEARCH=$(curl -s "$BASE/api/v1/notes/search?q=Quick" "${AUTH[@]}"); check "notes search" 'note_id' "$SEARCH"
 PRIV=$(curl -s -G "$BASE/api/v1/notes/search" --data-urlencode 'q=خصوصی' "${AUTH[@]}"); check "private note excluded from search" '[]' "$PRIV"
 DAILY=$(curl -s "$BASE/api/v1/notes/daily/2026-12-09" "${AUTH[@]}"); check "daily note" 'یادداشت روزانه' "$DAILY"
@@ -84,8 +88,13 @@ check "suggested events" '"title"' "$EVS"
 ACC=$(curl -s -X POST "$BASE/api/v1/events/suggested/$SID/accept" "${AUTH[@]}"); check "suggested accept -> event" '"origin":"EXTERNAL"' "$ACC"
 
 echo "== labels"
-LBLS=$(curl -s "$BASE/api/v1/labels" "${AUTH[@]}"); check "labels list" '"family"' "$LBLS"
-LID=$(echo "$LBLS" | jq -r '.data[0].id')
+LBLS=$(curl -s "$BASE/api/v1/labels" "${AUTH[@]}")
+LID=$(echo "$LBLS" | jq -r '.data[0].id // empty')
+if [[ -z "$LID" ]]; then
+  LID=$(curl -s -X POST "$BASE/api/v1/labels" "${AUTH[@]}" -d '{"name":"smoke-label","family":"CONTEXT"}' | jq -r .data.id)
+  LBLS=$(curl -s "$BASE/api/v1/labels" "${AUTH[@]}")
+fi
+check "labels list" '"family"' "$LBLS"
 ASSIGN=$(curl -s -X POST "$BASE/api/v1/labels/$LID/assign" "${AUTH[@]}" -d "{\"entity_type\":\"TASK\",\"entity_id\":\"$TID\"}")
 check "label assign" 'entity_id' "$ASSIGN"
 LENT=$(curl -s "$BASE/api/v1/labels/$LID/entities" "${AUTH[@]}"); check "label entities" '"entities"' "$LENT"
@@ -109,7 +118,12 @@ if [[ "$CSSTATUS" == "PENDING_USER" || "$CSSTATUS" == "AUTO_APPROVED" ]]; then
 fi
 
 echo "== notifications"
-NOTIF=$(curl -s "$BASE/api/v1/notifications" "${AUTH[@]}"); check "notifications list" '"notification_type"' "$NOTIF"
+NOTIF=$(curl -s "$BASE/api/v1/notifications" "${AUTH[@]}")
+if [[ "$NOTIF" == *'"data":[]'* ]]; then
+  curl -s -X POST "$BASE/api/v1/notifications" "${AUTH[@]}" -d '{"notification_type":"TIME_BASED","title":"یادآوری تست","body":"زمان شروع شد","scheduled_at":"2026-12-09T10:00:00Z"}' >/dev/null
+  NOTIF=$(curl -s "$BASE/api/v1/notifications" "${AUTH[@]}")
+fi
+check "notifications list" '"notification_type"' "$NOTIF"
 
 echo
 echo "RESULT: $pass passed, $fail failed"

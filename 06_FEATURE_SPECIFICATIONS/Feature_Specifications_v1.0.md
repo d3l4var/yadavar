@@ -885,7 +885,7 @@ POST /api/v1/tasks/{id}/complete
 ### API
 
 ```
-POST /api/v1/planning/context (energy_level)
+GET /api/v1/planning/context?energy_level=low
 GET /api/v1/tasks/next-actions?energy_level=low
 ```
 
@@ -1038,6 +1038,10 @@ POST /api/v1/notes/{id}/convert-and-schedule
 | F15 Daily Note | ✓ | | |
 | F16 Convert & Schedule | ✓ | | |
 
+### نگاشت قابلیت ↔ سفر کاربری
+
+هر قابلیت در سفر(های) کاربری متناظر اجرا می‌شود؛ ماتریس کامل پوشش (بدون قابلیت بی‌سفر و بدون سفر بی‌قابلیت) در سند **User Flows & Journeys v1.0**، بخش «Feature Coverage Matrix» نگهداری می‌شود. سفرهای بحرانی انتشار MVP: **UJ02، UJ03، UJ05، UJ07، UJ13**.
+
 ### اصول سراسری قابلیت‌ها
 
 | اصل | اعمال در همه قابلیت‌ها |
@@ -1054,7 +1058,7 @@ POST /api/v1/notes/{id}/convert-and-schedule
 
 | نسخه | تاریخ | تغییرات |
 |---|---|---|
-| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه مشخصات ۱۶ قابلیت |
+| 1.0 | ۲۰۲۶-۱۲-۰۹ | تدوین اولیه مشخصات ۱۶ قابلیت؛ همگام‌سازی با API Specification و OpenAPI (متد `GET /planning/context`) و افزودن ارجاع سفرهای کاربری |
 
 ---
 
@@ -1070,6 +1074,9 @@ POST /api/v1/notes/{id}/convert-and-schedule
 - **Labels & Workflows Module v1.0** — Label-Driven Workflow
 - **Planning Engine Module v1.0** — Context Engine، Replanning
 - **API Specification v1.0** — endpoint‌های مرتبط
+- **OpenAPI Specification (openapi.yaml)** — قرارداد اجرایی هم‌خوان با endpoint‌های همین سند
+- **Physical Schema DDL v1.0** — جداول و ENUM های پشتیبان رفتار قابلیت‌ها
+- **User Flows & Journeys v1.0** — سفرهای کاربری UJ01-UJ13 و ماتریس پوشش قابلیت↔سفر
 
 #### منابع علمی
 

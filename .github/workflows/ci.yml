@@ -138,7 +138,9 @@ jobs:
       - name: Backend deps + schema + build
         working-directory: backend
         run: |
-          npm ci --no-audit --no-fund
+          # NODE_ENV=production is set for the runtime; the build/seed steps still
+          # need devDependencies (nest, ts-node, prisma CLI).
+          npm ci --include=dev --no-audit --no-fund
           npx prisma generate
           PGPASSWORD=yadavar_dev_pw psql -h 127.0.0.1 -U yadavar -d yadavar -v ON_ERROR_STOP=1 -q -f prisma/migrations/0001_init/migration.sql
           npm run build
@@ -159,7 +161,7 @@ jobs:
       - name: Frontend deps + build
         working-directory: frontend
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --include=dev --no-audit --no-fund
           VITE_API_BASE_URL=http://127.0.0.1:3000 npm run build
 
       - name: Start preview server

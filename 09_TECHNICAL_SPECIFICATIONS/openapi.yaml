@@ -1,0 +1,3276 @@
+openapi: 3.0.3
+info:
+  title: YADAVAR API
+  version: 1.0.0
+  description: |
+    API رسمی یادآور — سیستم هوشمند مدیریت زندگی روزمره برای بزرگسالان دارای ADHD.
+
+    **مرجع کانونی:** API Specification v1.0 (این فایل ترجمه قابل اجرای همان سند است).
+
+    ## اصول کلیدی منعکس در این API
+    - **Quick Capture Everywhere** — ثبت فوری با حداقل فیلد (title یا content تنها)
+    - **Change Set Pattern** — هیچ تغییر برنامه‌ای بدون Change Set با reason/confidence/impact
+    - **Autonomy Gateway** — تغییرات حساس هرگز خودکار اعمال نمی‌شوند (AUTONOMY_VIOLATION)
+    - **Privacy-Aware** — سه سطح حریم خصوصی در Notes (PUBLIC / STANDARD / PRIVATE)
+    - **Non-Punitive** — هیچ endpoint سرزنش تولید نمی‌کند؛ Overdue جدا از Rescheduled است
+
+    ## قراردادها
+    - همه پاسخ‌ها در پوشش استاندارد `{ success, data, meta }` یا `{ success, error }`
+    - زمان‌ها ISO 8601 UTC؛ شناسه‌ها UUID v4
+    - Pagination با cursor (limit پیش‌فرض ۲۰، حداکثر ۱۰۰)
+    - نرخ مجاز: Auth 10/min — عادی 100/min — Quick Capture 300/min — Planning 30/min
+  contact:
+    name: YADAVAR Project
+    url: https://github.com/d3l4var/yadavar
+  license:
+    name: Proprietary (pre-release)
+servers:
+  - url: https://api.yadavar.app/api/v1
+    description: Production
+  - url: https://api.staging.yadavar.app/api/v1
+    description: Staging
+  - url: http://localhost:3000/api/v1
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: احراز هویت و نشست‌ها
+  - name: Quick Capture
+    description: ثبت فوری سراسری (F01)
+  - name: Calendar
+    description: تقویم، Calendar Entry، پروفایل برنامه‌ریزی
+  - name: Tasks
+    description: وظایف، زیر‌وظایف، Next Actions، Quick Wins
+  - name: Notes
+    description: یادداشت‌ها، تبدیل، جست‌وجو، پیوست‌ها
+  - name: Events
+    description: رویدادها و پیشنهادهای Discovery
+  - name: Labels
+    description: سرویس سراسری لیبل و Workflowها
+  - name: Relations
+    description: روابط میان‌موجودیت‌ها
+  - name: Planning
+    description: Planning Engine و Change Setها
+  - name: Notifications
+    description: یادآوری‌های ملایم
+paths:
+  # ============================================================
+  # AUTH
+  # ============================================================
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: ورود کاربر
+      security: []
+      operationId: authLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: توکن‌ها صادر شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: تمدید access token
+      security: []
+      operationId: authRefresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: access token جدید
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: خروج و ابطال نشست
+      operationId: authLogout
+      responses:
+        '204':
+          description: خروج انجام شد
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: پروفایل کاربر جاری
+      operationId: getMe
+      responses:
+        '200':
+          description: پروفایل
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  # ============================================================
+  # QUICK CAPTURE
+  # ============================================================
+  /capture:
+    post:
+      tags: [Quick Capture]
+      summary: ثبت فوری از هر نقطه (F01)
+      description: |
+        نوع ورودی را تشخیص می‌دهد و در ماژول مناسب ذخیره می‌کند.
+        اگر suggested_type ارسال نشود، سیستم پیشنهاد می‌دهد (فاز ۲).
+        Rate limit ویژه: 300/min (بالا از عادی).
+      operationId: quickCapture
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+      responses:
+        '201':
+          description: موجودیت ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaptureResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  # ============================================================
+  # CALENDAR
+  # ============================================================
+  /calendar/entries:
+    get:
+      tags: [Calendar]
+      summary: لیست Calendar Entryها با فیلتر
+      operationId: listCalendarEntries
+      parameters:
+        - $ref: '#/components/parameters/calendarId'
+        - name: entry_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/EntryType'
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: label_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/cursor'
+      responses:
+        '200':
+          description: لیست entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CalendarEntry'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Calendar]
+      summary: ایجاد Calendar Entry
+      operationId: createCalendarEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarEntryCreate'
+      responses:
+        '201':
+          description: entry ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/ConflictTime'
+  /calendar/entries/{id}:
+    parameters:
+      - $ref: '#/components/parameters/entryId'
+    get:
+      tags: [Calendar]
+      summary: دریافت یک entry
+      operationId: getCalendarEntry
+      responses:
+        '200':
+          description: entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntry'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Calendar]
+      summary: ویرایش entry
+      description: |
+        تغییر entry_type یک FIXED_COMMITMENT نیاز به تأیید کاربر دارد؛
+        در صورت نقص، خطای AUTONOMY_VIOLATION (422) بازگردانده می‌شود.
+      operationId: updateCalendarEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarEntryUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntry'
+        '422':
+          $ref: '#/components/responses/AutonomyViolation'
+        '409':
+          $ref: '#/components/responses/ConflictTime'
+    delete:
+      tags: [Calendar]
+      summary: حذف نرم (soft delete)
+      operationId: deleteCalendarEntry
+      responses:
+        '204':
+          description: حذف شد
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /calendar/entries/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/entryId'
+    get:
+      tags: [Calendar]
+      summary: تاریخچه تغییرات entry (audit trail)
+      operationId: getCalendarEntryHistory
+      responses:
+        '200':
+          description: schedule history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScheduleHistoryItem'
+  /calendar/planning-profiles:
+    get:
+      tags: [Calendar]
+      summary: پروفایل‌های برنامه‌ریزی کاربر
+      operationId: listPlanningProfiles
+      responses:
+        '200':
+          description: لیست پروفایل‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlanningProfile'
+    post:
+      tags: [Calendar]
+      summary: ایجاد پروفایل برنامه‌ریزی
+      operationId: createPlanningProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanningProfileCreate'
+      responses:
+        '201':
+          description: پروفایل ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanningProfile'
+  /calendar/planning-profiles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Calendar]
+      summary: ویرایش پروفایل
+      description: تغییر سبک اصلی، نسخه جدید پروفایل ایجاد می‌کند (بدون بازنویسی داده‌های قبلی).
+      operationId: updatePlanningProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanningProfileUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanningProfile'
+  /calendar/recurrence-patterns:
+    post:
+      tags: [Calendar]
+      summary: ایجاد الگوی تکرار
+      operationId: createRecurrencePattern
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecurrencePatternCreate'
+      responses:
+        '201':
+          description: الگو ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecurrencePattern'
+  # ============================================================
+  # TASKS
+  # ============================================================
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: لیست وظایف با فیلتر
+      operationId: listTasks
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TaskStatus'
+        - name: context
+          in: query
+          schema:
+            type: string
+        - name: label_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: parent_task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: due_before
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: due_after
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: energy_level
+          in: query
+          schema:
+            $ref: '#/components/schemas/EnergyLevel'
+        - name: is_quick_win
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/cursor'
+      responses:
+        '200':
+          description: لیست وظایف
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+    post:
+      tags: [Tasks]
+      summary: ایجاد وظیفه
+      description: |
+        **قاعده طلایی Quick Capture:** ثبت اولیه فقط با title مجاز است؛
+        همه فیلدهای دیگر اختیاری هستند (کاهش اصطکاک برای ADHD).
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreate'
+      responses:
+        '201':
+          description: وظیفه ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags: [Tasks]
+      summary: دریافت وظیفه
+      operationId: getTask
+      responses:
+        '200':
+          description: وظیفه
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Tasks]
+      summary: ویرایش وظیفه
+      description: status و scheduled_slot_id مستقل‌اند؛ تغییر یکی دیگری را تغییر نمی‌دهد.
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+    delete:
+      tags: [Tasks]
+      summary: حذف نرم
+      operationId: deleteTask
+      responses:
+        '204':
+          description: حذف شد
+  /tasks/{id}/complete:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags: [Tasks]
+      summary: تکمیل وظیفه
+      operationId: completeTask
+      responses:
+        '200':
+          description: تکمیل شد؛ completed_at ثبت می‌شود
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /tasks/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags: [Tasks]
+      summary: شروع وظیفه (status → IN_PROGRESS)
+      description: مبنای ثبت Actual Duration برای Time Awareness (F04).
+      operationId: startTask
+      responses:
+        '200':
+          description: شروع شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
+  /tasks/{id}/schedule:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags: [Tasks]
+      summary: زمان‌بندی وظیفه (ایجاد Calendar Entry)
+      description: Calendar Entry با origin=user و source=TASK ساخته می‌شود؛ تسک SCHEDULED می‌شود.
+      operationId: scheduleTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleRequest'
+      responses:
+        '201':
+          description: slot ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntry'
+        '409':
+          $ref: '#/components/responses/ConflictTime'
+  /tasks/{id}/breakdown:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags: [Tasks]
+      summary: شکستن وظیفه به زیر‌وظایف (F03)
+      description: |
+        mode=ai_suggested (فاز ۲) فقط پیشنهاد می‌دهد؛ اعمال نهایی نیازمند تأیید کاربر است.
+        قاعده کیفیت: گام اول < ۱۵ دقیقه، هر گام < ۹۰ دقیقه، ۳ تا ۷ زیر‌وظیفه.
+      operationId: breakdownTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BreakdownRequest'
+      responses:
+        '200':
+          description: پیشنهاد زیر‌وظایف
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      proposed_subtasks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SubtaskProposed'
+  /tasks/{id}/subtasks:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags: [Tasks]
+      summary: لیست زیر‌وظایف
+      operationId: listSubtasks
+      responses:
+        '200':
+          description: زیر‌وظایف
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+    post:
+      tags: [Tasks]
+      summary: افزودن زیر‌وظیفه
+      operationId: addSubtask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubtaskCreate'
+      responses:
+        '201':
+          description: ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /tasks/{id}/progress-steps:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags: [Tasks]
+      summary: افزودن گام پیشرفت
+      description: درصد پیشرفت نمایش داده نمی‌شود — فقط completed_steps/total_steps.
+      operationId: addProgressStep
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressStepCreate'
+      responses:
+        '201':
+          description: گام ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressStep'
+  /tasks/{id}/progress-steps/{step_id}:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Tasks]
+      summary: تکمیل/ویرایش گام
+      operationId: updateProgressStep
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                is_completed:
+                  type: boolean
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressStep'
+  /tasks/next-actions:
+    get:
+      tags: [Tasks]
+      summary: اقدامات بعدی فیلترشده با Context (F09)
+      description: فیلتر زمینه‌ای بر اساس لیبل‌های خانواده CONTEXT + انرژی (F14).
+      operationId: getNextActions
+      parameters:
+        - name: context
+          in: query
+          schema:
+            type: string
+        - name: energy_level
+          in: query
+          schema:
+            $ref: '#/components/schemas/EnergyLevel'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+            maximum: 20
+      responses:
+        '200':
+          description: اقدامات بعدی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      context:
+                        type: string
+                        nullable: true
+                      energy_level:
+                        $ref: '#/components/schemas/EnergyLevel'
+                      next_actions:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Task'
+  /tasks/quick-wins:
+    get:
+      tags: [Tasks]
+      summary: وظایف زیر ۲ دقیقه (F13)
+      operationId: getQuickWins
+      responses:
+        '200':
+          description: لیست Quick Wins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+  # ============================================================
+  # NOTES
+  # ============================================================
+  /notes:
+    get:
+      tags: [Notes]
+      summary: لیست یادداشت‌ها با فیلتر
+      operationId: listNotes
+      parameters:
+        - name: template_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/NoteTemplateType'
+        - name: folder_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: label_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: privacy_level
+          in: query
+          schema:
+            $ref: '#/components/schemas/PrivacyLevel'
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: archived
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/cursor'
+      responses:
+        '200':
+          description: لیست یادداشت‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+    post:
+      tags: [Notes]
+      summary: ایجاد یادداشت
+      description: |
+        **قاعده طلایی Quick Capture:** فقط content الزامی است؛
+        title اختیاری است (از اولین خط استخراج می‌شود).
+      operationId: createNote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteCreate'
+      responses:
+        '201':
+          description: یادداشت ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /notes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    get:
+      tags: [Notes]
+      summary: دریافت یادداشت
+      operationId: getNote
+      responses:
+        '200':
+          description: یادداشت
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Notes]
+      summary: ویرایش یادداشت
+      description: |
+        تغییر privacy_level به PRIVATE باعث حذف note_ai_analysis مربوطه می‌شود
+        (دفاع در عمق: تریگر دیتابیس هم این را تضمین می‌کند).
+      operationId: updateNote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+    delete:
+      tags: [Notes]
+      summary: آرشیو نرم (archived_at)
+      operationId: deleteNote
+      responses:
+        '204':
+          description: آرشیو شد
+  /notes/{id}/convert-to-task:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    post:
+      tags: [Notes]
+      summary: تبدیل یادداشت به تسک
+      description: رابطه NOTE_TO_TASK در entity_relations ثبت می‌شود؛ یادداشت حفظ می‌شود.
+      operationId: convertNoteToTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConvertToTaskRequest'
+      responses:
+        '201':
+          description: تسک ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /notes/{id}/convert-and-schedule:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    post:
+      tags: [Notes]
+      summary: تبدیل و زمان‌بندی در یک حرکت (F16)
+      description: تسک می‌سازد، رابطه ثبت می‌کند و Calendar Entry ایجاد می‌کند — یک فراخوانی.
+      operationId: convertAndSchedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConvertAndScheduleRequest'
+      responses:
+        '201':
+          description: تسک + slot ساخته شدند
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      task:
+                        $ref: '#/components/schemas/Task'
+                      calendar_entry:
+                        $ref: '#/components/schemas/CalendarEntry'
+        '409':
+          $ref: '#/components/responses/ConflictTime'
+  /notes/search:
+    get:
+      tags: [Notes]
+      summary: جست‌وجوی متنی
+      description: semantic=true فاز ۲ است و confidence برمی‌گرداند.
+      operationId: searchNotes
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: semantic
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: نتایج
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteSearchHit'
+  /notes/folders:
+    get:
+      tags: [Notes]
+      summary: لیست پوشه‌ها
+      operationId: listNoteFolders
+      responses:
+        '200':
+          description: پوشه‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteFolder'
+    post:
+      tags: [Notes]
+      summary: ایجاد پوشه
+      operationId: createNoteFolder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteFolderCreate'
+      responses:
+        '201':
+          description: پوشه ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteFolder'
+  /notes/{id}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    post:
+      tags: [Notes]
+      summary: آپلود پیوست (multipart/form-data)
+      description: پیوست‌ها موجودیت مستقل‌اند؛ حذف Note پیوست‌های متصل را حذف می‌کند.
+      operationId: uploadAttachment
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: پیوست ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+    get:
+      tags: [Notes]
+      summary: لیست پیوست‌های یادداشت
+      operationId: listAttachments
+      responses:
+        '200':
+          description: پیوست‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Attachment'
+  # ============================================================
+  # EVENTS
+  # ============================================================
+  /events:
+    get:
+      tags: [Events]
+      summary: لیست رویدادها با فیلتر
+      operationId: listEvents
+      parameters:
+        - name: origin
+          in: query
+          schema:
+            $ref: '#/components/schemas/EventOrigin'
+        - name: commitment_status
+          in: query
+          schema:
+            $ref: '#/components/schemas/CommitmentStatus'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/EventStatus'
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: label_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: لیست رویدادها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+    post:
+      tags: [Events]
+      summary: ایجاد رویداد
+      description: |
+        **قاعده طلایی Events v1.0:** یک Event باید همیشه به‌سادگی یک رویداد
+        در تقویم سنتی قابل ثبت باشد. Event بدون زمان نیز مجاز است (start_at = null).
+      operationId: createEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreate'
+      responses:
+        '201':
+          description: رویداد ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    get:
+      tags: [Events]
+      summary: دریافت رویداد
+      operationId: getEvent
+      responses:
+        '200':
+          description: رویداد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Events]
+      summary: ویرایش رویداد
+      description: تغییر commitment_status از CONFIRMED به TENTATIVE نیازمند تأیید کاربر است.
+      operationId: updateEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '422':
+          $ref: '#/components/responses/AutonomyViolation'
+    delete:
+      tags: [Events]
+      summary: حذف رویداد
+      operationId: deleteEvent
+      responses:
+        '204':
+          description: حذف شد
+  /events/{id}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    post:
+      tags: [Events]
+      summary: تأیید رویداد (commitment → CONFIRMED)
+      operationId: confirmEvent
+      responses:
+        '200':
+          description: تأیید شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /events/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    post:
+      tags: [Events]
+      summary: لغو رویداد (status → CANCELED)
+      operationId: cancelEvent
+      responses:
+        '200':
+          description: لغو شد؛ canceled_at ثبت می‌شود
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /events/{id}/add-to-calendar:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    post:
+      tags: [Events]
+      summary: ایجاد Calendar Entry برای رویداد
+      operationId: addEventToCalendar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [calendar_id]
+              properties:
+                calendar_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: entry ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntry'
+        '409':
+          $ref: '#/components/responses/ConflictTime'
+  /events/suggested:
+    get:
+      tags: [Events]
+      summary: پیشنهادهای Lifestyle & Social Discovery (F11)
+      description: فقط وقتی قواعد محافظت ADHD اجازه دهند (Protected Time، بدون انباشت عقب‌افتادگی).
+      operationId: listSuggestedEvents
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/cursor'
+      responses:
+        '200':
+          description: پیشنهادها با دلایل رتبه‌بندی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SuggestedEvent'
+  /events/suggested/{id}/accept:
+    parameters:
+      - $ref: '#/components/parameters/suggestedEventId'
+    post:
+      tags: [Events]
+      summary: پذیرش پیشنهاد → Event (TENTATIVE)
+      operationId: acceptSuggestedEvent
+      responses:
+        '201':
+          description: Event ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /events/suggested/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/suggestedEventId'
+    post:
+      tags: [Events]
+      summary: رد پیشنهاد (بدون بازگشت مزاحم)
+      operationId: rejectSuggestedEvent
+      responses:
+        '200':
+          description: رد شد
+  /events/suggested/{id}/save-for-later:
+    parameters:
+      - $ref: '#/components/parameters/suggestedEventId'
+    post:
+      tags: [Events]
+      summary: ذخیره برای بعد
+      operationId: saveSuggestedEventForLater
+      responses:
+        '200':
+          description: ذخیره شد
+  /events/{id}/preparations:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    post:
+      tags: [Events]
+      summary: فعال‌سازی Preparation Workflow (اختیاری)
+      operationId: addEventPreparation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template_type]
+              properties:
+                template_type:
+                  type: string
+      responses:
+        '201':
+          description: فعال شد
+  /events/{id}/followups:
+    parameters:
+      - $ref: '#/components/parameters/eventId'
+    post:
+      tags: [Events]
+      summary: فعال‌سازی Follow-up Workflow (اختیاری)
+      operationId: addEventFollowup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template_type]
+              properties:
+                template_type:
+                  type: string
+      responses:
+        '201':
+          description: فعال شد
+  # ============================================================
+  # LABELS
+  # ============================================================
+  /labels:
+    get:
+      tags: [Labels]
+      summary: لیست لیبل‌ها
+      operationId: listLabels
+      parameters:
+        - name: family
+          in: query
+          schema:
+            $ref: '#/components/schemas/LabelFamily'
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: لیست لیبل‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Label'
+    post:
+      tags: [Labels]
+      summary: ایجاد لیبل
+      operationId: createLabel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LabelCreate'
+      responses:
+        '201':
+          description: لیبل ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Label'
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
+  /labels/{id}:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: دریافت لیبل
+      operationId: getLabel
+      responses:
+        '200':
+          description: لیبل
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Label'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Labels]
+      summary: ویرایش لیبل
+      operationId: updateLabel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LabelUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Label'
+    delete:
+      tags: [Labels]
+      summary: حذف لیبل (روابط آن حذف می‌شوند، موجودیت‌ها حفظ می‌شوند)
+      operationId: deleteLabel
+      responses:
+        '204':
+          description: حذف شد
+  /labels/{id}/assign:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    post:
+      tags: [Labels]
+      summary: انتساب لیبل به موجودیت
+      operationId: assignLabel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LabelAssignRequest'
+      responses:
+        '201':
+          description: انتساب انجام شد
+    delete:
+      tags: [Labels]
+      summary: حذف انتساب
+      operationId: unassignLabel
+      parameters:
+        - name: entity_type
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/LabeledEntityType'
+        - name: entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: حذف شد
+  /labels/{id}/entities:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: همه موجودیت‌های دارای این لیبل (Cross-Module Navigation)
+      operationId: getLabelEntities
+      parameters:
+        - name: entity_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/LabeledEntityType'
+      responses:
+        '200':
+          description: موجودیت‌های گروه‌بندی‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      label_id:
+                        type: string
+                        format: uuid
+                      label_name:
+                        type: string
+                      entities:
+                        type: object
+                        properties:
+                          notes:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Note'
+                          tasks:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Task'
+                          events:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Event'
+                          calendar_entries:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/CalendarEntry'
+  /labels/{id}/workflow:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    post:
+      tags: [Labels]
+      summary: فعال‌سازی Workflow برای لیبل (F12)
+      description: |
+        **قاعده اختیار:** فعال شدن جریان ≠ اجرای خودکار اقدامات؛
+        کاربر مشخص می‌کند لیبل فقط دسته‌بندی کند یا Workflow داشته باشد.
+      operationId: createLabelWorkflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LabelWorkflowRequest'
+      responses:
+        '201':
+          description: workflow فعال شد
+  # ============================================================
+  # RELATIONS
+  # ============================================================
+  /relations:
+    get:
+      tags: [Relations]
+      summary: جست‌وجوی روابط
+      operationId: listRelations
+      parameters:
+        - name: source_entity_type
+          in: query
+          schema:
+            type: string
+        - name: source_entity_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: target_entity_type
+          in: query
+          schema:
+            type: string
+        - name: target_entity_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: relation_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/EntityRelationType'
+      responses:
+        '200':
+          description: روابط
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EntityRelation'
+    post:
+      tags: [Relations]
+      summary: ایجاد رابطه
+      operationId: createRelation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityRelationCreate'
+      responses:
+        '201':
+          description: رابطه ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityRelation'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /relations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/relationId'
+    delete:
+      tags: [Relations]
+      summary: حذف رابطه (منبع حذف می‌شود، مقصد حفظ می‌شود)
+      operationId: deleteRelation
+      responses:
+        '204':
+          description: حذف شد
+  /relations/types:
+    get:
+      tags: [Relations]
+      summary: لیست انواع رابطه (قابل توسعه)
+      operationId: listRelationTypes
+      responses:
+        '200':
+          description: انواع رابطه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - NOTE_TO_TASK
+                        - TASK_TO_NOTE
+                        - TASK_TO_CALENDAR
+                        - CALENDAR_TO_NOTE
+                        - EVENT_TO_TASK
+                        - EVENT_TO_NOTE
+                        - CUSTOM
+  # ============================================================
+  # PLANNING ENGINE
+  # ============================================================
+  /planning/generate-change-set:
+    post:
+      tags: [Planning]
+      summary: تولید Change Set (هیچ تغییر بدون Change Set)
+      description: |
+        هر تغییر با reason، confidence و impact_level همراه است.
+        impact=LOW با اجازه Autonomy Policy قابل اعمال خودکار؛
+        impact=MEDIUM/HIGH همیشه PENDING_USER.
+      operationId: generateChangeSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateChangeSetRequest'
+      responses:
+        '200':
+          description: Change Set تولید شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeSet'
+        '422':
+          $ref: '#/components/responses/AutonomyViolation'
+  /planning/change-sets/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/changeSetId'
+    post:
+      tags: [Planning]
+      summary: تأیید Change Set (Transaction)
+      description: |
+        **Transactional:** یا همه تغییرات تأییدشده اعمال می‌شوند یا هیچ‌کدام.
+        پس از اعمال، schedule_history ثبت و Undo در دسترس می‌شود.
+      operationId: approveChangeSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approved_changes:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  description: خالی = تأیید همه
+      responses:
+        '200':
+          description: اعمال شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeSet'
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
+  /planning/change-sets/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/changeSetId'
+    post:
+      tags: [Planning]
+      summary: رد Change Set (بدون پیامد)
+      operationId: rejectChangeSet
+      responses:
+        '200':
+          description: رد شد
+  /planning/change-sets/{id}/apply-auto:
+    parameters:
+      - $ref: '#/components/parameters/changeSetId'
+    post:
+      tags: [Planning]
+      summary: اعمال تغییرات auto-approved
+      operationId: applyAutoChangeSet
+      responses:
+        '200':
+          description: اعمال شد
+  /planning/change-sets/{id}/undo:
+    parameters:
+      - $ref: '#/components/parameters/changeSetId'
+    post:
+      tags: [Planning]
+      summary: بازگردانی Change Set اعمال‌شده
+      description: **قاعده:** تمام تغییرات خودکار باید قابل Undo باشند (اصل P4).
+      operationId: undoChangeSet
+      responses:
+        '200':
+          description: بازگردانی شد
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /planning/context:
+    get:
+      tags: [Planning]
+      summary: Context Snapshot فعلی
+      description: مبنای Context Awareness (F09) و Energy Matching (F14).
+      operationId: getContextSnapshot
+      responses:
+        '200':
+          description: snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContextSnapshot'
+  /planning/suggest-style:
+    get:
+      tags: [Planning]
+      summary: پیشنهاد سبک برنامه‌ریزی (فاز ۳)
+      operationId: suggestPlanningStyle
+      responses:
+        '200':
+          description: پیشنهاد با دلیل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      suggested_method:
+                        $ref: '#/components/schemas/PlanningMethodType'
+                      reason:
+                        type: string
+                      confidence:
+                        type: number
+                        format: float
+  # ============================================================
+  # NOTIFICATIONS
+  # ============================================================
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: لیست یادآوری‌ها
+      operationId: listNotifications
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationStatus'
+        - name: notification_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationType'
+      responses:
+        '200':
+          description: یادآوری‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+    post:
+      tags: [Notifications]
+      summary: ایجاد یادآوری
+      description: چهار نوع Time/Preparation/Context/Recovery — زبان همیشه مثبت (F06).
+      operationId: createNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationCreate'
+      responses:
+        '201':
+          description: ساخته شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+  /notifications/{id}:
+    parameters:
+      - $ref: '#/components/parameters/notificationId'
+    patch:
+      tags: [Notifications]
+      summary: ویرایش یادآوری
+      operationId: updateNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationUpdate'
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+  /notifications/{id}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/notificationId'
+    post:
+      tags: [Notifications]
+      summary: رد یادآوری (بدون سرزنش)
+      operationId: dismissNotification
+      responses:
+        '204':
+          description: رد شد
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Authorization: Bearer <JWT_TOKEN>'
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    calendarId:
+      name: calendar_id
+      in: query
+      schema:
+        type: string
+        format: uuid
+    entryId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    taskId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    noteId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    eventId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    suggestedEventId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    labelId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    relationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    changeSetId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    notificationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: خطای اعتبارسنجی
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Title is required
+    Unauthorized:
+      description: احراز هویت الزامی یا توکن نامعتبر/منقضی
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error:
+              code: AUTH_REQUIRED
+              message: Authentication required
+    Forbidden:
+      description: عدم مجوز
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: منبع یافت نشد
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ConflictTime:
+      description: تداخل زمانی
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error:
+              code: CONFLICT_TIME
+              message: Time slot overlaps with existing commitment
+    ConflictStatus:
+      description: تداخل وضعیت
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UnprocessableEntity:
+      description: خطای منطق کسب‌وکار
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    AutonomyViolation:
+      description: نقض قواعد اختیار (Autonomy Gateway)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error:
+              code: AUTONOMY_VIOLATION
+              message: Cannot auto-move a fixed commitment without user approval
+              details:
+                entry_id: 550e8400-e29b-41d4-a716-446655440000
+                entry_type: FIXED_COMMITMENT
+                required_action: user_approval
+    PrivacyViolation:
+      description: نقض حریم خصوصی
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    TooManyRequests:
+      description: عبور از محدودیت نرخ
+      headers:
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    # ---------- Envelopes ----------
+    PaginationMeta:
+      type: object
+      properties:
+        pagination:
+          type: object
+          properties:
+            cursor:
+              type: string
+              nullable: true
+            has_more:
+              type: boolean
+            total_estimate:
+              type: integer
+              nullable: true
+    ErrorEnvelope:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - AUTH_REQUIRED
+                - AUTH_INVALID_TOKEN
+                - AUTH_EXPIRED_TOKEN
+                - FORBIDDEN
+                - NOT_FOUND
+                - VALIDATION_ERROR
+                - CONFLICT_TIME
+                - CONFLICT_STATUS
+                - PRIVACY_VIOLATION
+                - AUTONOMY_VIOLATION
+                - CHANGE_SET_PENDING
+                - RATE_LIMIT_EXCEEDED
+            message:
+              type: string
+            details:
+              type: object
+              nullable: true
+    # ---------- Enums ----------
+    EntryType:
+      type: string
+      enum:
+        - FIXED_COMMITMENT
+        - FLEXIBLE_ACTIVITY
+        - PROTECTED_TIME
+        - SHARED_COMMITMENT
+    TaskStatus:
+      type: string
+      enum:
+        - INBOX
+        - READY
+        - SCHEDULED
+        - IN_PROGRESS
+        - COMPLETED
+        - BLOCKED
+        - STUCK
+        - CANCELED
+        - ARCHIVED
+    PriorityLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    EnergyLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    NoteTemplateType:
+      type: string
+      enum: [TEXT, RESEARCH, IDEA, MEETING, JOURNAL]
+    PrivacyLevel:
+      type: string
+      enum: [PUBLIC, STANDARD, PRIVATE]
+    EventOrigin:
+      type: string
+      enum: [PERSONAL, EXTERNAL, SUGGESTED]
+    EventStatus:
+      type: string
+      enum:
+        - SUGGESTED
+        - TENTATIVE
+        - CONFIRMED
+        - IN_PROGRESS
+        - COMPLETED
+        - CANCELED
+        - ARCHIVED
+    CommitmentStatus:
+      type: string
+      enum: [TENTATIVE, CONFIRMED]
+    LabelFamily:
+      type: string
+      enum:
+        - SUBJECT
+        - PROJECT
+        - CONTEXT
+        - ENERGY
+        - TIME
+        - PRIORITY
+        - BEHAVIORAL
+        - PERSONAL
+        - CUSTOM
+    LabeledEntityType:
+      type: string
+      enum: [NOTE, TASK, EVENT, CALENDAR_ENTRY, PROJECT]
+    EntityRelationType:
+      type: string
+      enum:
+        - NOTE_TO_TASK
+        - TASK_TO_NOTE
+        - TASK_TO_CALENDAR
+        - CALENDAR_TO_NOTE
+        - EVENT_TO_TASK
+        - EVENT_TO_NOTE
+        - CUSTOM
+    PlanningMethodType:
+      type: string
+      enum:
+        - TIME_BLOCKING
+        - MIT
+        - POMODORO
+        - EISENHOWER
+        - ENERGY_BASED
+        - FLEXIBLE
+    PlanningRuleType:
+      type: string
+      enum:
+        - FIXED_NON_MOVABLE
+        - DAILY_FLOATING
+        - FREE_TIME_PROTECTED
+        - REST_INCLUDED
+        - DAILY_REVIEW
+    AutonomyChangeType:
+      type: string
+      enum:
+        - FLOATING_MOVE
+        - TIME_ADJUST
+        - TASK_SPLIT
+        - FIXED_CHANGE
+        - PRIORITY_CHANGE
+        - FIXED_RESCHEDULE
+        - DELETE
+        - STYLE_CHANGE
+        - MULTI_DAY_REPLAN
+        - PROTECTED_CHANGE
+    AutonomyLevel:
+      type: string
+      enum: [AUTO, SUGGEST, USER_APPROVAL, FORBIDDEN]
+    ChangeSetTrigger:
+      type: string
+      enum: [DELAY, CANCEL, RESCHEDULE, CAPACITY_CHANGE, USER_REQUEST]
+    ChangeSetStatus:
+      type: string
+      enum:
+        - PROPOSED
+        - AUTO_APPROVED
+        - PENDING_USER
+        - APPROVED
+        - REJECTED
+        - APPLIED
+    ChangeItemType:
+      type: string
+      enum: [MOVE, RESCHEDULE, SPLIT, DELETE, INSERT]
+    ImpactLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    NotificationType:
+      type: string
+      enum:
+        - TIME_BASED
+        - PREPARATION_BASED
+        - CONTEXT_BASED
+        - RECOVERY_BASED
+    NotificationStatus:
+      type: string
+      enum: [PENDING, SENT, READ, DISMISSED]
+    RecurrenceKind:
+      type: string
+      enum: [DAILY, WEEKLY, MONTHLY, YEARLY, CUSTOM]
+    DiscoveryDecision:
+      type: string
+      enum: [PENDING, ACCEPTED, REJECTED, SAVED_FOR_LATER]
+    CaptureType:
+      type: string
+      enum: [auto, task, note]
+    # ---------- Auth ----------
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    TokenPair:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            access_token:
+              type: string
+            refresh_token:
+              type: string
+            expires_in:
+              type: integer
+              description: مدت اعتبار access token به ثانیه
+    UserProfile:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            email:
+              type: string
+              format: email
+            display_name:
+              type: string
+              nullable: true
+            timezone:
+              type: string
+            locale:
+              type: string
+            preferences:
+              type: object
+              nullable: true
+    # ---------- Capture ----------
+    CaptureRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+        suggested_type:
+          allOf:
+            - $ref: '#/components/schemas/CaptureType'
+          default: auto
+    CaptureResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            entity_type:
+              type: string
+              enum: [TASK, NOTE]
+            entity_id:
+              type: string
+              format: uuid
+            entity:
+              oneOf:
+                - $ref: '#/components/schemas/Task'
+                - $ref: '#/components/schemas/Note'
+    # ---------- Calendar ----------
+    CalendarEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        calendar_id:
+          type: string
+          format: uuid
+        entry_type:
+          $ref: '#/components/schemas/EntryType'
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        all_day:
+          type: boolean
+        location:
+          type: string
+          nullable: true
+        source_entity_type:
+          type: string
+          nullable: true
+          enum: [TASK, EVENT, NOTE, null]
+        source_entity_id:
+          type: string
+          format: uuid
+          nullable: true
+        confidence:
+          type: number
+          format: float
+          nullable: true
+        origin:
+          type: string
+          enum: [user, planning_engine, automation]
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+    CalendarEntryCreate:
+      type: object
+      required: [calendar_id, entry_type, title, start_at, end_at]
+      properties:
+        calendar_id:
+          type: string
+          format: uuid
+        entry_type:
+          $ref: '#/components/schemas/EntryType'
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        all_day:
+          type: boolean
+          default: false
+        location:
+          type: string
+        label_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    CalendarEntryUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        location:
+          type: string
+        entry_type:
+          $ref: '#/components/schemas/EntryType'
+    ScheduleHistoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        change_set_id:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+          enum: [CREATE, UPDATE, DELETE, MOVE, UNDO]
+        previous_state:
+          type: object
+          nullable: true
+        new_state:
+          type: object
+          nullable: true
+        origin:
+          type: string
+          enum: [user, planning_engine, automation]
+        created_at:
+          type: string
+          format: date-time
+    RecurrencePattern:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pattern_type:
+          $ref: '#/components/schemas/RecurrenceKind'
+        rule:
+          type: object
+          description: RRULE (RFC 5545) به‌صورت JSON
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+          nullable: true
+    RecurrencePatternCreate:
+      type: object
+      required: [pattern_type, rule, start_date]
+      properties:
+        pattern_type:
+          $ref: '#/components/schemas/RecurrenceKind'
+        rule:
+          type: object
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+    PlanningProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        version:
+          type: integer
+        is_active:
+          type: boolean
+        methods:
+          type: array
+          items:
+            type: object
+            properties:
+              method_type:
+                $ref: '#/components/schemas/PlanningMethodType'
+              is_enabled:
+                type: boolean
+              configuration:
+                type: object
+                nullable: true
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              rule_type:
+                $ref: '#/components/schemas/PlanningRuleType'
+              rule_value:
+                type: object
+        autonomy_policies:
+          type: array
+          items:
+            type: object
+            properties:
+              change_type:
+                $ref: '#/components/schemas/AutonomyChangeType'
+              autonomy_level:
+                $ref: '#/components/schemas/AutonomyLevel'
+    PlanningProfileCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        methods:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                $ref: '#/components/schemas/PlanningMethodType'
+              is_enabled:
+                type: boolean
+              configuration:
+                type: object
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              rule_type:
+                $ref: '#/components/schemas/PlanningRuleType'
+              rule_value:
+                type: object
+        autonomy_policies:
+          type: array
+          items:
+            type: object
+            properties:
+              change_type:
+                $ref: '#/components/schemas/AutonomyChangeType'
+              autonomy_level:
+                $ref: '#/components/schemas/AutonomyLevel'
+    PlanningProfileUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        is_active:
+          type: boolean
+    # ---------- Tasks ----------
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        user_priority:
+          allOf:
+            - $ref: '#/components/schemas/PriorityLevel'
+          nullable: true
+        system_ranking:
+          type: number
+          format: float
+          nullable: true
+        execution_readiness:
+          type: number
+          format: float
+          nullable: true
+          minimum: 0
+          maximum: 1
+        estimated_duration_minutes:
+          type: integer
+          nullable: true
+        actual_duration_minutes:
+          type: integer
+          nullable: true
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        scheduled_slot_id:
+          type: string
+          format: uuid
+          nullable: true
+        energy_level:
+          allOf:
+            - $ref: '#/components/schemas/EnergyLevel'
+          nullable: true
+        context:
+          type: string
+          nullable: true
+        parent_task_id:
+          type: string
+          format: uuid
+          nullable: true
+        is_recurring:
+          type: boolean
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+        subtasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        progress_steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProgressStep'
+        completed_steps:
+          type: integer
+        total_steps:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    TaskCreate:
+      type: object
+      required: [title]
+      description: فقط title الزامی است (قاعده طلایی Quick Capture)
+      properties:
+        title:
+          type: string
+          maxLength: 500
+        description:
+          type: string
+        user_priority:
+          $ref: '#/components/schemas/PriorityLevel'
+        estimated_duration_minutes:
+          type: integer
+          minimum: 1
+        due_date:
+          type: string
+          format: date-time
+        energy_level:
+          $ref: '#/components/schemas/EnergyLevel'
+        context:
+          type: string
+        parent_task_id:
+          type: string
+          format: uuid
+        label_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    TaskUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        user_priority:
+          $ref: '#/components/schemas/PriorityLevel'
+        estimated_duration_minutes:
+          type: integer
+        due_date:
+          type: string
+          format: date-time
+        energy_level:
+          $ref: '#/components/schemas/EnergyLevel'
+        context:
+          type: string
+        scheduled_slot_id:
+          type: string
+          format: uuid
+          nullable: true
+    ScheduleRequest:
+      type: object
+      required: [calendar_id, start_at, end_at]
+      properties:
+        calendar_id:
+          type: string
+          format: uuid
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+    BreakdownRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [manual, ai_suggested]
+        subtasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubtaskCreate'
+    SubtaskCreate:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        estimated_duration_minutes:
+          type: integer
+    SubtaskProposed:
+      type: object
+      properties:
+        title:
+          type: string
+        estimated_duration_minutes:
+          type: integer
+    ProgressStep:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        step_number:
+          type: integer
+        title:
+          type: string
+        is_completed:
+          type: boolean
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    ProgressStepCreate:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+    # ---------- Notes ----------
+    Note:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          nullable: true
+        content:
+          type: string
+        template_type:
+          $ref: '#/components/schemas/NoteTemplateType'
+        folder_id:
+          type: string
+          format: uuid
+          nullable: true
+        privacy_level:
+          $ref: '#/components/schemas/PrivacyLevel'
+        is_pinned:
+          type: boolean
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+    NoteCreate:
+      type: object
+      required: [content]
+      description: فقط content الزامی است؛ title اختیاری
+      properties:
+        content:
+          type: string
+          minLength: 1
+        title:
+          type: string
+        template_type:
+          allOf:
+            - $ref: '#/components/schemas/NoteTemplateType'
+          default: TEXT
+        folder_id:
+          type: string
+          format: uuid
+        privacy_level:
+          allOf:
+            - $ref: '#/components/schemas/PrivacyLevel'
+          default: PUBLIC
+        label_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    NoteUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          nullable: true
+        content:
+          type: string
+        template_type:
+          $ref: '#/components/schemas/NoteTemplateType'
+        folder_id:
+          type: string
+          format: uuid
+          nullable: true
+        privacy_level:
+          $ref: '#/components/schemas/PrivacyLevel'
+        is_pinned:
+          type: boolean
+    ConvertToTaskRequest:
+      type: object
+      required: [selected_text]
+      properties:
+        selected_text:
+          type: string
+        title:
+          type: string
+    ConvertAndScheduleRequest:
+      type: object
+      required: [task_title, calendar_id, start_at, end_at]
+      properties:
+        task_title:
+          type: string
+        calendar_id:
+          type: string
+          format: uuid
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+    NoteSearchHit:
+      type: object
+      properties:
+        note_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          nullable: true
+        snippet:
+          type: string
+        confidence:
+          type: number
+          format: float
+          nullable: true
+          description: فقط در جست‌وجوی معنایی (فاز ۲)
+    NoteFolder:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        parent_folder_id:
+          type: string
+          format: uuid
+          nullable: true
+    NoteFolderCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        parent_folder_id:
+          type: string
+          format: uuid
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        note_id:
+          type: string
+          format: uuid
+          nullable: true
+        file_name:
+          type: string
+        file_type:
+          type: string
+          enum: [IMAGE, FILE, AUDIO]
+        file_size:
+          type: integer
+          format: int64
+        mime_type:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    # ---------- Events ----------
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        origin:
+          $ref: '#/components/schemas/EventOrigin'
+        event_type:
+          type: string
+        commitment_status:
+          $ref: '#/components/schemas/CommitmentStatus'
+        status:
+          $ref: '#/components/schemas/EventStatus'
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
+        end_at:
+          type: string
+          format: date-time
+          nullable: true
+        all_day:
+          type: boolean
+        location:
+          type: string
+          nullable: true
+        calendar_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+        attendees:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventAttendee'
+    EventCreate:
+      type: object
+      required: [title, origin, event_type]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        origin:
+          allOf:
+            - $ref: '#/components/schemas/EventOrigin'
+          default: PERSONAL
+        event_type:
+          type: string
+        commitment_status:
+          allOf:
+            - $ref: '#/components/schemas/CommitmentStatus'
+          default: TENTATIVE
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
+        end_at:
+          type: string
+          format: date-time
+          nullable: true
+        all_day:
+          type: boolean
+        location:
+          type: string
+        attendees:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventAttendee'
+        label_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    EventUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        event_type:
+          type: string
+        commitment_status:
+          $ref: '#/components/schemas/CommitmentStatus'
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        location:
+          type: string
+    EventAttendee:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED, DECLINED]
+          default: PENDING
+    SuggestedEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        category:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        location:
+          type: string
+          nullable: true
+        url:
+          type: string
+          nullable: true
+        discovery_metadata:
+          type: object
+          nullable: true
+          description: شامل matching score و دلایل پیشنهاد (اصل P5)
+        user_decision:
+          $ref: '#/components/schemas/DiscoveryDecision'
+    # ---------- Labels ----------
+    Label:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        family:
+          $ref: '#/components/schemas/LabelFamily'
+        color:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        workflow_enabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    LabelCreate:
+      type: object
+      required: [name, family]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        family:
+          $ref: '#/components/schemas/LabelFamily'
+        color:
+          type: string
+        description:
+          type: string
+    LabelUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        color:
+          type: string
+        description:
+          type: string
+        workflow_enabled:
+          type: boolean
+    LabelAssignRequest:
+      type: object
+      required: [entity_type, entity_id]
+      properties:
+        entity_type:
+          $ref: '#/components/schemas/LabeledEntityType'
+        entity_id:
+          type: string
+          format: uuid
+    LabelWorkflowRequest:
+      type: object
+      required: [workflow_type, actions]
+      properties:
+        workflow_type:
+          type: string
+          enum: [PROJECT, CATALYST, CUSTOM]
+        trigger_conditions:
+          type: object
+        actions:
+          type: object
+    # ---------- Relations ----------
+    EntityRelation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        relation_type:
+          $ref: '#/components/schemas/EntityRelationType'
+        source_entity_type:
+          type: string
+        source_entity_id:
+          type: string
+          format: uuid
+        target_entity_type:
+          type: string
+        target_entity_id:
+          type: string
+          format: uuid
+        relation_metadata:
+          type: object
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    EntityRelationCreate:
+      type: object
+      required: [relation_type, source_entity_type, source_entity_id, target_entity_type, target_entity_id]
+      properties:
+        relation_type:
+          $ref: '#/components/schemas/EntityRelationType'
+        source_entity_type:
+          type: string
+        source_entity_id:
+          type: string
+          format: uuid
+        target_entity_type:
+          type: string
+        target_entity_id:
+          type: string
+          format: uuid
+        relation_metadata:
+          type: object
+    # ---------- Planning ----------
+    GenerateChangeSetRequest:
+      type: object
+      required: [trigger_type]
+      properties:
+        trigger_type:
+          $ref: '#/components/schemas/ChangeSetTrigger'
+        context:
+          type: object
+          properties:
+            delayed_entry_id:
+              type: string
+              format: uuid
+            delay_minutes:
+              type: integer
+    ChangeSet:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        trigger_type:
+          $ref: '#/components/schemas/ChangeSetTrigger'
+        status:
+          $ref: '#/components/schemas/ChangeSetStatus'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChangeSetItem'
+        impact_analysis:
+          type: object
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+        applied_at:
+          type: string
+          format: date-time
+          nullable: true
+    ChangeSetItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        change_type:
+          $ref: '#/components/schemas/ChangeItemType'
+        target_entity_type:
+          type: string
+        target_entity_id:
+          type: string
+          format: uuid
+        from_state:
+          type: object
+          nullable: true
+        to_state:
+          type: object
+        reason:
+          type: string
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+        impact_level:
+          $ref: '#/components/schemas/ImpactLevel'
+    ContextSnapshot:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            time_context:
+              type: object
+              properties:
+                current_time:
+                  type: string
+                  format: date-time
+                time_of_day:
+                  type: string
+                day_of_week:
+                  type: integer
+            energy_context:
+              type: object
+              properties:
+                current_energy_level:
+                  allOf:
+                    - $ref: '#/components/schemas/EnergyLevel'
+                  nullable: true
+            priority_context:
+              type: object
+              properties:
+                urgent_tasks_count:
+                  type: integer
+                upcoming_deadlines:
+                  type: array
+                  items:
+                    type: object
+            environment_context:
+              type: object
+              properties:
+                location:
+                  type: string
+                  nullable: true
+    # ---------- Notifications ----------
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        notification_type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        body:
+          type: string
+        entity_type:
+          type: string
+          nullable: true
+        entity_id:
+          type: string
+          format: uuid
+          nullable: true
+        scheduled_at:
+          type: string
+          format: date-time
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          $ref: '#/components/schemas/NotificationStatus'
+    NotificationCreate:
+      type: object
+      required: [notification_type, title, body, scheduled_at]
+      properties:
+        notification_type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+          maxLength: 200
+        body:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        scheduled_at:
+          type: string
+          format: date-time
+    NotificationUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        body:
+          type: string
+        scheduled_at:
+          type: string
+          format: date-time

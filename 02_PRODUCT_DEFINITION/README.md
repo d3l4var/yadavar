@@ -13,6 +13,8 @@
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 - [Events Module v1.0](./Events_Module_v1.0.md) — ماژول رویدادها  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
+- [Labels & Workflows Module v1.0](./Labels_Workflows_Module_v1.0.md) — ماژول لیبل‌ها و جریان‌ها  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹*
 
 ## ماژول‌های اصلی
 
@@ -22,8 +24,8 @@
 | Task Management | v1.0 | تثبیت شد |
 | Notes | v1.0 | تثبیت شد |
 | Events | v1.0 | تثبیت شد |
-| Labels & Workflows | v1.0 | در حال تدوین |
-| Planning Engine | v0.0 | نیازمند تدوین |
+| Labels & Workflows | v1.0 | تثبیت شد |
+| Planning Engine | v1.0 | در حال تدوین |
 
 ## ترتیب تدوین
 
@@ -31,10 +33,14 @@
 ۲. ~~Task Management Module v1.0~~ ✓
 ۳. ~~Notes Module v1.0~~ ✓
 ۴. ~~Events Module v1.0~~ ✓
-۵. Labels & Workflows Module v1.0 (در حال انجام)
-۶. Planning Engine Module v1.0
+۵. ~~Labels & Workflows Module v1.0~~ ✓
+۶. Planning Engine Module v1.0 (در حال انجام)
 
 ## وضعیت
 
-- **مرحله فعلی:** تدوین Labels & Workflows Module v1.0
-- **توضیح:** این ماژول به‌عنوان سرویس سراسری (Cross-cutting) طراحی می‌شود، نه زیرمجموعه یک ماژول خاص.
+- **مرحله فعلی:** تدوین Planning Engine Module v1.0
+- **توضیح:** این ماژول زیرسیستم مرکزی برای ساخت، تحلیل و بازتنظیم برنامه است. هفت مؤلفه دارد.
+
+## پس از تکمیل این فاز
+
+اسناد دوره دوم (معماری فنی، مدل داده، API) آغاز خواهد شد.

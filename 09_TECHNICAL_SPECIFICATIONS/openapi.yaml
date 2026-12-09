@@ -19,6 +19,15 @@ info:
     - زمان‌ها ISO 8601 UTC؛ شناسه‌ها UUID v4
     - Pagination با cursor (limit پیش‌فرض ۲۰، حداکثر ۱۰۰)
     - نرخ مجاز: Auth 10/min — عادی 100/min — Quick Capture 300/min — Planning 30/min
+
+    ## ردیابی قابلیت‌ها (Feature Specifications v1.0)
+    - **F01 Quick Capture** → `POST /capture`
+    - **F02 Brain Dump** → بدون endpoint اختصاصی؛ از `POST /capture` + تبدیل گروهی Note/Task استفاده می‌کند
+    - **F05 Focus Mode** → سمت کلاینت؛ ثبت مدت واقعی با `POST /tasks/{id}/start` + progress-steps
+    - **F07 Replanning** → `POST /planning/generate-change-set` + approve/reject/undo
+    - **F08 Start/Continue Assist** → `GET /tasks/{id}/start-assist` ، `GET /tasks/{id}/continue-assist` (فاز ۲)
+    - **F10 Daily Review** → بدون endpoint اختصاصی؛ از `GET /notes/daily/{date}` و نمای Today استفاده می‌کند
+    - سایر قابلیت‌ها با شناسه F در summary مربوطه علامت‌گذاری شده‌اند
   contact:
     name: YADAVAR Project
     url: https://github.com/d3l4var/yadavar
@@ -54,6 +63,8 @@ tags:
     description: Planning Engine و Change Setها
   - name: Notifications
     description: یادآوری‌های ملایم
+  - name: Users
+    description: مدیریت پروفایل و تنظیمات کاربر
 paths:
   # ============================================================
   # AUTH
@@ -126,6 +137,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/me:
+    get:
+      tags: [Users]
+      summary: پروفایل کاربر جاری (منبع اصلی سرویس Users)
+      description: |
+        منبع اصلی پروفایل؛ `GET /auth/me` میان‌بر کلاینت با همان پاسخ است
+        (API Specification §۴.۶).
+      operationId: getUserProfile
+      responses:
+        '200':
+          description: پروفایل کاربر
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [Users]
+      summary: به‌روزرسانی بخشی از پروفایل و تنظیمات کاربر
+      description: |
+        همه فیلدها اختیاری‌اند؛ `preferences` تنظیمات عمومی (اعلان، نمای پیش‌فرض،
+        زمان Daily Note) را در بر می‌گیرد. منطقه زمانی کاربر مبنای محاسبه «امروز» است (F15).
+      operationId: updateUserProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfileUpdate'
+      responses:
+        '200':
+          description: پروفایل به‌روزرسانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
   # ============================================================
@@ -740,6 +792,82 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Task'
+  /tasks/{id}/start-assist:
+    get:
+      tags: [Tasks]
+      summary: پیشنهاد شروع وظیفه (F08 — فاز ۲)
+      description: |
+        **قاعده:** وقتی تسک Stuck است یا مدت‌ها شروع نشده، سیستم گام اول کوچک،
+        نسخه کوچک‌تر و مدت تخمینی گام اول را پیشنهاد می‌دهد (اصل P7 — رسیدن به اقدام).
+      operationId: getStartAssist
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      responses:
+        '200':
+          description: پیشنهاد شروع
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      task_id:
+                        type: string
+                        format: uuid
+                      first_step:
+                        type: string
+                        description: "گام اول کوچک (مثال: «فقط فایل‌های هزینه را باز کن»)"
+                      smaller_version:
+                        type: string
+                        description: نسخه کوچک‌تر وظیفه
+                      estimated_first_step_minutes:
+                        type: integer
+                        description: مدت تخمینی گام اول
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tasks/{id}/continue-assist:
+    get:
+      tags: [Tasks]
+      summary: پیشنهاد ادامه وظیفه (F08 — فاز ۲)
+      description: |
+        **قاعده:** وقتی کاربر به تسک In Progress برمی‌گردد، آخرین گام انجام‌شده،
+        گام بعدی و زمان تخمینی باقی‌مانده نمایش داده می‌شود («کجا بودم؟»).
+      operationId: getContinueAssist
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      responses:
+        '200':
+          description: پیشنهاد ادامه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      task_id:
+                        type: string
+                        format: uuid
+                      last_completed_step:
+                        type: string
+                        nullable: true
+                        description: آخرین گام انجام‌شده
+                      next_step:
+                        type: string
+                        description: گام بعدی پیشنهادی
+                      estimated_remaining_minutes:
+                        type: integer
+                        nullable: true
+                        description: زمان تخمینی باقی‌مانده
+        '404':
+          $ref: '#/components/responses/NotFound'
   # ============================================================
   # NOTES
   # ============================================================
@@ -1020,6 +1148,96 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Attachment'
+  /notes/daily/{date}:
+    get:
+      tags: [Notes]
+      summary: Daily Note روز مورد نظر (F15)
+      description: |
+        **قاعده:** Daily Note نقطه ورود یکپارچه روز است؛ اگر برای تاریخ داده‌شده
+        وجود نداشته باشد، در زمان پیکربندی‌شده (پیش‌فرض ۰۶:۰۰) یا در اولین دسترسی
+        ایجاد می‌شود. Quick Capture بدون نوع مشخص پیش‌فرض به Daily Note می‌رود (F01 ↔ F15).
+      operationId: getDailyNote
+      parameters:
+        - $ref: '#/components/parameters/dailyNoteDate'
+      responses:
+        '200':
+          description: Daily Note
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /notes/{id}/links:
+    post:
+      tags: [Notes]
+      summary: ایجاد ارتباط Note-to-Note
+      description: |
+        لینک درون‌ماژولی Notes؛ از ایجاد لینک خودی (source = target) جلوگیری
+        می‌شود (مطابق DDL: chk_note_link_no_self).
+      operationId: createNoteLink
+      parameters:
+        - $ref: '#/components/parameters/noteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_note_id]
+              properties:
+                target_note_id:
+                  type: string
+                  format: uuid
+                link_type:
+                  type: string
+                  maxLength: 50
+      responses:
+        '201':
+          description: لینک ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      source_note_id:
+                        type: string
+                        format: uuid
+                      target_note_id:
+                        type: string
+                        format: uuid
+                      link_type:
+                        type: string
+                        nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
+  /attachments/{id}:
+    delete:
+      tags: [Notes]
+      summary: حذف پیوست (موجودیت مستقل از Note)
+      description: |
+        پیوست‌ها موجودیت مستقل‌اند (تصمیم Notes v1.0 §۶.۴)؛ حذف Note پیوست‌های
+        متصل را حذف می‌کند ولی پیوست می‌تواند مستقل حذف شود.
+      operationId: deleteAttachment
+      parameters:
+        - $ref: '#/components/parameters/attachmentId'
+      responses:
+        '204':
+          description: حذف شد
+        '404':
+          $ref: '#/components/responses/NotFound'
   # ============================================================
   # EVENTS
   # ============================================================
@@ -1668,7 +1886,7 @@ paths:
     post:
       tags: [Planning]
       summary: بازگردانی Change Set اعمال‌شده
-      description: **قاعده:** تمام تغییرات خودکار باید قابل Undo باشند (اصل P4).
+      description: "**قاعده:** تمام تغییرات خودکار باید قابل Undo باشند (اصل P4)."
       operationId: undoChangeSet
       responses:
         '200':
@@ -1840,6 +2058,22 @@ components:
       schema:
         type: string
         format: uuid
+    attachmentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: شناسه پیوست
+    dailyNoteDate:
+      name: date
+      in: path
+      required: true
+      schema:
+        type: string
+        format: date
+      description: تاریخ روز (ISO 8601) در منطقه زمانی کاربر
     eventId:
       name: id
       in: path
@@ -2217,6 +2451,20 @@ components:
             preferences:
               type: object
               nullable: true
+    UserProfileUpdate:
+      type: object
+      description: به‌روزرسانی بخشی از پروفایل؛ همه فیلدها اختیاری
+      properties:
+        display_name:
+          type: string
+          nullable: true
+        timezone:
+          type: string
+        locale:
+          type: string
+        preferences:
+          type: object
+          nullable: true
     # ---------- Capture ----------
     CaptureRequest:
       type: object
@@ -2741,6 +2989,10 @@ components:
           items:
             type: string
             format: uuid
+        daily_note:
+          type: boolean
+          default: false
+          description: ایجاد Daily Note (F15)؛ تاریخ روز در منطقه زمانی کاربر محاسبه می‌شود
     NoteUpdate:
       type: object
       properties:

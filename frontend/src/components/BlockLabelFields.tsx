@@ -94,7 +94,7 @@ export default function BlockLabelFields({
           <CalendarClock size={13} aria-hidden />
           {t('blocks.field', { defaultValue: 'بلوک تقویم' })}
           {autoDetected && (
-            <span className="rounded-full bg-primary-50 px-1.5 py-0.5 text-[10px] text-primary-700 dark:bg-primary-500/15 dark:text-primary-300">
+            <span className="rounded-full bg-primary-50 px-1.5 py-0.5 text-[10px] text-primary-700 dark:bg-primary-500/15 dark:text-primary-600">
               {t('blocks.auto', { defaultValue: 'خودکار از زمان' })}
             </span>
           )}
@@ -150,7 +150,7 @@ export default function BlockLabelFields({
                 onClick={() => toggleLabel(label.id)}
                 aria-pressed={active}
                 className={`rounded-full border px-2 py-0.5 text-[11px] transition ${
-                  active ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-300' : 'border-ink-200 text-ink-600 hover:border-ink-300'
+                  active ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-600' : 'border-ink-200 text-ink-600 hover:border-ink-300'
                 }`}
                 style={label.color && active ? { borderColor: label.color, color: label.color } : undefined}
               >

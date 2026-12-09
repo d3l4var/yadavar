@@ -38,7 +38,7 @@ export default function WeatherBadge({ compact = false }: { compact?: boolean })
       className="flex items-center gap-2 rounded-xl border border-ink-200 bg-white/70 px-2.5 py-1.5 text-xs text-ink-600 backdrop-blur"
       title={`${label}${city ? ` — ${city}` : ''}`}
     >
-      <Icon size={16} className={night ? 'text-primary-300' : 'text-primary-500'} aria-hidden />
+      <Icon size={16} className={night ? 'text-primary-400' : 'text-primary-500'} aria-hidden />
       <span className="font-medium text-ink-800">{Math.round(weather.current.temperature_c)}°</span>
       {!compact && (
         <>

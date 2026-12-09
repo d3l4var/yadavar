@@ -206,10 +206,12 @@ export default function CalendarPage() {
       onClick={() => openEdit(entry)}
       className={clsx(
         'w-full rounded-lg border p-2 text-right text-[11px] leading-5 transition hover:shadow-sm',
-        entry.entry_type === 'FIXED_COMMITMENT' && 'border-primary-100 bg-primary-50',
-        entry.entry_type === 'FLEXIBLE_ACTIVITY' && 'border-emerald-100 bg-emerald-50',
-        entry.entry_type === 'PROTECTED_TIME' && 'border-amber-100 bg-amber-50',
-        entry.entry_type === 'SHARED_COMMITMENT' && 'border-violet-100 bg-violet-50',
+        // Light tints in light mode, translucent tints in dark mode — a solid
+        // emerald-50 chip would swallow the near-white dark-mode text.
+        entry.entry_type === 'FIXED_COMMITMENT' && 'border-primary-100 bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/15',
+        entry.entry_type === 'FLEXIBLE_ACTIVITY' && 'border-emerald-100 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/15',
+        entry.entry_type === 'PROTECTED_TIME' && 'border-amber-100 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/15',
+        entry.entry_type === 'SHARED_COMMITMENT' && 'border-violet-100 bg-violet-50 dark:border-violet-500/30 dark:bg-violet-500/15',
       )}
     >
       <span className="block truncate font-medium text-ink-800">{entry.title}</span>
@@ -219,7 +221,7 @@ export default function CalendarPage() {
         </span>
       )}
       {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
-      {!compact && entry.location && <span className="block truncate text-ink-400">{entry.location}</span>}
+      {!compact && entry.location && <span className="block truncate text-ink-500">{entry.location}</span>}
     </button>
   );
 
@@ -245,9 +247,10 @@ export default function CalendarPage() {
                     className={clsx(
                       'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition',
                       active
-                        ? 'bg-primary-500 font-semibold text-white shadow-sm'
+                        ? 'bg-primary-600 font-semibold shadow-sm'
                         : 'text-ink-500 hover:bg-primary-50 hover:text-primary-700',
                     )}
+                    style={active ? { color: 'rgb(var(--on-primary))' } : undefined}
                   >
                     <Icon size={14} aria-hidden />
                     {t(labelKey)}
@@ -578,7 +581,7 @@ export default function CalendarPage() {
                 onChange={(event) => setEditForm({ ...editForm, description: event.target.value })}
               />
             </Field>
-            <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">
+            <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
               {t('calendar.moveHint')}
             </p>
             {error && <p className="text-xs text-red-600" role="alert">{error}</p>}

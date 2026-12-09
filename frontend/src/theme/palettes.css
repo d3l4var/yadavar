@@ -50,6 +50,9 @@
   --warning: 245 158 11;
   --danger: 239 68 68;
   --info: 59 130 246;
+
+  /* Text/icon colour on a filled primary surface (AA: ≥4.5:1). */
+  --on-primary: 255 255 255;
 }
 
 /* ---------- neutrals: dark (inverted ink scale) ---------- */
@@ -74,6 +77,9 @@
   --warning: 251 191 36;
   --danger: 248 113 113;
   --info: 96 165 250;
+
+  /* In dark mode the primary scale is light, so filled surfaces take dark text. */
+  --on-primary: 17 18 20;
 }
 
 /* ---------- spring: hue 148 ---------- */

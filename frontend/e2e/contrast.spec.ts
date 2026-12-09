@@ -1,17 +1,27 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 /**
- * Contrast audit: walks the DOM, computes the effective background of every
- * text node and reports pairs below WCAG AA (4.5:1, or 3:1 for large text).
+ * Contrast guard (WCAG AA): walks the DOM in both themes across every route and
+ * fails when any text falls below 4.5:1 (3:1 for large text).
+ *
+ * This is the regression net for the seasonal palettes: when a palette or a
+ * component changes, an unreadable pair shows up here instead of in review.
  */
-test('contrast audit', async ({ page }) => {
-  for (const theme of ['light', 'dark']) {
+const ROUTES = ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/planning', '/settings'];
+
+test('every route meets WCAG AA contrast in light and dark mode', async ({ page }) => {
+  const violations: Array<{ theme: string; route: string; ratio: number; text: string; fg: string; bg: string }> = [];
+
+  for (const theme of ['light', 'dark'] as const) {
     await page.goto('/settings');
     await page.getByRole('button', { name: theme === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
-    for (const route of ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/planning']) {
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    for (const route of ROUTES) {
       await page.goto(route);
       await page.waitForTimeout(900);
-      const violations = await page.evaluate(() => {
+
+      const found = await page.evaluate(() => {
         const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
         const lum = ([r, g, b]: number[]) => {
           const f = (v: number) => {
@@ -23,14 +33,13 @@ test('contrast audit', async ({ page }) => {
         const bgOf = (el: Element | null): number[] => {
           let node: Element | null = el;
           while (node) {
-            const bg = getComputedStyle(node).backgroundColor;
-            const parts = parse(bg);
+            const parts = parse(getComputedStyle(node).backgroundColor);
             if (parts.length >= 3 && (parts[3] ?? 1) > 0.5) return parts.slice(0, 3);
             node = node.parentElement;
           }
           return [255, 255, 255];
         };
-        const out: Array<{ text: string; ratio: number; fg: string; bg: string }> = [];
+        const out: Array<{ ratio: number; text: string; fg: string; bg: string }> = [];
         document.querySelectorAll('body *').forEach((el) => {
           const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 1);
           if (!hasText) return;
@@ -47,14 +56,17 @@ test('contrast audit', async ({ page }) => {
           const bold = Number(style.fontWeight) >= 600;
           const large = size >= 24 || (size >= 18.66 && bold);
           const min = large ? 3 : 4.5;
-          if (ratio < min) out.push({ text: (el.textContent ?? '').trim().slice(0, 40), ratio: Math.round(ratio * 100) / 100, fg: style.color, bg: `rgb(${bg.join(',')})` });
+          if (ratio < min) {
+            out.push({ ratio: Math.round(ratio * 100) / 100, text: (el.textContent ?? '').trim().slice(0, 40), fg: style.color, bg: `rgb(${bg.join(',')})` });
+          }
         });
         return out;
       });
-      if (violations.length) {
-        console.log(`\n[${theme}] ${route} — ${violations.length} violations`);
-        for (const v of violations.slice(0, 6)) console.log(`   ${v.ratio}:1  "${v.text}"  ${v.fg} on ${v.bg}`);
-      }
+
+      for (const item of found) violations.push({ theme, route, ...item });
     }
   }
+
+  const report = violations.map((v) => `[${v.theme}] ${v.route} ${v.ratio}:1 "${v.text}" ${v.fg} on ${v.bg}`).join('\n');
+  expect(violations, `contrast violations:\n${report}`).toEqual([]);
 });

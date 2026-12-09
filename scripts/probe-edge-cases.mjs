@@ -242,6 +242,38 @@ async function main() {
     record('notes table still intact after injection probe', still.status === 200, `${still.status}`);
   }
 
+  // ---------- location / weather / calendar views ----------
+  {
+    const geo = await req('GET', '/geo/locate', { token: alice.token });
+    record('geo/locate returns a timezone', geo.status === 200 && typeof geo.json?.data?.timezone === 'string', `${geo.status} ${geo.json?.data?.source}`);
+    record('geo/locate never returns the raw ip', !JSON.stringify(geo.json ?? {}).includes('5.238.'), '');
+
+    const badWeather = await req('GET', '/weather/current?lat=999&lon=0', { token: alice.token });
+    record('weather rejects out-of-range coordinates', badWeather.status === 400, `${badWeather.status}`);
+
+    const noCoords = await req('GET', '/weather/current', { token: alice.token });
+    record('weather without coordinates is 400', noCoords.status === 400, `${noCoords.status}`);
+
+    const badView = await req('GET', '/calendar/summary?view=decade', { token: alice.token });
+    record('calendar summary rejects an unknown view', badView.status === 400, `${badView.status}`);
+
+    const badAnchor = await req('GET', '/calendar/summary?view=month&anchor=not-a-date', { token: alice.token });
+    record('calendar summary rejects a malformed anchor', badAnchor.status === 400, `${badAnchor.status}`);
+
+    for (const view of ['month', 'season', 'year']) {
+      const r = await req('GET', `/calendar/summary?view=${view}&anchor=2026-12-09`, { token: alice.token });
+      const buckets = r.json?.data?.buckets ?? [];
+      const expected = view === 'month' ? 31 : view === 'season' ? 3 : 12;
+      record(`calendar summary ${view} returns ${expected} buckets`, r.status === 200 && buckets.length === expected, `${buckets.length}`);
+    }
+
+    const southern = await req('GET', '/calendar/summary?view=season&anchor=2026-12-09&hemisphere=south', { token: alice.token });
+    record('southern hemisphere flips the season', southern.json?.data?.season === 'summer', `${southern.json?.data?.season}`);
+
+    const otherUser = await req('GET', '/calendar/summary?view=month', { token: bob.token });
+    record("summary is scoped to the caller's own calendar", otherUser.status === 200 && otherUser.json?.data?.totals?.entry_count === 0, `${otherUser.json?.data?.totals?.entry_count}`);
+  }
+
   // ---------- health ----------
   {
     const h = await fetch(`${BASE}/health`);

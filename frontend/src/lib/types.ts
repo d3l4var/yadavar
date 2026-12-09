@@ -288,7 +288,19 @@ export interface ContextSnapshot {
   energy_distribution?: { energy_level: EnergyLevel | null; count: number }[];
 }
 
+export type ComponentKey = 'p' | 'd' | 'i' | 'e' | 'h' | 'c';
+export type ComponentState = 'known' | 'inferred' | 'unknown';
+
+/** One factor of the ranking score, with its provenance. */
+export interface RankingComponent {
+  value: number;
+  weight: number;
+  state: ComponentState;
+  raw: unknown;
+}
+
 export interface NextAction {
+  // legacy fields — still returned, still used elsewhere
   id: string;
   title: string;
   status: TaskStatus;
@@ -299,13 +311,67 @@ export interface NextAction {
   due_date: string | null;
   execution_readiness: Numeric;
   system_ranking: Numeric;
+  // P2.1 additions
+  rank: number;
+  score: number;
+  confidence: number;
+  components: Record<ComponentKey, RankingComponent>;
+  reasons: string[];
+  flags: string[];
+}
+
+export interface CapacityInfo {
+  time_minutes: number;
+  source: 'WORKING_HOURS' | 'DEFAULT_ASSUMPTION' | 'UNKNOWN';
+  confidence: number;
+  detail?: { planned_minutes: number; elapsed_minutes: number; busy_minutes: number; break_minutes: number };
+}
+
+export interface EnergyInfo {
+  minutes: number | null;
+  source: 'CHECKIN' | 'UNKNOWN';
+}
+
+export interface BlockedTask {
+  task_id: string;
+  status: TaskStatus;
+  unblock_hint: string;
 }
 
 export interface NextActionsResponse {
   context: string | null;
   energy_level: EnergyLevel | null;
+  capacity?: CapacityInfo;
+  energy?: EnergyInfo;
+  weights_version?: number;
+  engine_version?: string;
+  snapshot_id?: string;
   next_actions: NextAction[];
+  blocked?: BlockedTask[];
+  excluded?: number;
 }
+
+export type FocusLevel = 'SCATTERED' | 'OK' | 'DEEP';
+
+export interface Checkin {
+  id: string;
+  local_date: string;
+  energy: EnergyLevel | null;
+  focus: FocusLevel | null;
+  minutes_available: number | null;
+  skipped: boolean;
+}
+
+export interface CheckinTodayResponse {
+  checkin: Checkin | null;
+  prompt: { should_ask: boolean };
+  local_date: string;
+}
+
+export type FeedbackAction = 'ACCEPT' | 'REJECT' | 'PICK_OTHER' | 'SNOOZE';
+export type FeedbackReason = 'MISFIT' | 'NO_TIME' | 'LOW_ENERGY' | 'BLOCKED' | 'PRIORITY_CHANGED' | 'CONSCIOUS_CHOICE';
+
+export type ExecutionEventKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
 export interface QuickWinsResponse {
   count: number;

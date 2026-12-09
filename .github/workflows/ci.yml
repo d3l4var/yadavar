@@ -142,7 +142,10 @@ jobs:
           # need devDependencies (nest, ts-node, prisma CLI).
           npm ci --include=dev --no-audit --no-fund
           npx prisma generate
-          PGPASSWORD=yadavar_dev_pw psql -h 127.0.0.1 -U yadavar -d yadavar -v ON_ERROR_STOP=1 -q -f prisma/migrations/0001_init/migration.sql
+          # Every migration, not just the initial one: the seed uses the Prisma
+          # client generated from the current schema, so a stale database fails
+          # at "Seed demo data" with a missing column.
+          bash ../scripts/migrate.sh
           npm run build
 
       - name: Seed demo data

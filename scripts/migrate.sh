@@ -2,10 +2,13 @@
 # Applies prisma/migrations/*/migration.sql in order, exactly once each.
 #
 # The project applies DDL with psql (no Docker, no prisma migrate engine), so
-# this runner keeps the ledger that 0001_init already defines:
+# this runner keeps the ledger that 0001_init itself defines:
 #   schema_migrations (id, version, name, checksum, applied_at)
-# It is safe on an existing database: if the ledger is empty but tables already
-# exist, the initial migration is recorded as applied instead of replayed.
+#
+# Three starting points are supported:
+#   * empty database            → 0001 is applied (it creates the ledger)
+#   * existing schema, no ledger→ 0001 is recorded as applied, the rest applied
+#   * ledger present            → only the missing migrations are applied
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -19,23 +22,29 @@ else
   PSQL+=(-h "${PGHOST:-127.0.0.1}" -U "${PGUSER:-yadavar}" -d "${PGDATABASE:-yadavar}")
 fi
 
-"${PSQL[@]}" -c 'CREATE TABLE IF NOT EXISTS schema_migrations (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  version varchar(255) NOT NULL,
-  name varchar(255) NOT NULL,
-  checksum varchar(64),
-  applied_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uk_migration_version UNIQUE (version)
-);' 2>/dev/null || true
-
-applied=$("${PSQL[@]}" -tAc 'SELECT count(*) FROM schema_migrations')
+has_ledger=$("${PSQL[@]}" -tAc "SELECT to_regclass('public.schema_migrations') IS NOT NULL")
 tables=$("${PSQL[@]}" -tAc "SELECT count(*) FROM information_schema.tables
   WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name <> 'schema_migrations'")
 
-if [ "$applied" = "0" ] && [ "$tables" -gt 0 ]; then
-  echo "==> existing schema detected — recording 0001_init as applied"
-  "${PSQL[@]}" -c "INSERT INTO schema_migrations (version, name) VALUES ('0001_init','0001_init')
-    ON CONFLICT (version) DO NOTHING"
+if [ "$has_ledger" != "t" ] && [ "$tables" -gt 0 ]; then
+  echo "==> existing schema without a ledger — creating schema_migrations"
+  "${PSQL[@]}" -c 'CREATE TABLE IF NOT EXISTS schema_migrations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    version varchar(255) NOT NULL,
+    name varchar(255) NOT NULL,
+    checksum varchar(64),
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uk_migration_version UNIQUE (version)
+  );'
+fi
+
+if [ "$has_ledger" = "t" ]; then
+  applied=$("${PSQL[@]}" -tAc 'SELECT count(*) FROM schema_migrations')
+  if [ "$applied" = "0" ] && [ "$tables" -gt 0 ]; then
+    echo "==> existing schema detected — recording 0001_init as applied"
+    "${PSQL[@]}" -c "INSERT INTO schema_migrations (version, name) VALUES ('0001_init','0001_init')
+      ON CONFLICT (version) DO NOTHING"
+  fi
 fi
 
 count=0
@@ -43,9 +52,15 @@ for dir in $(ls -1d "$MIGRATIONS_DIR"/*/ | sort); do
   name=$(basename "$dir")
   file="$dir/migration.sql"
   [ -f "$file" ] || continue
-  if [ "$("${PSQL[@]}" -tAc "SELECT 1 FROM schema_migrations WHERE version='$name'")" = "1" ]; then
-    continue
+
+  # Re-check each time: 0001 creates the ledger, so the first iteration on an
+  # empty database starts before it exists.
+  if [ "$("${PSQL[@]}" -tAc "SELECT to_regclass('public.schema_migrations') IS NOT NULL")" = "t" ]; then
+    if [ "$("${PSQL[@]}" -tAc "SELECT 1 FROM schema_migrations WHERE version='$name'")" = "1" ]; then
+      continue
+    fi
   fi
+
   echo "==> applying $name"
   checksum=$(sha256sum "$file" | cut -c1-64)
   # One transaction per migration: a failure leaves the database untouched.

@@ -1,0 +1,282 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { Clock, Info, Play, Shuffle, Timer, Sparkles } from 'lucide-react';
+import { errorMessage, post, uuid } from '../lib/api';
+import { Badge, EmptyState, ErrorState, LoadingBlock, Modal, useToast } from './ui';
+import { relativeDay } from '../lib/format';
+import type { NextAction, NextActionsResponse } from '../lib/types';
+
+/**
+ * The single next action the engine recommends, with its reasoning.
+ *
+ * One card, one action: the point is to remove the decision, not to present a
+ * better-sorted list. Reasons are shown in plain language and only when a
+ * translation exists, so internal codes never leak into the UI.
+ */
+
+const REASON_KEYS = [
+  'due_date_unset',
+  'energy_unknown',
+  'capacity_unknown',
+  'no_history',
+  'working_hours_not_configured',
+  'day_full',
+  'in_fixed_block',
+] as const;
+
+const confidenceTone = (confidence: number): 'brand' | 'amber' | 'ink' =>
+  confidence >= 0.7 ? 'brand' : confidence >= 0.4 ? 'amber' : 'ink';
+
+const confidenceLabel = (confidence: number): 'high' | 'medium' | 'low' =>
+  confidence >= 0.7 ? 'high' : confidence >= 0.4 ? 'medium' : 'low';
+
+export default function NextActionCard({
+  data,
+  isLoading,
+  isError,
+  error,
+  onRetry,
+}: {
+  data?: NextActionsResponse;
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false);
+  // Snoozing must visibly move on. The engine deliberately does not re-rank on
+  // feedback, so the dismissal lives in the session rather than in the score.
+  const [dismissed, setDismissed] = useState<string[]>([]);
+
+  const all = data?.next_actions ?? [];
+  const items = all.filter((item) => !dismissed.includes(item.id));
+  const top: NextAction | undefined = items[0];
+  const others = items.slice(1);
+  const snapshotId = data?.snapshot_id;
+
+  const reasons = useMemo(() => {
+    if (!top) return [];
+    return top.reasons
+      .filter((code) => (REASON_KEYS as readonly string[]).includes(code))
+      .map((code) => t(`reasons.${code}`))
+      .filter((text) => !!text)
+      .slice(0, 4);
+  }, [top, t]);
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['next-actions'] });
+    void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+  };
+
+  const start = useMutation({
+    mutationFn: (taskId: string) => post(`/tasks/${taskId}/execution-events`, { kind: 'STARTED' }),
+    onSuccess: (_result, taskId) => {
+      invalidate();
+      navigate(`/tasks?task=${taskId}`);
+    },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
+  const feedback = useMutation({
+    mutationFn: (body: { action: 'SNOOZE' | 'PICK_OTHER'; picked_task_id?: string }) =>
+      post('/ranking/feedback', {
+        snapshot_id: snapshotId,
+        task_id: top?.id,
+        idempotency_key: uuid(),
+        ...body,
+      }),
+    onSuccess: (_result, body) => {
+      setPickOpen(false);
+      if (body.action === 'SNOOZE' && top) setDismissed((current) => [...current, top.id]);
+      invalidate();
+      // Deliberately neutral: declining a suggestion is not a failure and must
+      // not look like one.
+      notify(body.action === 'SNOOZE' ? t('nextAction.snoozed') : t('nextAction.pickedOther'), 'info');
+    },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
+  if (isLoading) return <LoadingBlock />;
+  if (isError) return <ErrorState message={errorMessage(error)} onRetry={onRetry} />;
+  if (!top) {
+    return (
+      <EmptyState
+        title={all.length ? t('nextAction.allDeferred') : t('today.noNext')}
+        hint={all.length ? t('nextAction.allDeferredHint') : t('today.noNextHint')}
+      />
+    );
+  }
+
+  const capacity = data?.capacity;
+  const estimated = capacity?.source === 'DEFAULT_ASSUMPTION';
+
+  return (
+    <>
+      <div className="rounded-2xl border border-primary-100 bg-primary-50/40 p-4 dark:border-primary-500/25 dark:bg-primary-500/10" data-testid="next-action-card">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Sparkles size={15} className="text-primary-600" aria-hidden />
+          <span className="text-xs font-medium text-ink-600">{t('nextAction.title')}</span>
+          <div className="flex-1" />
+          <span data-testid="next-action-confidence">
+            <Badge tone={confidenceTone(top.confidence)}>
+              {t(`nextAction.confidenceLevels.${confidenceLabel(top.confidence)}`)}
+            </Badge>
+          </span>
+        </div>
+
+        <Link
+          to={`/tasks?task=${top.id}`}
+          className="block text-lg font-semibold leading-7 text-ink-900 hover:text-primary-700"
+          data-testid="next-action-title"
+        >
+          {top.title}
+        </Link>
+
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-500">
+          {top.estimated_duration_minutes != null && (
+            <span className="inline-flex items-center gap-1">
+              <Timer size={12} aria-hidden />
+              {t('nextAction.minutes', { count: top.estimated_duration_minutes })}
+            </span>
+          )}
+          {top.due_date && (
+            <span className="inline-flex items-center gap-1">
+              <Clock size={12} aria-hidden />
+              {relativeDay(top.due_date)}
+            </span>
+          )}
+        </p>
+
+        {!!reasons.length && (
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-medium text-ink-600">{t('nextAction.why')}</p>
+            <ul className="space-y-0.5 text-xs text-ink-600" data-testid="next-action-reasons">
+              {reasons.map((reason) => (
+                <li key={reason} className="flex items-start gap-1.5">
+                  <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-primary-500" />
+                  <span>{reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <p className="mt-3 flex flex-wrap items-center gap-1 text-[11px] text-ink-500">
+          <span>{t('nextAction.confidence')}: {t(`nextAction.confidenceLevels.${confidenceLabel(top.confidence)}`)}</span>
+          {capacity && (
+            <>
+              <span aria-hidden>·</span>
+              <span data-testid="next-action-capacity">
+                {estimated
+                  ? t('nextAction.capacityEstimated')
+                  : t('nextAction.capacityMeasured', { count: capacity.time_minutes })}
+              </span>
+            </>
+          )}
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            className="btn-primary px-3 py-1.5 text-xs"
+            onClick={() => start.mutate(top.id)}
+            disabled={start.isPending}
+            type="button"
+            data-testid="next-action-start"
+          >
+            <Play size={13} /> {t('nextAction.start')}
+          </button>
+          <button
+            className="btn-ghost px-3 py-1.5 text-xs"
+            onClick={() => feedback.mutate({ action: 'SNOOZE' })}
+            disabled={feedback.isPending || !snapshotId}
+            type="button"
+            data-testid="next-action-later"
+          >
+            {t('nextAction.later')}
+          </button>
+          {!!others.length && (
+            <button
+              className="btn-ghost px-3 py-1.5 text-xs"
+              onClick={() => setPickOpen(true)}
+              disabled={!snapshotId}
+              type="button"
+              data-testid="next-action-other"
+            >
+              <Shuffle size={13} /> {t('nextAction.other')}
+            </button>
+          )}
+          <div className="flex-1" />
+          <button
+            className="btn-ghost px-2 py-1 text-[11px]"
+            onClick={() => setDetailsOpen(true)}
+            type="button"
+            data-testid="next-action-details"
+          >
+            <Info size={12} /> {t('nextAction.technical')}
+          </button>
+        </div>
+      </div>
+
+      <Modal open={pickOpen} onClose={() => setPickOpen(false)} title={t('nextAction.other')}>
+        <ul className="space-y-1.5">
+          {others.map((item) => (
+            <li key={item.id}>
+              <button
+                className="w-full rounded-xl border border-ink-100 p-2.5 text-right text-sm hover:border-primary-300"
+                onClick={() => feedback.mutate({ action: 'PICK_OTHER', picked_task_id: item.id })}
+                disabled={feedback.isPending}
+                type="button"
+              >
+                <span className="block truncate font-medium">{item.title}</span>
+                <span className="text-[11px] text-ink-500">
+                  {t(`nextAction.confidenceLevels.${confidenceLabel(item.confidence)}`)}
+                  {item.estimated_duration_minutes != null && ` · ${t('nextAction.minutes', { count: item.estimated_duration_minutes })}`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+
+      <Modal open={detailsOpen} onClose={() => setDetailsOpen(false)} title={t('nextAction.technical')}>
+        <dl className="grid grid-cols-2 gap-2 text-xs">
+          <dt className="text-ink-500">{t('nextAction.score')}</dt>
+          <dd dir="ltr">{top.score}</dd>
+          <dt className="text-ink-500">{t('nextAction.rank')}</dt>
+          <dd dir="ltr">{top.rank}</dd>
+          <dt className="text-ink-500">{t('nextAction.weightsVersion')}</dt>
+          <dd dir="ltr">{data?.weights_version ?? '—'}</dd>
+          <dt className="text-ink-500">engine</dt>
+          <dd dir="ltr">{data?.engine_version ?? '—'}</dd>
+        </dl>
+        <table className="mt-3 w-full text-[11px]" dir="ltr">
+          <thead>
+            <tr className="text-ink-500">
+              <th className="text-left font-medium">factor</th>
+              <th className="text-right font-medium">value</th>
+              <th className="text-right font-medium">weight</th>
+              <th className="text-right font-medium">state</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(Object.keys(top.components) as Array<keyof typeof top.components>).map((key) => (
+              <tr key={key}>
+                <td>{key}</td>
+                <td className="text-right">{top.components[key].value}</td>
+                <td className="text-right">{top.components[key].weight}</td>
+                <td className="text-right">{top.components[key].state}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Modal>
+    </>
+  );
+}

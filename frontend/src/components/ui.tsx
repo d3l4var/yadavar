@@ -336,7 +336,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-[60] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-3" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-[60] flex w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 flex-col gap-2" aria-live="polite">
         {items.map((item) => (
           <div
             key={item.id}

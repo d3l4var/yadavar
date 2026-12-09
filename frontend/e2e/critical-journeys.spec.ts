@@ -58,13 +58,26 @@ test('UJ03 — a task can be opened and started from the list', async ({ page })
   await open(page);
   await page.goto('/tasks');
 
-  // task rows are <li> cards; the title paragraph opens the detail drawer
-  const row = page.locator('main li').first();
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await row.locator('p').first().click();
+  // Task rows are <li> cards; the title paragraph opens the detail drawer.
+  // The demo account accumulates state across runs, so walk the first few rows
+  // until one is actually startable instead of assuming row #1 is.
+  const rows = page.locator('main li');
+  await expect(rows.first()).toBeVisible({ timeout: 10_000 });
+
+  const startButton = page.getByRole('button', { name: /^شروع$/ }).first();
+  let opened = false;
+  for (let index = 0; index < Math.min(await rows.count(), 8); index += 1) {
+    await rows.nth(index).locator('p').first().click();
+    if (await startButton.isVisible().catch(() => false)) {
+      opened = true;
+      break;
+    }
+    await page.keyboard.press('Escape');
+  }
+  expect(opened, 'no startable task was found in the first rows').toBe(true);
 
   // the detail drawer exposes the lifecycle actions
-  await expect(page.getByRole('button', { name: /^شروع$/ }).first()).toBeVisible({ timeout: 10_000 });
+  await expect(startButton).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('button', { name: /انجام شد/ }).first()).toBeVisible();
 });
 

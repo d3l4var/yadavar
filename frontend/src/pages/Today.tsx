@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import CheckinCard from '../components/CheckinCard';
+import NextActionCard from '../components/NextActionCard';
 import { useTranslation } from 'react-i18next';
 import { BatteryLow, CheckCircle2, Clock, Plus, Sparkles, Sun } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
@@ -46,7 +48,9 @@ export default function Today() {
   const quickWins = useQuery({ queryKey: ['quick-wins'], queryFn: () => get<QuickWinsResponse>('/tasks/quick-wins') });
   const nextActions = useQuery({
     queryKey: ['next-actions'],
-    queryFn: () => get<NextActionsResponse>('/tasks/next-actions?limit=6'),
+    // snapshot=true only here: this is the one place the list is actually read,
+    // so background refetches and other pages never write a snapshot.
+    queryFn: () => get<NextActionsResponse>('/tasks/next-actions?limit=6&snapshot=true'),
   });
   const context = useQuery({ queryKey: ['context'], queryFn: () => get<ContextSnapshot>('/planning/context') });
 
@@ -101,7 +105,11 @@ export default function Today() {
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="mb-5">
+        <CheckinCard />
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2 [&>section]:min-w-0">
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <CheckCircle2 size={17} className="text-emerald-600" />
@@ -173,26 +181,13 @@ export default function Today() {
             <Sparkles size={17} className="text-primary-600" />
             <h2 className="section-title">{t('today.nextActions')}</h2>
           </div>
-          {nextActions.isLoading ? (
-            <LoadingBlock />
-          ) : nextActions.isError ? (
-            <ErrorState message={errorMessage(nextActions.error)} onRetry={() => void nextActions.refetch()} />
-          ) : actionList.length ? (
-            <ul className="space-y-2">
-              {actionList.map((task) => (
-                <li key={task.id} className="flex items-center gap-2 rounded-xl border border-ink-100 p-2.5">
-                  <Link to={`/tasks?task=${task.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">
-                    {task.title}
-                  </Link>
-                  {task.energy_level && <Badge tone="violet">{energyLabel(task.energy_level)}</Badge>}
-                  {task.due_date && <Badge tone="amber">{relativeDay(task.due_date)}</Badge>}
-                  {task.user_priority && <Badge tone="ink">{priorityLabel(task.user_priority)}</Badge>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState title={t('today.noNext')} hint={t('today.noNextHint')} />
-          )}
+          <NextActionCard
+            data={nextActions.data}
+            isLoading={nextActions.isLoading}
+            isError={nextActions.isError}
+            error={nextActions.error}
+            onRetry={() => void nextActions.refetch()}
+          />
         </section>
 
         <section className="card p-5">

@@ -7,14 +7,18 @@
 - [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلی سیستم  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | شامل ۷ ADR و ۹ الگوی معماری*
 
-## اسناد برنامه‌ریزی‌شده
+- [Security Architecture v1.0](./Security_Architecture_v1.0.md) — معماری امنیت تفصیلی  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | مدل تهدید STRIDE، رمزنگاری envelope، احراز هویت، OWASP API Top 10، ۵ ADR امنیتی*
+
+## اسناد برنامه‌ریزی‌شده (آینده)
 
 - Architecture Decision Records (ADRs) — تدوین تفصیلی هر ADR
 - Service Architecture & Boundaries — جزئیات مرزبندی سرویس‌ها
-- Security Architecture — معماری امنیت تفصیلی
 - Scalability & Performance Architecture — معماری مقیاس‌پذیری
 
 ## تصمیم‌های معماری تثبیت‌شده (ADRs)
+
+### ADRهای معماری (System Architecture v1.0)
 
 | # | عنوان | وضعیت |
 |---|---|---|
@@ -25,6 +29,16 @@
 | ADR-005 | AI به‌عنوان افزاینده، نه وابستگی | تأییدشده |
 | ADR-006 | Privacy-by-Design | تأییدشده |
 | ADR-007 | Relations Service مستقل | تأییدشده |
+
+### ADRهای امنیتی (Security Architecture v1.0)
+
+| # | عنوان | وضعیت |
+|---|---|---|
+| ADR-S01 | Refresh Token با چرخش و Detection | تأییدشده |
+| ADR-S02 | رمزنگاری سمت اپ برای PRIVATE (envelope) | تأییدشده |
+| ADR-S03 | سه خط دفاعی حریم خصوصی AI | تأییدشده |
+| ADR-S04 | امنیت Autonomy Gateway به‌عنوان کنترل رضایت | تأییدشده |
+| ADR-S05 | MVP بدون GPS و بدون مخاطبین | تأییدشده |
 
 ## الزامات معماری ثبت‌شده
 
@@ -39,7 +53,18 @@
 ۹. تغییرات خودکار باید قابلیت Undo داشته باشند.
 ۱۰. تغییرات کوچک می‌توانند خودکار باشند؛ تغییرات مهم نیازمند تأیید کاربرند.
 
+## لایه‌های امنیت (از Security Architecture v1.0)
+
+```
+Security Layers
+├── Network Security (TLS 1.3، Firewall، UFW)
+├── Application Security (argon2id، JWT، Rate Limit، Zod Validation)
+├── Data Security (رمزنگاری دیسک + AES-256-GCM سمت اپ برای PRIVATE)
+├── Privacy Layer (سه خط دفاعی: سرویس + تریگر DB + View)
+└── Audit Layer (schedule_history با origin + Audit Events)
+```
+
 ## وضعیت
 
-- **مرحله فعلی:** تکمیل System Architecture v1.0
-- **سند بعدی:** Data Model & Schema v1.0 (۰۵_DATA_MODEL) → API Specification v1.0 (۰۹_TECHNICAL_SPECIFICATIONS)
+- **مرحله فعلی:** تکمیل ۲ سند اصلی (معماری سیستم + معماری امنیت)
+- **گام بعدی:** توسعه MVP بر اساس این اسناد

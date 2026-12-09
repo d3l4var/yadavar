@@ -21,6 +21,8 @@ import { PlanningModule } from './planning/planning.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CaptureModule } from './capture/capture.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { GeoModule } from './geo/geo.module';
+import { WeatherModule } from './weather/weather.module';
 
 @Module({
   imports: [
@@ -53,6 +55,8 @@ import { MetricsModule } from './metrics/metrics.module';
     NotificationsModule,
     CaptureModule,
     MetricsModule,
+    GeoModule,
+    WeatherModule,
   ],
   controllers: [HealthController],
   providers: [

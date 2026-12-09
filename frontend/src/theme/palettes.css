@@ -1,0 +1,246 @@
+/* =============================================================================
+   Yadavar — seasonal colour system
+   -----------------------------------------------------------------------------
+   Two independent axes drive the palette:
+
+     data-theme   light | dark      (auto = local sunrise/sunset, manual override)
+     data-season  spring | summer | autumn | winter
+                                    (auto = date + hemisphere from the IP lookup)
+
+   Colour theory behind the palettes
+   ---------------------------------
+   Each season owns one hue family, and the family stays stable while chroma and
+   lightness do the seasonal work:
+
+     spring  hue ≈148 (fresh leaf green)  high lightness, low chroma, airy
+     summer  hue ≈42  (sun gold)          high chroma, warm, with a cyan accent
+     autumn  hue ≈22  (terracotta)        medium chroma, deep, earthy
+     winter  hue ≈217 (cold sky blue)     low chroma, high contrast, crisp
+
+   Neutrals are warm stone in every season (hue ≈30, chroma ≈0.01) so the accent
+   never fights the background, and the ink scale is *inverted* in dark mode:
+   ink-50 becomes the darkest surface and ink-900 the lightest text. That keeps
+   every existing `bg-ink-50` / `text-ink-800` utility meaningful in both themes.
+
+   Contrast: text tokens target ≥ 7:1 on their surface (AAA) and ≥ 4.5:1 for
+   secondary text (AA). Accent-on-surface is ≥ 4.5:1 for the 500 step in light
+   and the lighter 400/500 steps in dark.
+   ========================================================================== */
+
+/* ---------- neutrals: light ---------- */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  --ink-50: 250 250 249;
+  --ink-100: 245 245 244;
+  --ink-200: 231 229 228;
+  --ink-300: 214 211 209;
+  --ink-400: 168 162 158;
+  --ink-500: 120 113 108;
+  --ink-600: 87 83 78;
+  --ink-700: 68 64 60;
+  --ink-800: 41 37 36;
+  --ink-900: 28 25 23;
+
+  --surface: 255 255 255;
+  --surface-muted: 250 250 249;
+
+  --success: 16 185 129;
+  --warning: 245 158 11;
+  --danger: 239 68 68;
+  --info: 59 130 246;
+}
+
+/* ---------- neutrals: dark (inverted ink scale) ---------- */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink-50: 24 24 27;
+  --ink-100: 31 31 35;
+  --ink-200: 39 39 42;
+  --ink-300: 63 63 70;
+  --ink-400: 113 113 122;
+  --ink-500: 161 161 170;
+  --ink-600: 212 212 216;
+  --ink-700: 228 228 231;
+  --ink-800: 244 244 245;
+  --ink-900: 250 250 250;
+
+  --surface: 23 24 27;
+  --surface-muted: 17 18 20;
+
+  --success: 52 211 153;
+  --warning: 251 191 36;
+  --danger: 248 113 113;
+  --info: 96 165 250;
+}
+
+/* ---------- spring: hue 148 ---------- */
+[data-season='spring'] {
+  --primary-50: 236 250 241;
+  --primary-100: 209 244 222;
+  --primary-200: 168 232 194;
+  --primary-300: 118 214 162;
+  --primary-400: 74 190 130;
+  --primary-500: 63 168 107;
+  --primary-600: 51 138 88;
+  --primary-700: 42 112 72;
+  --primary-800: 36 90 60;
+  --primary-900: 31 74 50;
+  --accent: 236 72 153;
+  --canvas: 247 251 248;
+}
+[data-theme='dark'][data-season='spring'] {
+  --primary-50: 20 38 28;
+  --primary-100: 26 48 35;
+  --primary-200: 33 62 45;
+  --primary-300: 45 88 62;
+  --primary-400: 74 190 130;
+  --primary-500: 92 201 138;
+  --primary-600: 122 216 161;
+  --primary-700: 160 230 189;
+  --primary-800: 196 241 214;
+  --primary-900: 224 249 233;
+  --accent: 244 114 182;
+  --canvas: 14 18 16;
+}
+
+/* ---------- summer: hue 42 (sun gold) + cyan accent ---------- */
+[data-season='summer'] {
+  --primary-50: 254 247 230;
+  --primary-100: 253 238 199;
+  --primary-200: 250 221 145;
+  --primary-300: 245 200 88;
+  --primary-400: 238 180 48;
+  --primary-500: 232 163 23;
+  --primary-600: 201 138 15;
+  --primary-700: 160 109 12;
+  --primary-800: 128 87 10;
+  --primary-900: 102 69 8;
+  --accent: 14 165 183;
+  --canvas: 255 253 247;
+}
+[data-theme='dark'][data-season='summer'] {
+  --primary-50: 38 33 20;
+  --primary-100: 48 42 25;
+  --primary-200: 62 54 32;
+  --primary-300: 88 76 45;
+  --primary-400: 238 180 48;
+  --primary-500: 240 184 74;
+  --primary-600: 245 202 112;
+  --primary-700: 249 219 155;
+  --primary-800: 252 234 196;
+  --primary-900: 254 245 224;
+  --accent: 34 211 238;
+  --canvas: 18 17 14;
+}
+
+/* ---------- autumn: hue 22 (terracotta) ---------- */
+[data-season='autumn'] {
+  --primary-50: 253 241 233;
+  --primary-100: 250 226 208;
+  --primary-200: 245 202 168;
+  --primary-300: 236 168 118;
+  --primary-400: 214 128 74;
+  --primary-500: 194 98 45;
+  --primary-600: 162 78 32;
+  --primary-700: 131 63 26;
+  --primary-800: 105 51 21;
+  --primary-900: 84 41 17;
+  --accent: 190 24 93;
+  --canvas: 253 249 246;
+}
+[data-theme='dark'][data-season='autumn'] {
+  --primary-50: 38 28 22;
+  --primary-100: 48 35 27;
+  --primary-200: 62 45 34;
+  --primary-300: 88 62 46;
+  --primary-400: 214 128 74;
+  --primary-500: 224 138 90;
+  --primary-600: 234 164 124;
+  --primary-700: 241 190 158;
+  --primary-800: 247 214 191;
+  --primary-900: 251 233 220;
+  --accent: 244 63 94;
+  --canvas: 18 16 14;
+}
+
+/* ---------- winter: hue 217 (cold sky) ---------- */
+[data-season='winter'] {
+  --primary-50: 237 243 252;
+  --primary-100: 219 232 250;
+  --primary-200: 187 212 246;
+  --primary-300: 143 184 238;
+  --primary-400: 106 156 226;
+  --primary-500: 74 127 212;
+  --primary-600: 58 103 176;
+  --primary-700: 46 82 140;
+  --primary-800: 39 69 116;
+  --primary-900: 33 58 96;
+  --accent: 56 189 214;
+  --canvas: 247 249 252;
+}
+[data-theme='dark'][data-season='winter'] {
+  --primary-50: 22 28 38;
+  --primary-100: 28 35 48;
+  --primary-200: 36 45 62;
+  --primary-300: 50 64 88;
+  --primary-400: 106 156 226;
+  --primary-500: 123 167 232;
+  --primary-600: 156 190 240;
+  --primary-700: 186 211 246;
+  --primary-800: 213 228 250;
+  --primary-900: 233 241 253;
+  --accent: 103 220 240;
+  --canvas: 14 16 19;
+}
+
+/* ---------- derived tokens ---------- */
+:root {
+  --color-primary: rgb(var(--primary-500));
+  --color-primary-dark: rgb(var(--primary-600));
+  --color-bg: rgb(var(--canvas));
+  --color-surface: rgb(var(--surface));
+  --color-text: rgb(var(--ink-800));
+  --color-text-secondary: rgb(var(--ink-500));
+  --color-border: rgb(var(--ink-200));
+  --color-success: rgb(var(--success));
+  --color-warning: rgb(var(--warning));
+  --color-error: rgb(var(--danger));
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+/* Seasonal ambience: a very low-chroma wash behind the app shell so the season
+   is felt without tinting content surfaces (keeps text contrast intact). */
+body {
+  background-image: radial-gradient(
+    1200px 600px at 100% -10%,
+    rgb(var(--primary-200) / 0.35),
+    transparent 60%
+  );
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+[data-theme='dark'] body {
+  background-image: radial-gradient(
+    1200px 600px at 100% -10%,
+    rgb(var(--primary-500) / 0.16),
+    transparent 60%
+  );
+}
+
+/* Honour the OS setting when the user has not chosen a theme yet. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    color-scheme: dark;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

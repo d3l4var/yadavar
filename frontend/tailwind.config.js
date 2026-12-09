@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+const withAlpha = (variable) => `rgb(var(${variable}) / <alpha-value>)`;
+
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
@@ -8,37 +10,43 @@ export default {
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
       },
       colors: {
-        // Design tokens — UX_Principles_Design_System_v1.0.md §4
+        // Design tokens — UX_Principles_Design_System_v1.0.md §4, now driven by
+        // the seasonal palettes in src/theme/palettes.css. Every utility class
+        // (bg-ink-50, text-primary-600, bg-white, …) follows the active
+        // theme + season without touching component code.
         primary: {
-          50: '#eef5fd',
-          100: '#d9e9fb',
-          200: '#b9d6f7',
-          300: '#8fbcef',
-          400: '#6BA5E8',
-          500: '#4A90E2',
-          600: '#357ABD',
-          700: '#2b64a0',
-          800: '#245384',
-          900: '#1f456d',
+          50: withAlpha('--primary-50'),
+          100: withAlpha('--primary-100'),
+          200: withAlpha('--primary-200'),
+          300: withAlpha('--primary-300'),
+          400: withAlpha('--primary-400'),
+          500: withAlpha('--primary-500'),
+          600: withAlpha('--primary-600'),
+          700: withAlpha('--primary-700'),
+          800: withAlpha('--primary-800'),
+          900: withAlpha('--primary-900'),
         },
         ink: {
-          50: '#FAFAFA',
-          100: '#F3F4F6',
-          200: '#E5E7EB',
-          300: '#D1D5DB',
-          400: '#9CA3AF',
-          500: '#6B7280',
-          600: '#4B5563',
-          700: '#374151',
-          800: '#1F2937',
-          900: '#111827',
+          50: withAlpha('--ink-50'),
+          100: withAlpha('--ink-100'),
+          200: withAlpha('--ink-200'),
+          300: withAlpha('--ink-300'),
+          400: withAlpha('--ink-400'),
+          500: withAlpha('--ink-500'),
+          600: withAlpha('--ink-600'),
+          700: withAlpha('--ink-700'),
+          800: withAlpha('--ink-800'),
+          900: withAlpha('--ink-900'),
         },
-        success: '#10B981',
-        warning: '#F59E0B',
-        danger: '#EF4444',
-        info: '#3B82F6',
-        surface: '#FFFFFF',
-        canvas: '#FAFAFA',
+        accent: withAlpha('--accent'),
+        success: withAlpha('--success'),
+        warning: withAlpha('--warning'),
+        danger: withAlpha('--danger'),
+        info: withAlpha('--info'),
+        // `white` doubles as the surface token so dark mode flips it too.
+        white: withAlpha('--surface'),
+        surface: withAlpha('--surface'),
+        canvas: withAlpha('--canvas'),
       },
       boxShadow: {
         card: '0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.08)',

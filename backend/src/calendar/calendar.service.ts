@@ -5,6 +5,45 @@ import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
 import { resolveLimit } from '../common/pagination';
 
+
+/** Meteorological season for a date; flipped for the southern hemisphere. */
+export function seasonFor(date: Date, hemisphere: 'north' | 'south' = 'north'): 'spring' | 'summer' | 'autumn' | 'winter' {
+  const month = date.getUTCMonth(); // 0-11
+  const north: Array<'spring' | 'summer' | 'autumn' | 'winter'> = [
+    'winter', 'winter', 'spring', 'spring', 'spring', 'summer',
+    'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter',
+  ];
+  const season = north[month];
+  if (hemisphere === 'north') return season;
+  const flip = { spring: 'autumn', autumn: 'spring', summer: 'winter', winter: 'summer' } as const;
+  return flip[season];
+}
+
+/** Inclusive date range for a calendar view, anchored on `anchor`. */
+export function rangeForView(view: 'month' | 'season' | 'year', anchor: Date, hemisphere: 'north' | 'south' = 'north') {
+  const y = anchor.getUTCFullYear();
+  const m = anchor.getUTCMonth();
+  const start = new Date(Date.UTC(y, 0, 1));
+  const end = new Date(Date.UTC(y, 11, 31, 23, 59, 59, 999));
+
+  if (view === 'year') return { start, end, label: String(y) };
+
+  if (view === 'month') {
+    const s = new Date(Date.UTC(y, m, 1));
+    const e = new Date(Date.UTC(y, m + 1, 0, 23, 59, 59, 999));
+    return { start: s, end: e, label: `${y}-${String(m + 1).padStart(2, '0')}` };
+  }
+
+  // season: meteorological seasons, flipped for the southern hemisphere
+  const season = seasonFor(anchor, hemisphere);
+  const northStartMonth: Record<string, number> = { spring: 2, summer: 5, autumn: 8, winter: 11 };
+  const southStartMonth: Record<string, number> = { spring: 8, summer: 11, autumn: 2, winter: 5 };
+  const startMonth = (hemisphere === 'north' ? northStartMonth : southStartMonth)[season];
+  const s = new Date(Date.UTC(y, startMonth, 1));
+  const e = new Date(Date.UTC(y, startMonth + 3, 0, 23, 59, 59, 999));
+  return { start: s, end: e, label: `${season}-${y}` };
+}
+
 export const CalendarEntryCreateSchema = z.object({
   calendar_id: z.string().uuid(),
   entry_type: z.enum(['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT']),
@@ -112,6 +151,73 @@ export class CalendarService {
     });
     const labelMap = await this.labels.labelsFor('CALENDAR_ENTRY', rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, labels: labelMap.get(r.id) ?? [] }));
+  }
+
+
+  // ---------- Aggregated views (month / season / year) ----------
+  async summary(userId: string, q: Record<string, string | undefined>) {
+    const view = (q.view ?? 'month') as 'month' | 'season' | 'year';
+    if (!['month', 'season', 'year'].includes(view)) throw AppError.validation('view must be month, season or year');
+
+    const anchor = q.anchor ? new Date(q.anchor) : new Date();
+    if (Number.isNaN(anchor.getTime())) throw AppError.validation('anchor must be an ISO date');
+    const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
+
+    const { start, end, label } = rangeForView(view, anchor, hemisphere);
+    const rows = await this.prisma.calendar_entries.findMany({
+      where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: start, lte: end } },
+      select: { id: true, entry_type: true, start_at: true, end_at: true },
+      orderBy: { start_at: 'asc' },
+    });
+
+    // Bucket granularity: days for a month, months for a season or a year.
+    const bucketKey = (d: Date) =>
+      view === 'month' ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 7);
+
+    const buckets = new Map<string, { key: string; entry_count: number; busy_minutes: number; by_type: Record<string, number> }>();
+    const ensure = (key: string) => {
+      if (!buckets.has(key)) buckets.set(key, { key, entry_count: 0, busy_minutes: 0, by_type: {} });
+      return buckets.get(key)!;
+    };
+
+    // Pre-create empty buckets so the UI can render a full grid.
+    if (view === 'month') {
+      for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86_400_000)) ensure(bucketKey(d));
+    } else {
+      const months = view === 'year' ? 12 : 3;
+      for (let i = 0; i < months; i++) {
+        ensure(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7));
+      }
+    }
+
+    let totalMinutes = 0;
+    const byType: Record<string, number> = {};
+    const daysWithEntries = new Set<string>();
+    for (const row of rows) {
+      const bucket = ensure(bucketKey(row.start_at));
+      const minutes = Math.max(0, Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60000));
+      bucket.entry_count += 1;
+      bucket.busy_minutes += minutes;
+      bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
+      totalMinutes += minutes;
+      byType[row.entry_type] = (byType[row.entry_type] ?? 0) + 1;
+      daysWithEntries.add(row.start_at.toISOString().slice(0, 10));
+    }
+
+    return {
+      view,
+      label,
+      season: seasonFor(anchor, hemisphere),
+      hemisphere,
+      range: { start: start.toISOString(), end: end.toISOString() },
+      buckets: [...buckets.values()],
+      totals: {
+        entry_count: rows.length,
+        busy_minutes: totalMinutes,
+        days_with_entries: daysWithEntries.size,
+        by_type: byType,
+      },
+    };
   }
 
   async getEntry(userId: string, id: string) {

@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, errorMessage, get, patch } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
+import AppearanceSettings from '../components/AppearanceSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningProfile, User } from '../lib/types';
 
@@ -130,6 +131,10 @@ export default function Settings() {
             </ul>
           )}
         </section>
+      </div>
+
+      <div className="mt-4">
+        <AppearanceSettings />
       </div>
 
       <section className="card mt-4 p-5">

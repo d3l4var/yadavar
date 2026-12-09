@@ -29,8 +29,9 @@ import {
   toLocalInput,
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
+import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
 
-type ViewMode = 'week' | 'day';
+type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
 interface EntryForm {
   calendar_id: string;
@@ -75,7 +76,13 @@ export default function CalendarPage() {
   const rangeStart = view === 'week' ? startOfWeek(anchor) : startOfDay(anchor);
   const rangeEnd = view === 'week' ? addDays(startOfWeek(anchor), 7) : endOfDay(anchor);
 
+  const isAggregate = view === 'month' || view === 'season' || view === 'year';
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
+  const summary = useQuery({
+    queryKey: ['calendar-summary', view, anchor.toISOString().slice(0, 10)],
+    queryFn: () => get<CalendarSummary>(`/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}`),
+    enabled: isAggregate,
+  });
   const entries = useQuery({
     queryKey: ['entries', rangeStart.toISOString(), rangeEnd.toISOString()],
     queryFn: () =>
@@ -169,7 +176,17 @@ export default function CalendarPage() {
     onError: (err) => setError(errorMessage(err)),
   });
 
-  const shift = (direction: number) => setAnchor((current) => addDays(current, view === 'week' ? direction * 7 : direction));
+  const shift = (direction: number) => {
+    setAnchor((current) => {
+      if (view === 'week') return addDays(current, direction * 7);
+      if (view === 'day') return addDays(current, direction);
+      const next = new Date(current);
+      if (view === 'month') next.setMonth(next.getMonth() + direction);
+      if (view === 'season') next.setMonth(next.getMonth() + direction * 3);
+      if (view === 'year') next.setFullYear(next.getFullYear() + direction);
+      return next;
+    });
+  };
 
   const renderEntry = (entry: CalendarEntry, compact = false) => (
     <button
@@ -218,6 +235,27 @@ export default function CalendarPage() {
               >
                 <List size={14} /> روز
               </button>
+              <button
+                className={clsx('btn px-2 py-1 text-xs', view === 'month' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
+                onClick={() => setView('month')}
+                type="button"
+              >
+                ماه
+              </button>
+              <button
+                className={clsx('btn px-2 py-1 text-xs', view === 'season' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
+                onClick={() => setView('season')}
+                type="button"
+              >
+                فصل
+              </button>
+              <button
+                className={clsx('btn px-2 py-1 text-xs', view === 'year' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
+                onClick={() => setView('year')}
+                type="button"
+              >
+                سال
+              </button>
             </div>
             <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label="قبلی" type="button">
               <ChevronRight size={18} />
@@ -237,7 +275,11 @@ export default function CalendarPage() {
 
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink-700">
-          {view === 'week' ? `${fmtMonthYear(rangeStart)} — ${fmtDayNumber(rangeStart)} تا ${fmtDayNumber(addDays(rangeStart, 6))}` : fmtLongDate(anchor)}
+          {view === 'week'
+            ? `${fmtMonthYear(rangeStart)} — ${fmtDayNumber(rangeStart)} تا ${fmtDayNumber(addDays(rangeStart, 6))}`
+            : view === 'day'
+              ? fmtLongDate(anchor)
+              : summary.data?.label ?? '…'}
         </h2>
         {calendars.data?.length ? (
           <p className="muted">{calendars.data[0].name} · {calendars.data[0].timezone}</p>
@@ -248,6 +290,38 @@ export default function CalendarPage() {
         <LoadingBlock />
       ) : entries.isError ? (
         <ErrorState message={errorMessage(entries.error)} onRetry={() => void entries.refetch()} />
+      ) : isAggregate ? (
+        summary.isLoading ? (
+          <LoadingBlock />
+        ) : summary.isError ? (
+          <ErrorState message={errorMessage(summary.error)} onRetry={() => void summary.refetch()} />
+        ) : summary.data ? (
+          view === 'month' ? (
+            <MonthView
+              summary={summary.data}
+              onPickDay={(iso) => {
+                setAnchor(new Date(iso));
+                setView('day');
+              }}
+            />
+          ) : view === 'season' ? (
+            <SeasonView
+              summary={summary.data}
+              onPickMonth={(iso) => {
+                setAnchor(new Date(iso));
+                setView('month');
+              }}
+            />
+          ) : (
+            <YearView
+              summary={summary.data}
+              onPickMonth={(iso) => {
+                setAnchor(new Date(iso));
+                setView('month');
+              }}
+            />
+          )
+        ) : null
       ) : view === 'week' ? (
         <div className="week-grid">
           {days.map((day) => {

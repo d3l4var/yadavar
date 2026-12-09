@@ -24,6 +24,11 @@ export class CalendarController {
     return this.calendar.createCalendar(user.userId, body);
   }
 
+  @Get('summary')
+  summary(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
+    return this.calendar.summary(user.userId, q);
+  }
+
   @Get('entries')
   entries(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
     return this.calendar.listEntries(user.userId, q);

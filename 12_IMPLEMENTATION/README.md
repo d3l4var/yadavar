@@ -117,6 +117,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 
 ## ۷. گام‌های بعدی
 
+- **P2.0 (انجام‌شده):** ممیزی معماری و داده — [`P2.0_Architecture_Data_Audit.md`](P2.0_Architecture_Data_Audit.md).
+  شش شکاف داده‌ای که P2.1 را مسدود می‌کند و پنج تصمیم باز برای تأیید.
+- **P2.1:** مشخصات و پیاده‌سازی Adaptive Task Ranking بر مبنای همان ممیزی
+  (نه بر مبنای فرض دربارهٔ کد).
 - فاز ۲: WebSocket، BullMQ برای یادآوری‌ها، Focus Mode، Daily Review، Notificationهای زمینه‌ای
 - فاز ۳: pgvector/جست‌وجوی معنایی، AI اختیاری با Privacy Service، تحلیل الگوی زمان
 - عملیاتی: PITR و تست بازیابی، Prometheus/Grafana/Loki، backup زمان‌بندی‌شده (`scripts/backup-db.sh`)

@@ -83,15 +83,14 @@ fi
 mkdir -p /srv/yadavar/var/uploads /srv/yadavar/var/log
 chown -R ubuntu:ubuntu /srv/yadavar/var"
 
-say "schema (canonical DDL)"
-incus exec "$C" -- bash -lc "set -e
-cd /srv/yadavar/backend
-set -a; . ./.env; set +a
-TABLES=\$(PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -U ${DB_USER} -d ${DB_NAME} -tAc \"select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'\")
-if [ \"\$TABLES\" -lt 10 ]; then
-  PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -U ${DB_USER} -d ${DB_NAME} -v ON_ERROR_STOP=1 -q -f prisma/migrations/0001_init/migration.sql
-fi
-echo \"tables: \$(PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -U ${DB_USER} -d ${DB_NAME} -tAc \"select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'\")\""
+say "schema (canonical DDL + migrations)"
+incus exec "$C" -- bash -lc '
+set -e
+cd /srv/yadavar
+set -a; . backend/.env; set +a
+bash scripts/migrate.sh
+psql "${DATABASE_URL%%\?*}" -tAc "select count(*) from information_schema.tables where table_schema = current_schema() and table_type = $q$BASE TABLE$q$" | sed "s/^/tables: /"
+'
 
 say "dependencies + build"
 incus exec "$C" -- bash -lc 'set -e

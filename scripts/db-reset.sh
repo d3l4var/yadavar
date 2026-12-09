@@ -10,6 +10,7 @@ cd /srv/yadavar
 export PGHOST PGUSER PGDATABASE PGPASSWORD
 psql -v ON_ERROR_STOP=1 -q -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
 psql -v ON_ERROR_STOP=1 -q -f backend/prisma/migrations/0001_init/migration.sql
+bash scripts/migrate.sh
 echo "tables: $(psql -tAc "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
 echo "enums:  $(psql -tAc "select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where t.typtype='e' and n.nspname='public'")"
 echo "indexes:$(psql -tAc "select count(*) from pg_indexes where schemaname='public'")"

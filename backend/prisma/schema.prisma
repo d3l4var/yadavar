@@ -507,6 +507,8 @@ model tasks {
   task_dependencies_task_dependencies_depends_on_task_idTotasks             task_dependencies[]        @relation("task_dependencies_depends_on_task_idTotasks")
   task_dependencies_task_dependencies_task_idTotasks                        task_dependencies[]        @relation("task_dependencies_task_idTotasks")
   task_progress_steps                                                       task_progress_steps[]
+  importance                                                                priority_level?
+  execution_events                                                          task_execution_events[]
   tasks                                                                     tasks?                     @relation("tasksTotasks", fields: [parent_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   other_tasks                                                               tasks[]                    @relation("tasksTotasks")
   recurrence_patterns                                                       recurrence_patterns?       @relation(fields: [recurrence_pattern_id], references: [id], onUpdate: NoAction)
@@ -541,6 +543,10 @@ model users {
   note_folders      note_folders[]
   notes             notes[]
   notifications     notifications[]
+  daily_checkins        daily_checkins[]
+  task_execution_events task_execution_events[]
+  ranking_snapshots     ranking_snapshots[]
+  ranking_feedback      ranking_feedback[]
   planning_profiles planning_profiles[]
   projects          projects[]
   suggested_events  suggested_events[]
@@ -734,6 +740,7 @@ enum planning_method_type {
 }
 
 enum planning_rule_type {
+  WORKING_HOURS
   FIXED_NON_MOVABLE
   DAILY_FLOATING
   FREE_TIME_PROTECTED
@@ -795,4 +802,105 @@ enum user_status {
   ACTIVE
   SUSPENDED
   DELETED
+}
+
+enum focus_level {
+  SCATTERED
+  OK
+  DEEP
+}
+
+enum execution_event_kind {
+  STARTED
+  PAUSED
+  ABANDONED
+  COMPLETED
+  BLOCKED
+}
+
+enum feedback_action {
+  ACCEPT
+  REJECT
+  PICK_OTHER
+  SNOOZE
+}
+
+enum feedback_reason {
+  MISFIT
+  NO_TIME
+  LOW_ENERGY
+  BLOCKED
+  PRIORITY_CHANGED
+  CONSCIOUS_CHOICE
+}
+
+model daily_checkins {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String       @db.Uuid
+  local_date        DateTime     @db.Date
+  energy            energy_level?
+  focus             focus_level?
+  minutes_available Int?
+  skipped           Boolean      @default(false)
+  created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime     @default(now()) @db.Timestamptz(6)
+  users             users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, local_date], map: "uk_checkin_user_date")
+  @@index([user_id, local_date(sort: Desc)], map: "idx_checkins_user_date")
+}
+
+model task_execution_events {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id     String               @db.Uuid
+  user_id     String               @db.Uuid
+  kind        execution_event_kind
+  occurred_at DateTime             @default(now()) @db.Timestamptz(6)
+  minutes     Int?
+  note        String?              @db.VarChar(300)
+  tasks       tasks                @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([task_id, occurred_at(sort: Desc)], map: "idx_exec_events_task")
+  @@index([user_id, occurred_at(sort: Desc)], map: "idx_exec_events_user")
+}
+
+model ranking_weights {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version    Int      @unique
+  weights    Json
+  is_active  Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([is_active], map: "idx_ranking_weights_active")
+}
+
+model ranking_snapshots {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String   @db.Uuid
+  computed_at     DateTime @default(now()) @db.Timestamptz(6)
+  weights_version Int
+  engine_version  String   @default("p2.1.0") @db.VarChar(20)
+  context         Json
+  items           Json
+  users           users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, computed_at(sort: Desc)], map: "idx_snapshots_user_time")
+}
+
+model ranking_feedback {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String          @db.Uuid
+  snapshot_id     String          @db.Uuid
+  task_id         String          @db.Uuid
+  action          feedback_action
+  reason          feedback_reason?
+  picked_task_id  String?         @db.Uuid
+  idempotency_key String          @db.Uuid
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  users           users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, idempotency_key], map: "uk_feedback_idempotency")
+  @@index([user_id, created_at(sort: Desc)], map: "idx_feedback_user_time")
+  @@index([snapshot_id], map: "idx_feedback_snapshot")
 }

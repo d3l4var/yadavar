@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
@@ -33,6 +34,7 @@ export function Modal({
   wide?: boolean;
   footer?: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
@@ -97,13 +99,13 @@ export function Modal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title ?? 'پنجره'}
+        aria-label={title ?? t('a11y.dialog')}
         tabIndex={-1}
         className={clsx('card w-full p-5 outline-none', wide ? 'max-w-3xl' : 'max-w-lg')}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-ink-800">{title}</h2>
-          <button className="btn-ghost p-1" onClick={onClose} aria-label="بستن" type="button">
+          <button className="btn-ghost p-1" onClick={onClose} aria-label={t('a11y.closeModal')} type="button">
             <X size={18} />
           </button>
         </div>
@@ -130,6 +132,7 @@ export function Drawer({
   title: string;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
@@ -164,7 +167,7 @@ export function Drawer({
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="min-w-0 truncate text-base font-semibold">{title}</h2>
-          <button className="btn-ghost p-1" onClick={onClose} aria-label="بستن پنل" type="button">
+          <button className="btn-ghost p-1" onClick={onClose} aria-label={t('a11y.closeDrawer')} type="button">
             <X size={18} />
           </button>
         </div>
@@ -188,11 +191,11 @@ export function Badge({
 }) {
   const tones: Record<string, string> = {
     ink: 'bg-ink-100 text-ink-600',
-    brand: 'bg-primary-50 text-primary-700',
-    green: 'bg-emerald-50 text-emerald-700',
-    amber: 'bg-amber-50 text-amber-700',
-    red: 'bg-red-50 text-red-700',
-    violet: 'bg-violet-50 text-violet-700',
+    brand: 'bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-300',
+    green: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    amber: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    red: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+    violet: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
   };
   return <span className={clsx('chip', tones[tone])}>{children}</span>;
 }
@@ -203,23 +206,25 @@ export function Spinner({ className }: { className?: string }) {
   );
 }
 
-export function LoadingBlock({ label = 'در حال بارگذاری…' }: { label?: string }) {
+export function LoadingBlock({ label }: { label?: string }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2 rounded-2xl border border-ink-100 bg-white p-4 text-sm text-ink-500" role="status">
       <Spinner />
-      {label}
+      {label ?? t('common.loading')}
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center gap-2 rounded-2xl border border-red-100 bg-red-50/60 p-5 text-center" role="alert">
       <AlertCircle size={20} className="text-red-500" />
       <p className="text-sm text-red-700">{message}</p>
       {onRetry && (
         <button className="btn-ghost mt-1 text-xs" onClick={onRetry} type="button">
-          تلاش دوباره
+          {t('common.retry')}
         </button>
       )}
     </div>
@@ -303,6 +308,7 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   const [items, setItems] = useState<ToastItem[]>([]);
   const counter = useRef(0);
 
@@ -353,7 +359,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 {item.actionLabel}
               </button>
             )}
-            <button className="text-ink-300 hover:text-ink-500" onClick={() => remove(item.id)} aria-label="بستن اعلان" type="button">
+            <button className="text-ink-300 hover:text-ink-500" onClick={() => remove(item.id)} aria-label={t('a11y.closeToast')} type="button">
               <X size={14} />
             </button>
           </div>

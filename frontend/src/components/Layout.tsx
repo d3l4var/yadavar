@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Brain,
   CalendarDays,
@@ -20,17 +21,18 @@ import { QuickCapture } from './QuickCapture';
 import { BrainDump } from './BrainDump';
 
 const NAV = [
-  { to: '/', label: 'امروز', icon: Home },
-  { to: '/calendar', label: 'تقویم', icon: CalendarDays },
-  { to: '/tasks', label: 'وظایف', icon: CheckSquare },
-  { to: '/notes', label: 'یادداشت‌ها', icon: FileText },
-  { to: '/events', label: 'رویدادها', icon: Ticket },
-  { to: '/labels', label: 'لیبل‌ها', icon: Tag },
-  { to: '/planning', label: 'برنامه‌ریزی', icon: Sparkles },
-  { to: '/settings', label: 'تنظیمات', icon: Settings },
+  { to: '/', labelKey: 'nav.today', icon: Home },
+  { to: '/calendar', labelKey: 'nav.calendar', icon: CalendarDays },
+  { to: '/tasks', labelKey: 'nav.tasks', icon: CheckSquare },
+  { to: '/notes', labelKey: 'nav.notes', icon: FileText },
+  { to: '/events', labelKey: 'nav.events', icon: Ticket },
+  { to: '/labels', labelKey: 'nav.labels', icon: Tag },
+  { to: '/planning', labelKey: 'nav.planning', icon: Sparkles },
+  { to: '/settings', labelKey: 'nav.settings', icon: Settings },
 ];
 
 export default function Layout() {
+  const { t } = useTranslation();
   const { user, clear } = useAuth();
   const [captureOpen, setCaptureOpen] = useState(false);
   const [brainDumpOpen, setBrainDumpOpen] = useState(false);
@@ -61,8 +63,8 @@ export default function Layout() {
   };
 
   const navItems = (
-    <nav className="flex flex-1 flex-col gap-1" aria-label="ناوبری اصلی">
-      {NAV.map(({ to, label, icon: Icon }) => (
+    <nav className="flex flex-1 flex-col gap-1" aria-label={t('nav.mainNav')}>
+      {NAV.map(({ to, labelKey, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -71,7 +73,7 @@ export default function Layout() {
           className={({ isActive }) => clsx('nav-link', isActive && 'nav-link-active')}
         >
           <Icon size={18} />
-          {label}
+          {t(labelKey)}
         </NavLink>
       ))}
     </nav>
@@ -85,17 +87,17 @@ export default function Layout() {
             <Sparkles size={19} />
           </div>
           <div>
-            <p className="text-sm font-bold leading-tight">یادآور</p>
-            <p className="text-[11px] text-ink-400">حافظه بیرونی تو</p>
+            <p className="text-sm font-bold leading-tight">{t('nav.appName')}</p>
+            <p className="text-[11px] text-ink-400">{t('nav.appTagline')}</p>
           </div>
         </div>
 
         <button className="btn-primary mb-2 w-full" onClick={() => setCaptureOpen(true)} type="button">
-          <Zap size={16} /> ثبت سریع
+          <Zap size={16} /> {t('nav.quickCapture')}
           <kbd className="kbd bg-white/20 text-white">Ctrl K</kbd>
         </button>
         <button className="btn-ghost mb-4 w-full justify-start px-3 text-xs" onClick={() => setBrainDumpOpen(true)} type="button">
-          <Brain size={15} /> تخلیه ذهنی
+          <Brain size={15} /> {t('nav.brainDump')}
         </button>
 
         {navItems}
@@ -104,7 +106,7 @@ export default function Layout() {
           <p className="truncate text-xs font-medium">{user?.display_name || user?.email}</p>
           <p className="mb-2 truncate text-[11px] text-ink-400">{user?.email}</p>
           <button className="btn-ghost w-full justify-start px-2 py-1 text-xs" onClick={logout} type="button">
-            <LogOut size={14} /> خروج
+            <LogOut size={14} /> {t('nav.logout')}
           </button>
         </div>
       </aside>
@@ -117,18 +119,18 @@ export default function Layout() {
               className="btn-ghost px-2 py-1 md:hidden"
               onClick={() => setMobileNav((value) => !value)}
               aria-expanded={mobileNav}
-              aria-label="منوی ناوبری"
+              aria-label={t('nav.navMenu')}
               type="button"
             >
               <span className="text-lg">☰</span>
             </button>
-            <span className="text-sm font-bold md:hidden">یادآور</span>
+            <span className="text-sm font-bold md:hidden">{t('nav.appName')}</span>
             <span className="hidden text-xs text-ink-400 md:block">
-              {user?.display_name ? `${user.display_name}، امروز یک قدم کوچک کافی است.` : 'امروز یک قدم کوچک کافی است.'}
+              {user?.display_name ? t('nav.greeting', { name: user.display_name }) : t('nav.greetingNoName')}
             </span>
           </div>
           <button className="btn-soft md:hidden" onClick={() => setCaptureOpen(true)} type="button">
-            <Zap size={16} /> ثبت
+            <Zap size={16} /> {t('nav.capture')}
           </button>
         </header>
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Plus, Tag, X } from 'lucide-react';
 import { del, errorMessage, get, post, qs } from '../lib/api';
 import {
@@ -12,7 +13,7 @@ import {
   PageHeader,
   useToast,
 } from '../components/ui';
-import { FAMILY_COLORS, FAMILY_LABELS } from '../lib/format';
+import { FAMILY_COLORS, FAMILY_KEYS, entityTypeLabel, familyLabel } from '../lib/format';
 import type {
   CalendarEntry,
   Event,
@@ -24,20 +25,13 @@ import type {
   Task,
 } from '../lib/types';
 
-const ENTITY_LABELS: Record<LabeledEntityType, string> = {
-  TASK: 'وظیفه',
-  NOTE: 'یادداشت',
-  EVENT: 'رویداد',
-  CALENDAR_ENTRY: 'بلوک تقویم',
-  PROJECT: 'پروژه',
-};
-
 interface EntityOption {
   id: string;
   label: string;
 }
 
 export default function Labels() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
@@ -83,7 +77,7 @@ export default function Labels() {
       void queryClient.invalidateQueries({ queryKey: ['labels'] });
       setCreateOpen(false);
       setForm({ name: '', family: 'SUBJECT', color: FAMILY_COLORS.SUBJECT });
-      notify('لیبل ساخته شد.', 'success');
+      notify(t('labels.createdToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -93,7 +87,7 @@ export default function Labels() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
       setAssignId('');
-      notify('به لیبل اضافه شد.', 'success');
+      notify(t('labels.assignedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -103,7 +97,7 @@ export default function Labels() {
       del(`/labels/${selected?.id}/assign${qs({ entity_type: entityType, entity_id: entityId })}`),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
-      notify('از لیبل حذف شد.', 'info');
+      notify(t('labels.unassignedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -147,11 +141,11 @@ export default function Labels() {
   return (
     <div>
       <PageHeader
-        title="لیبل‌ها"
-        subtitle="لایه ارتباطی و کاتالیزور — نه فقط یک برچسب"
+        title={t('labels.title')}
+        subtitle={t('labels.subtitle')}
         actions={
           <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
-            <Plus size={16} /> لیبل
+            <Plus size={16} /> {t('labels.newLabel')}
           </button>
         }
       />
@@ -164,7 +158,7 @@ export default function Labels() {
         <div className="space-y-5">
           {grouped.map(([family, list]) => (
             <section key={family}>
-              <h2 className="mb-2 text-xs font-semibold text-ink-500">{FAMILY_LABELS[family as LabelFamily] ?? family}</h2>
+              <h2 className="mb-2 text-xs font-semibold text-ink-500">{familyLabel(family) || family}</h2>
               <div className="flex flex-wrap gap-2">
                 {list.map((label) => (
                   <button
@@ -178,7 +172,7 @@ export default function Labels() {
                   >
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: label.color ?? FAMILY_COLORS[label.family] }} />
                     {label.name}
-                    {label.workflow_enabled && <Badge tone="violet">Workflow</Badge>}
+                    {label.workflow_enabled && <Badge tone="violet">{t('common.workflow')}</Badge>}
                   </button>
                 ))}
               </div>
@@ -186,30 +180,30 @@ export default function Labels() {
           ))}
         </div>
       ) : (
-        <EmptyState title="لیبلی نیست" hint="از لیبل برای اتصال یادداشت، وظیفه و رویداد استفاده کن." />
+        <EmptyState title={t('labels.noLabels')} hint={t('labels.noLabelsHint')} />
       )}
 
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="لیبل جدید"
+        title={t('labels.newLabelTitle')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button className="btn-primary" onClick={() => create.mutate()} disabled={!form.name.trim() || create.isPending} type="button">
-              ثبت
+              {t('common.submit')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="نام">
+          <Field label={t('labels.name')}>
             <input className="input" data-autofocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="خانواده">
+            <Field label={t('labels.family')}>
               <select
                 className="input"
                 value={form.family}
@@ -218,26 +212,26 @@ export default function Labels() {
                   setForm({ ...form, family, color: FAMILY_COLORS[family] });
                 }}
               >
-                {Object.entries(FAMILY_LABELS).map(([value, label]) => (
+                {FAMILY_KEYS.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {familyLabel(value)}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="رنگ">
+            <Field label={t('labels.color')}>
               <input type="color" className="input h-10 p-1" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} />
             </Field>
           </div>
         </div>
       </Modal>
 
-      <Modal open={!!selected} onClose={() => setSelected(null)} title={`لیبل: ${selected?.name ?? ''}`} wide>
+      <Modal open={!!selected} onClose={() => setSelected(null)} title={t('labels.labelTitle', { name: selected?.name ?? '' })} wide>
         <div className="space-y-4">
           <div className="rounded-xl border border-ink-100 p-3">
-            <h3 className="mb-2 text-xs font-semibold text-ink-600">افزودن موجودیت</h3>
+            <h3 className="mb-2 text-xs font-semibold text-ink-600">{t('labels.addEntity')}</h3>
             <div className="flex flex-wrap items-end gap-2">
-              <Field label="نوع">
+              <Field label={t('common.type')}>
                 <select
                   className="input w-40"
                   value={assignType}
@@ -248,14 +242,14 @@ export default function Labels() {
                 >
                   {(['TASK', 'NOTE', 'EVENT', 'CALENDAR_ENTRY'] as LabeledEntityType[]).map((type) => (
                     <option key={type} value={type}>
-                      {ENTITY_LABELS[type]}
+                      {entityTypeLabel(type)}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="موجودیت">
+              <Field label={t('labels.entity')}>
                 <select className="input min-w-[220px]" value={assignId} onChange={(event) => setAssignId(event.target.value)}>
-                  <option value="">{pickerLoading ? 'در حال بارگذاری…' : 'انتخاب کن'}</option>
+                  <option value="">{pickerLoading ? t('common.loading') : t('labels.selectEntity')}</option>
                   {pickerOptions.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.label}
@@ -264,7 +258,7 @@ export default function Labels() {
                 </select>
               </Field>
               <button className="btn-primary" onClick={() => assign.mutate()} disabled={!assignId || assign.isPending} type="button">
-                افزودن
+                {t('common.add')}
               </button>
             </div>
           </div>
@@ -278,7 +272,7 @@ export default function Labels() {
               {entityGroups.map((group) => (
                 <section key={group.key}>
                   <h3 className="mb-1 flex items-center gap-1 text-xs font-semibold text-ink-500">
-                    <Tag size={13} /> {ENTITY_LABELS[group.key]} ({group.items.length})
+                    <Tag size={13} /> {entityTypeLabel(group.key)} ({group.items.length})
                   </h3>
                   {group.items.length ? (
                     <ul className="space-y-1 text-sm">
@@ -288,7 +282,7 @@ export default function Labels() {
                           <button
                             className="text-red-500 hover:text-red-700"
                             onClick={() => unassign.mutate({ entityType: group.key, entityId: item.id })}
-                            aria-label={`حذف ${item.label} از لیبل`}
+                            aria-label={t('labels.deleteFromLabelAria', { name: item.label })}
                             type="button"
                           >
                             <X size={14} />
@@ -297,7 +291,7 @@ export default function Labels() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-ink-300">خالی</p>
+                    <p className="text-[11px] text-ink-400">{t('common.empty')}</p>
                   )}
                 </section>
               ))}

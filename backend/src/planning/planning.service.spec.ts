@@ -117,6 +117,8 @@ describe('PlanningService', () => {
 
     it('applies every selected item inside one transaction and records history', async () => {
       prisma.change_sets.findFirst.mockResolvedValue(pendingSet());
+      // the atomic claim must succeed for the apply to proceed
+      prisma.change_sets.updateMany.mockResolvedValue({ count: 1 });
       prisma.calendar_entries.findUnique.mockResolvedValue(entry());
       prisma.calendar_entries.update.mockResolvedValue(entry());
       prisma.schedule_history.create.mockResolvedValue({ id: 'h1' });
@@ -133,7 +135,20 @@ describe('PlanningService', () => {
       expect(prisma.schedule_history.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ action: 'MOVE', change_set_id: CS }) }),
       );
-      expect(prisma.change_sets.update.mock.calls[0][0].data.status).toBe('APPLIED');
+      expect(prisma.change_sets.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: CS, status: { in: ['PROPOSED', 'PENDING_USER', 'AUTO_APPROVED'] } }),
+          data: expect.objectContaining({ status: 'APPLIED' }),
+        }),
+      );
+    });
+
+    it('loses the race when another request already claimed the set (409)', async () => {
+      prisma.change_sets.findFirst.mockResolvedValue(pendingSet());
+      prisma.change_sets.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.approve(USER, CS)).rejects.toMatchObject({ code: 'CONFLICT_STATUS', status: 409 });
+      expect(prisma.calendar_entries.update).not.toHaveBeenCalled();
     });
 
     it('refuses an already applied change set (409)', async () => {
@@ -167,15 +182,38 @@ describe('PlanningService', () => {
           },
         ],
       });
-      prisma.calendar_entries.findUnique.mockResolvedValue(entry());
+      prisma.calendar_entries.findUnique.mockResolvedValue(entry({ start_at: new Date('2026-12-09T10:30:00.000Z'), end_at: new Date('2026-12-09T11:30:00.000Z') }));
       prisma.calendar_entries.update.mockResolvedValue(entry());
       prisma.schedule_history.create.mockResolvedValue({ id: 'h2' });
       prisma.change_sets.update.mockResolvedValue({ id: CS, status: 'APPLIED', change_set_items: [] });
+      prisma.$executeRaw.mockResolvedValue(1); // atomic claim on the undone flag
 
       await service.undo(USER, CS);
 
       expect(prisma.calendar_entries.update.mock.calls[0][0].data.start_at).toEqual(new Date('2026-12-09T10:00:00.000Z'));
       expect(prisma.change_sets.update.mock.calls[0][0].data.impact_analysis.undone).toBe(true);
+    });
+
+    it('refuses to undo when the user changed the entry after it was applied (409)', async () => {
+      prisma.change_sets.findFirst.mockResolvedValue({
+        id: CS,
+        status: 'APPLIED',
+        impact_analysis: {},
+        change_set_items: [
+          {
+            target_entity_type: 'CALENDAR_ENTRY',
+            target_entity_id: ENTRY,
+            from_state: { start_at: '2026-12-09T10:00:00.000Z', end_at: '2026-12-09T11:00:00.000Z' },
+            to_state: { start_at: '2026-12-09T10:30:00.000Z', end_at: '2026-12-09T11:30:00.000Z' },
+          },
+        ],
+      });
+      // the entry now sits somewhere else — the user moved it manually
+      prisma.calendar_entries.findUnique.mockResolvedValue(entry({ start_at: new Date('2026-12-09T15:00:00.000Z') }));
+      prisma.$executeRaw.mockResolvedValue(1);
+
+      await expect(service.undo(USER, CS)).rejects.toMatchObject({ code: 'CONFLICT_TIME', status: 409 });
+      expect(prisma.calendar_entries.update).not.toHaveBeenCalled();
     });
 
     it('refuses to undo a change set that was never applied (409)', async () => {

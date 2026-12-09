@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
-import { decideChangeSetStatus } from './autonomy';
+import { decideChangeSetStatus, effectiveAutonomy } from './autonomy';
 import { TasksService } from '../tasks/tasks.service';
 
 export const GenerateChangeSetSchema = z.object({
@@ -79,6 +79,8 @@ export class PlanningService {
           end_at: { gt: newStart },
         },
       });
+      const confidence = conflict ? 0.55 : 0.9;
+      const impactLevel: 'LOW' | 'MEDIUM' | 'HIGH' = conflict ? 'MEDIUM' : 'LOW';
       items.push({
         change_type: 'MOVE',
         target_entity_type: 'CALENDAR_ENTRY',
@@ -88,9 +90,10 @@ export class PlanningService {
         reason: conflict
           ? `تأخیر ${delayMinutes} دقیقه‌ای؛ جابه‌جایی با «${conflict.title}» هم‌پوشانی دارد و نیاز به بررسی دارد`
           : `تأخیر ${delayMinutes} دقیقه‌ای شناسایی شد؛ فعالیت شناور «${entry.title}» جابه‌جا می‌شود`,
-        confidence: conflict ? 0.55 : 0.9,
-        impact_level: conflict ? 'MEDIUM' : 'LOW',
-        autonomy: level,
+        confidence,
+        impact_level: impactLevel,
+        // A conflicting or low-confidence move is never automatic, whatever the policy says.
+        autonomy: effectiveAutonomy({ autonomy: level, hasConflict: !!conflict, confidence, impact: impactLevel }),
       });
       if (items.length >= 5) break;
     }
@@ -152,6 +155,17 @@ export class PlanningService {
     if (!selected.length) throw AppError.validation('No changes selected for approval');
 
     await this.prisma.$transaction(async (tx) => {
+      // Atomic claim: only one concurrent request may move the set to APPLIED.
+      // If another request already decided it, this updates 0 rows and we abort
+      // (rolling back the whole transaction).
+      const claim = await tx.change_sets.updateMany({
+        where: { id, user_id: userId, status: { in: ['PROPOSED', 'PENDING_USER', 'AUTO_APPROVED'] } },
+        data: { status: 'APPLIED', decided_at: new Date(), applied_at: new Date() },
+      });
+      if (claim.count === 0) {
+        throw new AppError('CONFLICT_STATUS', 'Change set was already decided by another request', 409);
+      }
+
       for (const item of selected) {
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
@@ -185,10 +199,6 @@ export class PlanningService {
         });
         void updated;
       }
-      await tx.change_sets.update({
-        where: { id },
-        data: { status: 'APPLIED', decided_at: new Date(), applied_at: new Date() },
-      });
     });
     return this.getChangeSet(userId, id);
   }
@@ -218,11 +228,32 @@ export class PlanningService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      // Atomic claim on the "undone" flag: two concurrent undos cannot both win.
+      const claimed = await tx.$executeRaw`
+        UPDATE change_sets
+           SET impact_analysis = jsonb_set(coalesce(impact_analysis, '{}'::jsonb), '{undone}', 'true'::jsonb)
+         WHERE id = ${id}::uuid
+           AND user_id = ${userId}::uuid
+           AND status = 'APPLIED'
+           AND coalesce((impact_analysis->>'undone')::boolean, false) = false
+      `;
+      if (claimed === 0) {
+        throw new AppError('CONFLICT_STATUS', 'Change set has already been undone', 409);
+      }
+
       for (const item of cs.change_set_items) {
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
         if (!entry || entry.deleted_at) continue;
         const from: any = item.from_state;
+        const to: any = item.to_state;
+        // Never overwrite work the user did after the change set was applied.
+        if (to?.start_at && new Date(to.start_at).getTime() !== entry.start_at.getTime()) {
+          throw AppError.conflictTime('Calendar entry changed after the change set was applied', {
+            entry_id: entry.id,
+            change_set_id: cs.id,
+          });
+        }
         await tx.calendar_entries.update({
           where: { id: entry.id },
           data: { start_at: new Date(from.start_at), end_at: new Date(from.end_at), origin: 'automation' },
@@ -238,10 +269,9 @@ export class PlanningService {
           },
         });
       }
-      const impact: any = cs.impact_analysis ?? {};
       await tx.change_sets.update({
         where: { id },
-        data: { impact_analysis: { ...impact, undone: true, undone_at: new Date().toISOString() } },
+        data: { impact_analysis: { ...((cs.impact_analysis as any) ?? {}), undone: true, undone_at: new Date().toISOString() } },
       });
     });
     return this.getChangeSet(userId, id);

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import BlockLabelFields from '../components/BlockLabelFields';
 import {
   CalendarClock,
   FileText,
@@ -25,7 +27,7 @@ import {
   PageHeader,
   useToast,
 } from '../components/ui';
-import { fmtDateTime, toDateInput, toLocalInput } from '../lib/format';
+import { fmtDateTime, privacyLabel, templateLabel, toDateInput, toLocalInput } from '../lib/format';
 import type {
   Attachment,
   Calendar,
@@ -36,14 +38,8 @@ import type {
   PrivacyLevel,
 } from '../lib/types';
 
-const PRIVACY: Record<PrivacyLevel, string> = { PUBLIC: 'عمومی', STANDARD: 'استاندارد', PRIVATE: 'خصوصی' };
-const TEMPLATES: Record<NoteTemplateType, string> = {
-  TEXT: 'متنی',
-  RESEARCH: 'پژوهشی',
-  IDEA: 'ایده',
-  MEETING: 'جلسه',
-  JOURNAL: 'روزانه',
-};
+const PRIVACY_LEVELS: PrivacyLevel[] = ['PUBLIC', 'STANDARD', 'PRIVATE'];
+const TEMPLATE_TYPES: NoteTemplateType[] = ['TEXT', 'RESEARCH', 'IDEA', 'MEETING', 'JOURNAL'];
 
 interface NoteDraft {
   title: string;
@@ -54,6 +50,7 @@ interface NoteDraft {
 }
 
 export default function Notes() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -64,6 +61,8 @@ export default function Notes() {
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newNote, setNewNote] = useState({ title: '', content: '', privacy_level: 'PUBLIC' as PrivacyLevel });
+  const [newBlockLabels, setNewBlockLabels] = useState<{ labelIds: string[]; blockId: string | null }>({ labelIds: [], blockId: null });
+  const [editBlockLabels, setEditBlockLabels] = useState<{ labelIds: string[]; blockId: string | null }>({ labelIds: [], blockId: null });
   const [folderOpen, setFolderOpen] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [dailyDate, setDailyDate] = useState(toDateInput(new Date()));
@@ -110,6 +109,10 @@ export default function Notes() {
         template_type: detail.data.template_type,
         folder_id: detail.data.folder_id ?? '',
       });
+      setEditBlockLabels({
+        labelIds: (detail.data.labels ?? []).map((label) => label.id),
+        blockId: (detail.data as { block?: { id: string } | null }).block?.id ?? null,
+      });
     }
   }, [detail.data?.id, detail.data?.updated_at]);
 
@@ -125,13 +128,20 @@ export default function Notes() {
   const invalidate = () => queryClient.invalidateQueries();
 
   const create = useMutation({
-    mutationFn: () => post<Note>('/notes', { ...newNote, title: newNote.title || undefined }),
+    mutationFn: () =>
+      post<Note>('/notes', {
+        ...newNote,
+        title: newNote.title || undefined,
+        label_ids: newBlockLabels.labelIds.length ? newBlockLabels.labelIds : undefined,
+        block_id: newBlockLabels.blockId,
+      }),
     onSuccess: (note) => {
       void invalidate();
       setCreateOpen(false);
       setNewNote({ title: '', content: '', privacy_level: 'PUBLIC' });
+      setNewBlockLabels({ labelIds: [], blockId: null });
       selectNote(note.id);
-      notify('یادداشت ذخیره شد.', 'success');
+      notify(t('notes.createdToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -144,10 +154,12 @@ export default function Notes() {
         privacy_level: draft?.privacy_level,
         template_type: draft?.template_type,
         folder_id: draft?.folder_id ? draft.folder_id : null,
+        label_ids: editBlockLabels.labelIds,
+        block_id: editBlockLabels.blockId,
       }),
     onSuccess: () => {
       void invalidate();
-      notify('ذخیره شد.', 'success');
+      notify(t('notes.savedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -157,7 +169,7 @@ export default function Notes() {
     onSuccess: () => {
       void invalidate();
       setSelectedId(null);
-      notify('یادداشت حذف شد.', 'info');
+      notify(t('notes.deletedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -168,7 +180,7 @@ export default function Notes() {
       void queryClient.invalidateQueries({ queryKey: ['note-folders'] });
       setFolderOpen(false);
       setFolderName('');
-      notify('پوشه ساخته شد.', 'success');
+      notify(t('notes.folderCreatedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -178,7 +190,7 @@ export default function Notes() {
     onSuccess: (note) => {
       void invalidate();
       selectNote(note.id);
-      notify('یادداشت روزانه باز شد.', 'success');
+      notify(t('notes.dailyOpenedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -192,7 +204,7 @@ export default function Notes() {
     onSuccess: () => {
       void invalidate();
       setConvertOpen(false);
-      notify('وظیفه از یادداشت ساخته شد.', 'success');
+      notify(t('notes.convertedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -208,7 +220,7 @@ export default function Notes() {
     onSuccess: () => {
       void invalidate();
       setScheduleOpen(false);
-      notify('وظیفه ساخته و در تقویم زمان‌بندی شد.', 'success');
+      notify(t('notes.convertedScheduledToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -221,7 +233,7 @@ export default function Notes() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['attachments', selectedId] });
-      notify('پیوست اضافه شد.', 'success');
+      notify(t('notes.attachmentAddedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -230,7 +242,7 @@ export default function Notes() {
     mutationFn: (id: string) => del(`/attachments/${id}`),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['attachments', selectedId] });
-      notify('پیوست حذف شد.', 'info');
+      notify(t('notes.attachmentRemovedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -249,7 +261,7 @@ export default function Notes() {
     start.setMinutes(0, 0, 0);
     start.setHours(start.getHours() + 1);
     setScheduleForm({
-      task_title: draft.title || draft.content.split('\n')[0]?.slice(0, 80) || 'وظیفه از یادداشت',
+      task_title: draft.title || draft.content.split('\n')[0]?.slice(0, 80) || t('notes.taskFromNote'),
       calendar_id: calendars.data?.[0]?.id ?? '',
       start_at: toLocalInput(start),
       end_at: toLocalInput(new Date(start.getTime() + 30 * 60 * 1000)),
@@ -263,15 +275,15 @@ export default function Notes() {
   return (
     <div>
       <PageHeader
-        title="یادداشت‌ها"
-        subtitle="حافظه بیرونی — هر فکری، بدون تصمیم دربارهٔ کاربردش"
+        title={t('notes.title')}
+        subtitle={t('notes.subtitle')}
         actions={
           <div className="flex flex-wrap gap-2">
             <button className="btn-soft" onClick={() => daily.mutate()} disabled={daily.isPending} type="button">
-              <CalendarClock size={16} /> یادداشت روز
+              <CalendarClock size={16} /> {t('notes.daily')}
             </button>
             <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
-              <Plus size={16} /> یادداشت
+              <Plus size={16} /> {t('notes.newNote')}
             </button>
           </div>
         }
@@ -282,26 +294,26 @@ export default function Notes() {
           <Search size={16} className="absolute right-3 top-2.5 text-ink-400" />
           <input
             className="input pr-9"
-            placeholder="جست‌وجو در یادداشت‌ها…"
+            placeholder={t('notes.searchPlaceholder')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') setSearchTerm(search.trim());
             }}
-            aria-label="جست‌وجوی یادداشت"
+            aria-label={t('notes.searchAria')}
           />
         </div>
         <button className="btn-soft" onClick={() => setSearchTerm(search.trim())} type="button">
-          جست‌وجو
+          {t('notes.search')}
         </button>
         <label className="flex items-center gap-1 text-xs text-ink-500">
-          روزانه:
+          {t('notes.dailyLabel')}
           <input
             type="date"
             className="input w-36 py-1"
             value={dailyDate}
             onChange={(event) => setDailyDate(event.target.value)}
-            aria-label="تاریخ یادداشت روزانه"
+            aria-label={t('notes.dailyDateAria')}
           />
         </label>
         {searchTerm && (
@@ -313,7 +325,7 @@ export default function Notes() {
             }}
             type="button"
           >
-            پاک کردن جست‌وجو
+            {t('notes.clearSearch')}
           </button>
         )}
       </div>
@@ -321,8 +333,8 @@ export default function Notes() {
       <div className="grid gap-4 lg:grid-cols-[180px_280px_minmax(0,1fr)]">
         <aside className="card h-fit p-2">
           <div className="mb-1 flex items-center justify-between px-2 py-1">
-            <span className="text-xs font-semibold text-ink-500">پوشه‌ها</span>
-            <button className="btn-ghost p-1" onClick={() => setFolderOpen(true)} aria-label="پوشه جدید" type="button">
+            <span className="text-xs font-semibold text-ink-500">{t('notes.folders')}</span>
+            <button className="btn-ghost p-1" onClick={() => setFolderOpen(true)} aria-label={t('notes.newFolderAria')} type="button">
               <FolderPlus size={15} />
             </button>
           </div>
@@ -331,7 +343,7 @@ export default function Notes() {
             onClick={() => setFolderId('')}
             type="button"
           >
-            همه یادداشت‌ها
+            {t('notes.allNotes')}
           </button>
           {(folders.data ?? []).map((folder) => (
             <button
@@ -351,7 +363,7 @@ export default function Notes() {
         <section className="space-y-2">
           {searchTerm ? (
             <>
-              <p className="px-1 text-xs text-ink-500">نتایج «{searchTerm}»</p>
+              <p className="px-1 text-xs text-ink-500">{t('notes.results', { term: searchTerm })}</p>
               {hits.isLoading ? (
                 <LoadingBlock />
               ) : hits.isError ? (
@@ -364,12 +376,12 @@ export default function Notes() {
                     className={clsx('card w-full p-3 text-right', selectedId === hit.note_id && 'ring-2 ring-primary-200')}
                     type="button"
                   >
-                    <p className="truncate text-sm font-medium">{hit.title ?? 'بدون عنوان'}</p>
+                    <p className="truncate text-sm font-medium">{hit.title ?? t('notes.noTitle')}</p>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{hit.snippet}</p>
                   </button>
                 ))
               ) : (
-                <EmptyState title="نتیجه‌ای یافت نشد" hint="عبارت دیگری را امتحان کن." />
+                <EmptyState title={t('notes.noResults')} hint={t('notes.noResultsHint')} />
               )}
             </>
           ) : notes.isLoading ? (
@@ -385,15 +397,15 @@ export default function Notes() {
                 type="button"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium">{item.title || 'بدون عنوان'}</p>
+                  <p className="truncate text-sm font-medium">{item.title || t('notes.noTitle')}</p>
                   {item.privacy_level === 'PRIVATE' && <Lock size={13} className="text-ink-400" />}
                 </div>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{item.content}</p>
-                <p className="mt-1 text-[10px] text-ink-300">{fmtDateTime(item.updated_at)}</p>
+                <p className="mt-1 text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
               </button>
             ))
           ) : (
-            <EmptyState title="اولین یادداشت خود را ثبت کنید" hint="هر فکری، بدون دسته‌بندی." />
+            <EmptyState title={t('notes.firstNote')} hint={t('notes.firstNoteHint')} />
           )}
         </section>
 
@@ -401,7 +413,7 @@ export default function Notes() {
           {!selectedId ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-ink-400">
               <FileText size={28} />
-              <p className="text-sm">یک یادداشت را انتخاب کن</p>
+              <p className="text-sm">{t('notes.selectNote')}</p>
             </div>
           ) : detail.isLoading ? (
             <LoadingBlock />
@@ -410,58 +422,63 @@ export default function Notes() {
           ) : note && draft ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="brand">{TEMPLATES[note.template_type]}</Badge>
-                <Badge tone={note.privacy_level === 'PRIVATE' ? 'red' : 'ink'}>{PRIVACY[note.privacy_level]}</Badge>
+                <Badge tone="brand">{templateLabel(note.template_type)}</Badge>
+                <Badge tone={note.privacy_level === 'PRIVATE' ? 'red' : 'ink'}>{privacyLabel(note.privacy_level)}</Badge>
                 <span className="text-[11px] text-ink-400">{fmtDateTime(note.updated_at)}</span>
-                {note.is_pinned && <Badge tone="amber">سنجاق‌شده</Badge>}
+                {note.is_pinned && <Badge tone="amber">{t('notes.pinned')}</Badge>}
               </div>
+              <BlockLabelFields
+                value={editBlockLabels}
+                onChange={setEditBlockLabels}
+                calendars={calendars.data}
+              />
               <input
                 className="input text-base font-semibold"
                 value={draft.title}
                 onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-                placeholder="عنوان"
-                aria-label="عنوان یادداشت"
+                placeholder={t('notes.titlePlaceholder')}
+                aria-label={t('notes.titleAria')}
               />
               <textarea
                 className="input min-h-[280px] leading-7"
                 value={draft.content}
                 onChange={(event) => setDraft({ ...draft, content: event.target.value })}
-                aria-label="متن یادداشت"
+                aria-label={t('notes.contentAria')}
               />
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="حریم خصوصی" hint="یادداشت خصوصی از جست‌وجو خارج می‌شود.">
+                <Field label={t('notes.privacy')} hint={t('notes.privacyHint')}>
                   <select
                     className="input"
                     value={draft.privacy_level}
                     onChange={(event) => setDraft({ ...draft, privacy_level: event.target.value as PrivacyLevel })}
                   >
-                    {Object.entries(PRIVACY).map(([value, label]) => (
+                    {PRIVACY_LEVELS.map((value) => (
                       <option key={value} value={value}>
-                        {label}
+                        {privacyLabel(value)}
                       </option>
                     ))}
                   </select>
                 </Field>
-                <Field label="قالب">
+                <Field label={t('notes.template')}>
                   <select
                     className="input"
                     value={draft.template_type}
                     onChange={(event) => setDraft({ ...draft, template_type: event.target.value as NoteTemplateType })}
                   >
-                    {Object.entries(TEMPLATES).map(([value, label]) => (
+                    {TEMPLATE_TYPES.map((value) => (
                       <option key={value} value={value}>
-                        {label}
+                        {templateLabel(value)}
                       </option>
                     ))}
                   </select>
                 </Field>
-                <Field label="پوشه">
+                <Field label={t('notes.folder')}>
                   <select
                     className="input"
                     value={draft.folder_id}
                     onChange={(event) => setDraft({ ...draft, folder_id: event.target.value })}
                   >
-                    <option value="">بدون پوشه</option>
+                    <option value="">{t('notes.noFolder')}</option>
                     {(folders.data ?? []).map((folder) => (
                       <option key={folder.id} value={folder.id}>
                         {folder.name}
@@ -474,13 +491,13 @@ export default function Notes() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
                   <button className="btn-soft" onClick={openConvert} type="button">
-                    <Wand2 size={15} /> تبدیل به وظیفه
+                    <Wand2 size={15} /> {t('notes.convertToTask')}
                   </button>
                   <button className="btn-soft" onClick={openSchedule} type="button">
-                    <CalendarClock size={15} /> تبدیل و زمان‌بندی
+                    <CalendarClock size={15} /> {t('notes.convertAndSchedule')}
                   </button>
                   <button className="btn-ghost" onClick={() => fileRef.current?.click()} type="button">
-                    <Paperclip size={15} /> پیوست
+                    <Paperclip size={15} /> {t('notes.attach')}
                   </button>
                   <input
                     ref={fileRef}
@@ -497,24 +514,24 @@ export default function Notes() {
                   <button
                     className="btn-danger px-3 py-1.5 text-xs"
                     onClick={() => {
-                      if (window.confirm('این یادداشت حذف شود؟')) remove.mutate(note.id);
+                      if (window.confirm(t('notes.deleteConfirm'))) remove.mutate(note.id);
                     }}
                     type="button"
                   >
-                    <Trash2 size={14} /> حذف
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                   <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending} type="button">
-                    ذخیره
+                    {t('common.save')}
                   </button>
                 </div>
               </div>
 
               <section className="border-t border-ink-100 pt-3">
                 <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">
-                  <Paperclip size={14} /> پیوست‌ها
+                  <Paperclip size={14} /> {t('notes.attachments')}
                 </h3>
                 {attachments.isLoading ? (
-                  <LoadingBlock label="در حال خواندن پیوست‌ها…" />
+                  <LoadingBlock label={t('notes.readingAttachments')} />
                 ) : (attachments.data ?? []).length ? (
                   <ul className="space-y-1 text-xs">
                     {attachments.data?.map((attachment) => (
@@ -525,7 +542,7 @@ export default function Notes() {
                           <button
                             className="text-red-500 hover:text-red-700"
                             onClick={() => removeAttachment.mutate(attachment.id)}
-                            aria-label={`حذف ${attachment.file_name}`}
+                            aria-label={t('notes.removeAttachmentAria', { name: attachment.file_name })}
                             type="button"
                           >
                             <Trash2 size={13} />
@@ -535,7 +552,7 @@ export default function Notes() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-[11px] text-ink-400">پیوستی ندارد.</p>
+                  <p className="text-[11px] text-ink-400">{t('notes.noAttachments')}</p>
                 )}
               </section>
             </div>
@@ -546,11 +563,11 @@ export default function Notes() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="یادداشت جدید"
+        title={t('notes.newNoteTitle')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button
               className="btn-primary"
@@ -558,20 +575,20 @@ export default function Notes() {
               disabled={!newNote.content.trim() || create.isPending}
               type="button"
             >
-              ثبت
+              {t('common.submit')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="عنوان (اختیاری)">
+          <Field label={t('notes.titleOptional')}>
             <input
               className="input"
               value={newNote.title}
               onChange={(event) => setNewNote({ ...newNote, title: event.target.value })}
             />
           </Field>
-          <Field label="متن">
+          <Field label={t('notes.content')}>
             <textarea
               className="input min-h-[160px]"
               data-autofocus
@@ -579,38 +596,39 @@ export default function Notes() {
               onChange={(event) => setNewNote({ ...newNote, content: event.target.value })}
             />
           </Field>
-          <Field label="حریم خصوصی">
+          <Field label={t('notes.privacy')}>
             <select
               className="input"
               value={newNote.privacy_level}
               onChange={(event) => setNewNote({ ...newNote, privacy_level: event.target.value as PrivacyLevel })}
             >
-              {Object.entries(PRIVACY).map(([value, label]) => (
+              {PRIVACY_LEVELS.map((value) => (
                 <option key={value} value={value}>
-                  {label}
+                  {privacyLabel(value)}
                 </option>
               ))}
             </select>
           </Field>
+          <BlockLabelFields value={newBlockLabels} onChange={setNewBlockLabels} calendars={calendars.data} />
         </div>
       </Modal>
 
       <Modal
         open={folderOpen}
         onClose={() => setFolderOpen(false)}
-        title="پوشه جدید"
+        title={t('notes.newFolderTitle')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setFolderOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button className="btn-primary" onClick={() => createFolder.mutate()} disabled={!folderName.trim()} type="button">
-              ساخت
+              {t('common.create')}
             </button>
           </>
         }
       >
-        <Field label="نام پوشه">
+        <Field label={t('notes.folderName')}>
           <input className="input" data-autofocus value={folderName} onChange={(event) => setFolderName(event.target.value)} />
         </Field>
       </Modal>
@@ -618,23 +636,23 @@ export default function Notes() {
       <Modal
         open={convertOpen}
         onClose={() => setConvertOpen(false)}
-        title="تبدیل به وظیفه"
+        title={t('notes.convertTitle')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setConvertOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button className="btn-primary" onClick={() => convertToTask.mutate()} disabled={!convertText.trim()} type="button">
-              ایجاد وظیفه
+              {t('notes.createTask')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="متن انتخاب‌شده">
+          <Field label={t('notes.selectedText')}>
             <textarea className="input min-h-[100px]" value={convertText} onChange={(event) => setConvertText(event.target.value)} />
           </Field>
-          <Field label="عنوان وظیفه">
+          <Field label={t('notes.taskTitle')}>
             <input className="input" value={convertTitle} onChange={(event) => setConvertTitle(event.target.value)} />
           </Field>
         </div>
@@ -643,11 +661,11 @@ export default function Notes() {
       <Modal
         open={scheduleOpen}
         onClose={() => setScheduleOpen(false)}
-        title="تبدیل و زمان‌بندی"
+        title={t('notes.convertAndSchedule')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setScheduleOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button
               className="btn-primary"
@@ -655,13 +673,13 @@ export default function Notes() {
               disabled={!scheduleForm.task_title || !scheduleForm.calendar_id || convertAndSchedule.isPending}
               type="button"
             >
-              ایجاد و زمان‌بندی
+              {t('notes.createAndSchedule')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="عنوان وظیفه">
+          <Field label={t('notes.taskTitle')}>
             <input
               className="input"
               data-autofocus
@@ -669,7 +687,7 @@ export default function Notes() {
               onChange={(event) => setScheduleForm({ ...scheduleForm, task_title: event.target.value })}
             />
           </Field>
-          <Field label="تقویم">
+          <Field label={t('common.calendar')}>
             <select
               className="input"
               value={scheduleForm.calendar_id}
@@ -683,7 +701,7 @@ export default function Notes() {
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="شروع">
+            <Field label={t('common.start')}>
               <input
                 type="datetime-local"
                 className="input"
@@ -691,7 +709,7 @@ export default function Notes() {
                 onChange={(event) => setScheduleForm({ ...scheduleForm, start_at: event.target.value })}
               />
             </Field>
-            <Field label="پایان">
+            <Field label={t('common.end')}>
               <input
                 type="datetime-local"
                 className="input"

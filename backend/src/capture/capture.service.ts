@@ -5,6 +5,7 @@ import { NotesService } from '../notes/notes.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { parseBrainDump } from './brain-dump';
+import { executionReadiness, systemRanking } from '../tasks/task-scoring';
 
 export const CaptureSchema = z.object({
   content: z.string().trim().min(1),
@@ -45,44 +46,73 @@ export class CaptureService {
     if (!items.length) throw AppError.validation('No items selected for creation');
 
     const dateKey = await this.notes.todayKeyFor(userId);
-    const dump = await this.notes.create(userId, {
-      title: `تخلیه ذهنی ${dateKey}`,
-      content: dto.content,
-      template_type: 'JOURNAL',
-    });
 
-    const tasks: any[] = [];
-    const notes: any[] = [];
-    for (const item of items) {
-      if (item.type === 'task') {
-        const task = await this.tasks.create(userId, { title: item.text });
-        await this.prisma.entity_relations.create({
-          data: {
-            relation_type: 'NOTE_TO_TASK',
-            source_entity_type: 'NOTE',
-            source_entity_id: dump.id,
-            target_entity_type: 'TASK',
-            target_entity_id: task.id,
-            relation_metadata: { source: 'brain_dump' },
-          },
-        });
-        tasks.push(task);
-      } else {
-        const note = await this.notes.create(userId, { content: item.text });
-        await this.prisma.note_links.create({
-          data: { source_note_id: dump.id, target_note_id: note.id, link_type: 'brain_dump' },
-        });
-        notes.push(note);
+    // One transaction for the whole dump: either every line lands, or none does.
+    return this.prisma.$transaction(async (tx) => {
+      const dump = await tx.notes.create({
+        data: {
+          user_id: userId,
+          title: `تخلیه ذهنی ${dateKey}`,
+          content: dto.content,
+          template_type: 'JOURNAL',
+          privacy_level: 'PUBLIC',
+          ai_analysis_enabled: true,
+        },
+      });
+
+      const tasks: Array<{ id: string; title: string; status: string }> = [];
+      const notes: Array<{ id: string; title: string | null }> = [];
+
+      for (const item of items) {
+        if (item.type === 'task') {
+          const scoring = { user_priority: undefined, due_date: undefined, estimated_duration_minutes: undefined };
+          const task = await tx.tasks.create({
+            data: {
+              user_id: userId,
+              title: item.text,
+              status: 'INBOX',
+              system_ranking: systemRanking(scoring),
+              execution_readiness: executionReadiness(scoring),
+            },
+          });
+          await tx.entity_relations.create({
+            data: {
+              relation_type: 'NOTE_TO_TASK',
+              source_entity_type: 'NOTE',
+              source_entity_id: dump.id,
+              target_entity_type: 'TASK',
+              target_entity_id: task.id,
+              relation_metadata: { source: 'brain_dump' },
+            },
+          });
+          tasks.push({ id: task.id, title: task.title, status: task.status });
+        } else {
+          const firstLine = item.text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? 'یادداشت';
+          const note = await tx.notes.create({
+            data: {
+              user_id: userId,
+              title: firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine,
+              content: item.text,
+              template_type: 'TEXT',
+              privacy_level: 'PUBLIC',
+              ai_analysis_enabled: true,
+            },
+          });
+          await tx.note_links.create({
+            data: { source_note_id: dump.id, target_note_id: note.id, link_type: 'brain_dump' },
+          });
+          notes.push({ id: note.id, title: note.title });
+        }
       }
-    }
 
-    return {
-      mode: 'create',
-      dump_note_id: dump.id,
-      created: { tasks: tasks.length, notes: notes.length },
-      tasks,
-      notes,
-    };
+      return {
+        mode: 'create' as const,
+        dump_note_id: dump.id,
+        created: { tasks: tasks.length, notes: notes.length },
+        tasks,
+        notes,
+      };
+    });
   }
 
   async capture(userId: string, dto: any) {

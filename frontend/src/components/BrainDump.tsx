@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Brain, CheckSquare, FileText } from 'lucide-react';
 import { Modal } from './ui';
 import { post } from '../lib/api';
@@ -16,6 +17,7 @@ interface DumpLine {
  * create, then confirm. Nothing is written before the user accepts.
  */
 export function BrainDump({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const [content, setContent] = useState('');
   const [lines, setLines] = useState<DumpLine[] | null>(null);
   const [selected, setSelected] = useState<Record<number, boolean>>({});
@@ -42,7 +44,7 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
       setLines(items);
       setSelected(Object.fromEntries(items.map((item) => [item.index, true])));
       setTypes(Object.fromEntries(items.map((item) => [item.index, item.suggested_type])));
-      setError(items.length ? null : 'خطی برای پردازش پیدا نشد.');
+      setError(items.length ? null : t('brainDump.noLines'));
     },
     onError: (err: any) => setError(err.message),
   });
@@ -58,7 +60,7 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
       }),
     onSuccess: (res: any) => {
       qc.invalidateQueries();
-      setSummary(`${res.created.tasks} وظیفه و ${res.created.notes} یادداشت ساخته شد.`);
+      setSummary(t('brainDump.createdSummary', { tasks: res.created.tasks, notes: res.created.notes }));
       setTimeout(onClose, 1200);
     },
     onError: (err: any) => setError(err.message),
@@ -67,13 +69,13 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
   const selectedCount = useMemo(() => (lines ?? []).filter((line) => selected[line.index]).length, [lines, selected]);
 
   return (
-    <Modal open={open} onClose={onClose} title="تخلیه ذهنی" wide>
+    <Modal open={open} onClose={onClose} title={t('brainDump.title')} wide>
       <p className="mb-3 text-xs leading-6 text-ink-500">
-        هر چیزی که در ذهنت است را خط‌به‌خط بنویس. هیچ‌چیز تا وقتی تأیید نکنی ساخته نمی‌شود.
+        {t('brainDump.intro')}
       </p>
       <textarea
         className="input min-h-[140px] leading-7"
-        placeholder={'تماس با مدیر\nچرا این پروژه مهم است؟\nخرید نان'}
+        placeholder={t('brainDump.placeholder')}
         value={content}
         onChange={(event) => {
           setContent(event.target.value);
@@ -84,9 +86,9 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
       />
 
       <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="text-[11px] text-ink-400">{content.trim() ? `${content.split(/\r?\n/).filter((l) => l.trim()).length} خط` : 'هنوز چیزی نوشته نشده'}</span>
+        <span className="text-[11px] text-ink-400">{content.trim() ? t('brainDump.lineCount', { count: content.split(/\r?\n/).filter((l) => l.trim()).length }) : t('brainDump.nothingWritten')}</span>
         <button className="btn-soft" onClick={() => preview.mutate()} disabled={!content.trim() || preview.isPending} type="button">
-          <Brain size={16} /> پیش‌نمایش
+          <Brain size={16} /> {t('brainDump.preview')}
         </button>
       </div>
 
@@ -101,17 +103,17 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
                   className="h-4 w-4 accent-primary-500"
                   checked={!!selected[line.index]}
                   onChange={(event) => setSelected((prev) => ({ ...prev, [line.index]: event.target.checked }))}
-                  aria-label={`انتخاب ${line.text}`}
+                  aria-label={t('a11y.selectItem', { text: line.text })}
                 />
                 <span className="min-w-0 flex-1 truncate text-sm">{line.text}</span>
                 <select
                   className="input max-w-[110px] py-1 text-xs"
                   value={type}
                   onChange={(event) => setTypes((prev) => ({ ...prev, [line.index]: event.target.value as 'task' | 'note' }))}
-                  aria-label="نوع آیتم"
+                  aria-label={t('a11y.itemType')}
                 >
-                  <option value="task">وظیفه</option>
-                  <option value="note">یادداشت</option>
+                  <option value="task">{t('a11y.task')}</option>
+                  <option value="note">{t('a11y.note')}</option>
                 </select>
                 {type === 'task' ? <CheckSquare size={15} className="text-primary-500" /> : <FileText size={15} className="text-ink-400" />}
               </div>
@@ -125,10 +127,10 @@ export function BrainDump({ open, onClose }: { open: boolean; onClose: () => voi
 
       <div className="mt-4 flex justify-end gap-2">
         <button className="btn-ghost" onClick={onClose} type="button">
-          بستن
+          {t('brainDump.close')}
         </button>
         <button className="btn-primary" onClick={() => create.mutate()} disabled={!selectedCount || create.isPending} type="button">
-          ایجاد {selectedCount || ''} مورد
+          {t('brainDump.createN', { count: selectedCount || '' })}
         </button>
       </div>
     </Modal>

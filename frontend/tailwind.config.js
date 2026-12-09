@@ -2,6 +2,8 @@
 const withAlpha = (variable) => `rgb(var(${variable}) / <alpha-value>)`;
 
 export default {
+  // `dark:` utilities follow the theme engine's attribute, not the OS media query.
+  darkMode: ['selector', '[data-theme="dark"]'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {

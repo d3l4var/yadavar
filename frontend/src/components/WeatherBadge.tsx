@@ -1,4 +1,5 @@
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, MapPin, Moon, Sun, Wind } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '../theme/ThemeProvider';
 
 /**
@@ -20,29 +21,15 @@ const ICONS: Record<string, typeof Sun> = {
   'weather.unknown': Cloud,
 };
 
-const LABELS: Record<string, string> = {
-  'weather.clear': 'آسمان صاف',
-  'weather.mainly_clear': 'تقریباً صاف',
-  'weather.partly_cloudy': 'نیمه‌ابری',
-  'weather.overcast': 'ابری',
-  'weather.fog': 'مه',
-  'weather.drizzle': 'نم‌نم باران',
-  'weather.rain': 'بارانی',
-  'weather.snow': 'برفی',
-  'weather.showers': 'رگبار',
-  'weather.snow_showers': 'رگبار برف',
-  'weather.thunderstorm': 'رعد و برق',
-  'weather.unknown': 'نامشخص',
-};
-
 export default function WeatherBadge({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   const { weather, geo, geoLoading } = useTheme();
 
   if (geoLoading || !weather) return null;
 
   const key = weather.current.description_key;
   const Icon = ICONS[key] ?? Cloud;
-  const label = LABELS[key] ?? LABELS['weather.unknown'];
+  const label = t(`weather.${key.replace('weather.', '')}`, { defaultValue: t('weather.unknown') });
   const city = geo?.city ?? null;
   const night = !weather.current.is_day;
 

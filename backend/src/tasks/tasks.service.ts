@@ -20,6 +20,8 @@ export const TaskCreateSchema = z.object({
   context: z.string().max(100).optional(),
   parent_task_id: z.string().uuid().optional(),
   label_ids: z.array(z.string().uuid()).optional(),
+  /** Explicit calendar block; omitted → resolved from the time automatically. */
+  block_id: z.string().uuid().nullable().optional(),
 });
 
 export const TaskUpdateSchema = z.object({
@@ -34,6 +36,8 @@ export const TaskUpdateSchema = z.object({
   context: z.string().max(100).nullable().optional(),
   scheduled_slot_id: z.string().uuid().nullable().optional(),
   label_ids: z.array(z.string().uuid()).optional(),
+  /** Explicit block assignment; null detaches the task from its block. */
+  block_id: z.string().uuid().nullable().optional(),
 });
 
 export const ScheduleTaskSchema = z.object({
@@ -103,6 +107,18 @@ export class TasksService {
     return Math.max(1, Math.round(elapsedMs / 60_000));
   }
 
+  /**
+   * Which calendar block a task belongs to: an explicit `block_id` wins,
+   * otherwise the block covering its due date / preferred window is used.
+   * A block only ever comes from the caller's own calendars.
+   */
+  private async resolveBlockId(userId: string, dto: any): Promise<string | null> {
+    if (dto.block_id !== undefined) return dto.block_id ?? null;
+    const at: Date | null | undefined = dto.due_date ?? dto.preferred_time_window_start ?? null;
+    const block = await this.calendar.resolveBlockFor(userId, at);
+    return block?.id ?? null;
+  }
+
   private async hydrate(userId: string, rows: any[]) {
     const ids = rows.map((r) => r.id);
     const labelMap = await this.labels.labelsFor('TASK', ids);
@@ -146,6 +162,7 @@ export class TasksService {
         parent_task_id: dto.parent_task_id ?? null,
         system_ranking: systemRanking({ user_priority: dto.user_priority, due_date: dto.due_date, estimated_duration_minutes: dto.estimated_duration_minutes }),
         execution_readiness: executionReadiness({ user_priority: dto.user_priority, due_date: dto.due_date, estimated_duration_minutes: dto.estimated_duration_minutes }),
+        scheduled_slot_id: await this.resolveBlockId(userId, dto),
       },
     });
     await this.labels.assignMany(userId, dto.label_ids, 'TASK', task.id);
@@ -164,6 +181,16 @@ export class TasksService {
       dto.actual_duration_minutes = dto.actual_duration_minutes ?? this.minutesSince(current.updated_at);
     }
 
+    // Block membership: an explicit block_id wins; otherwise re-resolve when the
+    // task's time moved, so editing the time re-files the task under the right block.
+    const timeChanged = dto.due_date !== undefined || dto.preferred_time_window_start !== undefined;
+    const nextBlockId =
+      dto.block_id !== undefined || dto.scheduled_slot_id !== undefined
+        ? (dto.block_id ?? dto.scheduled_slot_id ?? null)
+        : timeChanged
+          ? await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date ?? current.due_date })
+          : undefined;
+
     const updated = await this.prisma.tasks.update({
       where: { id },
       data: {
@@ -176,7 +203,7 @@ export class TasksService {
         ...(dto.due_date !== undefined ? { due_date: dto.due_date } : {}),
         ...(dto.energy_level !== undefined ? { energy_level: dto.energy_level } : {}),
         ...(dto.context !== undefined ? { context: dto.context } : {}),
-        ...(dto.scheduled_slot_id !== undefined ? { scheduled_slot_id: dto.scheduled_slot_id } : {}),
+        ...(nextBlockId !== undefined ? { scheduled_slot_id: nextBlockId } : {}),
         system_ranking: systemRanking({
           user_priority: dto.user_priority ?? current.user_priority,
           due_date: dto.due_date ?? current.due_date,

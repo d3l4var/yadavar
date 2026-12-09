@@ -94,6 +94,11 @@ export const PlanningProfileUpdateSchema = z.object({
   is_active: z.boolean().optional(),
 });
 
+export const BlockAttachSchema = z.object({
+  entity_type: z.enum(['TASK', 'NOTE']),
+  entity_id: z.string().uuid(),
+});
+
 export const RecurrencePatternCreateSchema = z.object({
   pattern_type: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY', 'CUSTOM']),
   rule: z.record(z.any()),
@@ -150,9 +155,127 @@ export class CalendarService {
       take: resolveLimit(q, 100),
     });
     const labelMap = await this.labels.labelsFor('CALENDAR_ENTRY', rows.map((r) => r.id));
-    return rows.map((r) => ({ ...r, labels: labelMap.get(r.id) ?? [] }));
+    const counts = await this.attachedCounts(userId, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, labels: labelMap.get(r.id) ?? [], attached: counts.get(r.id) ?? { tasks: 0, notes: 0 } }));
   }
 
+
+
+
+  /** How many tasks and notes sit inside each block (single query per type). */
+  private async attachedCounts(userId: string, entryIds: string[]) {
+    const map = new Map<string, { tasks: number; notes: number }>();
+    if (!entryIds.length) return map;
+    for (const id of entryIds) map.set(id, { tasks: 0, notes: 0 });
+
+    const [taskRows, noteRels] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, scheduled_slot_id: { in: entryIds }, deleted_at: null },
+        select: { scheduled_slot_id: true },
+      }),
+      this.prisma.entity_relations.findMany({
+        where: { relation_type: 'CALENDAR_TO_NOTE', source_entity_type: 'CALENDAR_ENTRY', source_entity_id: { in: entryIds } },
+        select: { source_entity_id: true },
+      }),
+    ]);
+    for (const row of taskRows) {
+      const bucket = map.get(row.scheduled_slot_id!);
+      if (bucket) bucket.tasks += 1;
+    }
+    for (const rel of noteRels) {
+      const bucket = map.get(rel.source_entity_id);
+      if (bucket) bucket.notes += 1;
+    }
+    return map;
+  }
+
+  // ---------- Block membership (tasks & notes inside a calendar block) ----------
+  /** The caller's calendar entry that covers `at`, if any. */
+  async resolveBlockFor(userId: string, at: Date | null | undefined) {
+    if (!at || Number.isNaN(at.getTime())) return null;
+    return this.prisma.calendar_entries.findFirst({
+      where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lte: at }, end_at: { gte: at } },
+      orderBy: { start_at: 'asc' },
+      select: { id: true },
+    });
+  }
+
+  /** Tasks and notes currently attached to a block. */
+  async itemsForEntry(userId: string, entryId: string) {
+    await this.getEntry(userId, entryId);
+    const [tasks, noteRels] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, scheduled_slot_id: entryId, deleted_at: null },
+        orderBy: { created_at: 'asc' },
+        select: { id: true, title: true, status: true, estimated_duration_minutes: true, due_date: true },
+      }),
+      this.prisma.entity_relations.findMany({
+        where: { relation_type: 'CALENDAR_TO_NOTE', source_entity_type: 'CALENDAR_ENTRY', source_entity_id: entryId },
+        select: { target_entity_id: true },
+      }),
+    ]);
+    const noteIds = noteRels.map((r) => r.target_entity_id);
+    const notes = noteIds.length
+      ? await this.prisma.notes.findMany({
+          where: { id: { in: noteIds }, user_id: userId, archived_at: null },
+          select: { id: true, title: true, template_type: true, updated_at: true },
+        })
+      : [];
+    return { entry_id: entryId, tasks, notes };
+  }
+
+  /** Attach a task or note to a block; idempotent. */
+  async attachItem(userId: string, entryId: string, entityType: 'TASK' | 'NOTE', entityId: string) {
+    await this.getEntry(userId, entryId);
+    if (entityType === 'TASK') {
+      const task = await this.prisma.tasks.findFirst({ where: { id: entityId, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', entityId);
+      await this.prisma.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: entryId } });
+    } else {
+      const note = await this.prisma.notes.findFirst({ where: { id: entityId, user_id: userId } });
+      if (!note) throw AppError.notFound('Note', entityId);
+      const existing = await this.prisma.entity_relations.findFirst({
+        where: { relation_type: 'CALENDAR_TO_NOTE', source_entity_type: 'CALENDAR_ENTRY', source_entity_id: entryId, target_entity_id: entityId },
+      });
+      if (!existing) {
+        await this.prisma.entity_relations.create({
+          data: {
+            relation_type: 'CALENDAR_TO_NOTE',
+            source_entity_type: 'CALENDAR_ENTRY',
+            source_entity_id: entryId,
+            target_entity_type: 'NOTE',
+            target_entity_id: entityId,
+          },
+        });
+      }
+    }
+    return this.itemsForEntry(userId, entryId);
+  }
+
+  /** Detach a task or note from a block (the item itself is untouched). */
+  async detachItem(userId: string, entryId: string, entityType: 'TASK' | 'NOTE', entityId: string) {
+    await this.getEntry(userId, entryId);
+    if (entityType === 'TASK') {
+      const task = await this.prisma.tasks.findFirst({ where: { id: entityId, user_id: userId } });
+      if (!task) throw AppError.notFound('Task', entityId);
+      if (task.scheduled_slot_id === entryId) {
+        await this.prisma.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: null } });
+      }
+    } else {
+      await this.prisma.entity_relations.deleteMany({
+        where: { relation_type: 'CALENDAR_TO_NOTE', source_entity_type: 'CALENDAR_ENTRY', source_entity_id: entryId, target_entity_id: entityId },
+      });
+    }
+    return this.itemsForEntry(userId, entryId);
+  }
+
+  /** Attach a note to whichever block covers `at` (F16 / block membership). */
+  async attachNoteByTime(userId: string, noteId: string, at: Date | null | undefined) {
+    const block = await this.resolveBlockFor(userId, at);
+    if (!block) return null;
+    await this.attachItem(userId, block.id, 'NOTE', noteId);
+    return block.id;
+  }
 
   // ---------- Aggregated views (month / season / year) ----------
   async summary(userId: string, q: Record<string, string | undefined>) {
@@ -166,7 +289,7 @@ export class CalendarService {
     const { start, end, label } = rangeForView(view, anchor, hemisphere);
     const rows = await this.prisma.calendar_entries.findMany({
       where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: start, lte: end } },
-      select: { id: true, entry_type: true, start_at: true, end_at: true },
+      select: { id: true, entry_type: true, title: true, start_at: true, end_at: true },
       orderBy: { start_at: 'asc' },
     });
 
@@ -174,9 +297,12 @@ export class CalendarService {
     const bucketKey = (d: Date) =>
       view === 'month' ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 7);
 
-    const buckets = new Map<string, { key: string; entry_count: number; busy_minutes: number; by_type: Record<string, number> }>();
+    const buckets = new Map<
+      string,
+      { key: string; entry_count: number; busy_minutes: number; by_type: Record<string, number>; ranges: Array<{ start: string; end: string; title: string }> }
+    >();
     const ensure = (key: string) => {
-      if (!buckets.has(key)) buckets.set(key, { key, entry_count: 0, busy_minutes: 0, by_type: {} });
+      if (!buckets.has(key)) buckets.set(key, { key, entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [] });
       return buckets.get(key)!;
     };
 
@@ -199,6 +325,10 @@ export class CalendarService {
       bucket.entry_count += 1;
       bucket.busy_minutes += minutes;
       bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
+      // Keep a few concrete time ranges so every view can show *when* things happen.
+      if (bucket.ranges.length < 4) {
+        bucket.ranges.push({ start: row.start_at.toISOString(), end: row.end_at.toISOString(), title: row.title });
+      }
       totalMinutes += minutes;
       byType[row.entry_type] = (byType[row.entry_type] ?? 0) + 1;
       daysWithEntries.add(row.start_at.toISOString().slice(0, 10));
@@ -226,7 +356,8 @@ export class CalendarService {
     });
     if (!row) throw AppError.notFound('CalendarEntry', id);
     const labelMap = await this.labels.labelsFor('CALENDAR_ENTRY', [id]);
-    return { ...row, labels: labelMap.get(id) ?? [] };
+    const counts = await this.attachedCounts(userId, [id]);
+    return { ...row, labels: labelMap.get(id) ?? [], attached: counts.get(id) ?? { tasks: 0, notes: 0 } };
   }
 
   async createEntry(userId: string, dto: any) {

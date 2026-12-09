@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
 import { errorMessage, post } from '../lib/api';
 import { useAuth } from '../store/auth';
@@ -10,6 +11,7 @@ interface LoginResponse extends TokenPair {
 }
 
 export default function Login() {
+  const { t } = useTranslation();
   const [email, setEmail] = useState('demo@yadavar.app');
   const [password, setPassword] = useState('Demo12345!');
   const [error, setError] = useState<string | null>(null);
@@ -40,14 +42,14 @@ export default function Login() {
             <Sparkles size={22} />
           </div>
           <div>
-            <h1 className="text-lg font-bold">یادآور</h1>
-            <p className="text-xs text-ink-500">حافظه بیرونی، نه یک فهرست وظیفه دیگر</p>
+            <h1 className="text-lg font-bold">{t('nav.appName')}</h1>
+            <p className="text-xs text-ink-500">{t('auth.subtitle')}</p>
           </div>
         </div>
 
         <form onSubmit={submit} className="space-y-3" noValidate>
           <label className="block">
-            <span className="label">ایمیل</span>
+            <span className="label">{t('auth.email')}</span>
             <input
               className="input"
               type="email"
@@ -59,7 +61,7 @@ export default function Login() {
             />
           </label>
           <label className="block">
-            <span className="label">رمز عبور</span>
+            <span className="label">{t('auth.password')}</span>
             <input
               className="input"
               type="password"
@@ -76,12 +78,12 @@ export default function Login() {
             </p>
           )}
           <button className="btn-primary w-full" disabled={loading} type="submit">
-            {loading ? 'لحظه‌ای…' : 'ورود'}
+            {loading ? t('auth.loggingIn') : t('auth.login')}
           </button>
         </form>
 
         <p className="mt-4 rounded-xl bg-ink-50 p-3 text-[11px] leading-5 text-ink-500">
-          حساب نمونه: <span dir="ltr">demo@yadavar.app / Demo12345!</span>
+          {t('auth.demoAccount')} <span dir="ltr">demo@yadavar.app / Demo12345!</span>
         </p>
       </div>
     </div>

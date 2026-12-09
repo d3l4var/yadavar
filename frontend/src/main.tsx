@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { LanguageProvider } from './i18n/LanguageProvider';
+import './i18n';
 import './theme/palettes.css';
 import './index.css';
 
@@ -23,9 +25,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <ThemeProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
+          <LanguageProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </LanguageProvider>
         </ThemeProvider>
       </BrowserRouter>
     </QueryClientProvider>

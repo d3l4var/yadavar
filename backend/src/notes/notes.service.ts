@@ -21,6 +21,10 @@ export const NoteCreateSchema = z.object({
   privacy_level: Privacy.optional(),
   label_ids: z.array(z.string().uuid()).optional(),
   daily_note: z.boolean().optional(),
+  /** Optional time: the note is filed under the calendar block covering it. */
+  scheduled_at: z.coerce.date().optional(),
+  /** Explicit block assignment (wins over scheduled_at). */
+  block_id: z.string().uuid().nullable().optional(),
 });
 
 export const NoteUpdateSchema = z.object({
@@ -31,6 +35,9 @@ export const NoteUpdateSchema = z.object({
   privacy_level: Privacy.optional(),
   is_pinned: z.boolean().optional(),
   label_ids: z.array(z.string().uuid()).optional(),
+  scheduled_at: z.coerce.date().nullable().optional(),
+  /** null detaches the note from its block. */
+  block_id: z.string().uuid().nullable().optional(),
 });
 
 export const ConvertToTaskSchema = z.object({
@@ -83,11 +90,35 @@ export class NotesService {
   }
 
   private async hydrate(userId: string, rows: any[]) {
-    const labelMap = await this.labels.labelsFor('NOTE', rows.map((r) => r.id));
+    const ids = rows.map((r) => r.id);
+    const labelMap = await this.labels.labelsFor('NOTE', ids);
+
+    // The calendar block each note is filed under (block membership).
+    const rels = ids.length
+      ? await this.prisma.entity_relations.findMany({
+          where: { relation_type: 'CALENDAR_TO_NOTE', target_entity_type: 'NOTE', target_entity_id: { in: ids } },
+          select: { target_entity_id: true, source_entity_id: true },
+        })
+      : [];
+    const entryIds = [...new Set(rels.map((r) => r.source_entity_id))];
+    const entries = entryIds.length
+      ? await this.prisma.calendar_entries.findMany({
+          where: { id: { in: entryIds }, deleted_at: null },
+          select: { id: true, title: true, start_at: true, end_at: true },
+        })
+      : [];
+    const entryById = new Map(entries.map((e) => [e.id, e]));
+    const blockByNote = new Map<string, unknown>();
+    for (const rel of rels) {
+      const entry = entryById.get(rel.source_entity_id);
+      if (entry) blockByNote.set(rel.target_entity_id, entry);
+    }
+
     return rows.map((n) => ({
       ...n,
       content: this.crypto.isEncrypted(n.content) ? this.crypto.decrypt(n.content) : n.content,
       labels: labelMap.get(n.id) ?? [],
+      block: blockByNote.get(n.id) ?? null,
     }));
   }
 
@@ -118,6 +149,7 @@ export class NotesService {
       },
     });
     await this.labels.assignMany(userId, dto.label_ids, 'NOTE', note.id);
+    await this.applyBlock(userId, note.id, dto);
     return this.get(userId, note.id);
   }
 
@@ -230,6 +262,24 @@ export class NotesService {
     return this.prisma.note_folders.create({
       data: { user_id: userId, name: dto.name, parent_folder_id: dto.parent_folder_id ?? null },
     });
+  }
+
+  /**
+   * Files a note under a calendar block: an explicit `block_id` wins (null
+   * detaches), otherwise the block covering `scheduled_at` is used.
+   */
+  private async applyBlock(userId: string, noteId: string, dto: any) {
+    if (dto.block_id !== undefined) {
+      if (dto.block_id === null) {
+        await this.prisma.entity_relations.deleteMany({
+          where: { relation_type: 'CALENDAR_TO_NOTE', target_entity_type: 'NOTE', target_entity_id: noteId },
+        });
+        return;
+      }
+      await this.calendar.attachItem(userId, dto.block_id, 'NOTE', noteId);
+      return;
+    }
+    if (dto.scheduled_at) await this.calendar.attachNoteByTime(userId, noteId, dto.scheduled_at);
   }
 
   private async ensureDailyFolder(userId: string) {

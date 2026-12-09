@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Leaf, List, Plus, Sun, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { del, errorMessage, get, patch, post, qs } from '../lib/api';
 import {
@@ -14,10 +15,11 @@ import {
   useToast,
 } from '../components/ui';
 import {
-  ENTRY_LABELS,
   ENTRY_TONES,
+  ENTRY_TYPES,
   addDays,
   endOfDay,
+  entryLabel,
   fmtDayNumber,
   fmtLongDate,
   fmtMonthYear,
@@ -32,6 +34,15 @@ import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
 
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
+
+/** Ask-order: هفته، روز، ماه، فصل، سال — each view owns one icon. */
+const VIEWS: Array<{ key: ViewMode; icon: typeof List; labelKey: string }> = [
+  { key: 'week', icon: List, labelKey: 'calendar.week' },
+  { key: 'day', icon: Sun, labelKey: 'calendar.day' },
+  { key: 'month', icon: CalendarDays, labelKey: 'calendar.month' },
+  { key: 'season', icon: Leaf, labelKey: 'calendar.season' },
+  { key: 'year', icon: CalendarRange, labelKey: 'calendar.year' },
+];
 
 interface EntryForm {
   calendar_id: string;
@@ -63,6 +74,7 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
 });
 
 export default function CalendarPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
@@ -143,7 +155,7 @@ export default function CalendarPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setCreateOpen(false);
-      notify('بلوک تقویم ساخته شد.', 'success');
+      notify(t('calendar.createdToast'), 'success');
     },
     onError: (err) => setError(errorMessage(err)),
   });
@@ -161,7 +173,7 @@ export default function CalendarPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setEditing(null);
-      notify('تغییرات ذخیره شد.', 'success');
+      notify(t('calendar.savedToast'), 'success');
     },
     onError: (err) => setError(errorMessage(err)),
   });
@@ -171,7 +183,7 @@ export default function CalendarPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setEditing(null);
-      notify('بلوک حذف شد.', 'info');
+      notify(t('calendar.deletedToast'), 'info');
     },
     onError: (err) => setError(errorMessage(err)),
   });
@@ -206,7 +218,7 @@ export default function CalendarPage() {
           {fmtTime(entry.start_at)}–{fmtTime(entry.end_at)}
         </span>
       )}
-      {entry.all_day && <span className="text-ink-500">تمام روز</span>}
+      {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
       {!compact && entry.location && <span className="block truncate text-ink-400">{entry.location}</span>}
     </button>
   );
@@ -216,58 +228,44 @@ export default function CalendarPage() {
   return (
     <div>
       <PageHeader
-        title="تقویم"
-        subtitle="تقویم با زندگی تو تطبیق پیدا می‌کند، نه برعکس"
+        title={t('calendar.title')}
+        subtitle={t('calendar.subtitle')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl border border-ink-200 bg-white p-0.5" role="group" aria-label="نمای تقویم">
-              <button
-                className={clsx('btn px-2 py-1 text-xs', view === 'week' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
-                onClick={() => setView('week')}
-                type="button"
-              >
-                <LayoutGrid size={14} /> هفته
-              </button>
-              <button
-                className={clsx('btn px-2 py-1 text-xs', view === 'day' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
-                onClick={() => setView('day')}
-                type="button"
-              >
-                <List size={14} /> روز
-              </button>
-              <button
-                className={clsx('btn px-2 py-1 text-xs', view === 'month' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
-                onClick={() => setView('month')}
-                type="button"
-              >
-                ماه
-              </button>
-              <button
-                className={clsx('btn px-2 py-1 text-xs', view === 'season' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
-                onClick={() => setView('season')}
-                type="button"
-              >
-                فصل
-              </button>
-              <button
-                className={clsx('btn px-2 py-1 text-xs', view === 'year' ? 'bg-primary-50 text-primary-700' : 'text-ink-500')}
-                onClick={() => setView('year')}
-                type="button"
-              >
-                سال
-              </button>
+            <div className="flex flex-wrap gap-1 rounded-xl border border-ink-200 bg-white p-1" role="group" aria-label={t('calendar.viewGroup')}>
+              {VIEWS.map(({ key, icon: Icon, labelKey }) => {
+                const active = view === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setView(key)}
+                    aria-pressed={active}
+                    data-testid={`cal-view-${key}`}
+                    className={clsx(
+                      'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition',
+                      active
+                        ? 'bg-primary-500 font-semibold text-white shadow-sm'
+                        : 'text-ink-500 hover:bg-primary-50 hover:text-primary-700',
+                    )}
+                  >
+                    <Icon size={14} aria-hidden />
+                    {t(labelKey)}
+                  </button>
+                );
+              })}
             </div>
-            <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label="قبلی" type="button">
+            <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label={t('calendar.prev')} type="button">
               <ChevronRight size={18} />
             </button>
             <button className="btn-ghost text-xs" onClick={() => setAnchor(new Date())} type="button">
-              امروز
+              {t('calendar.today')}
             </button>
-            <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label="بعدی" type="button">
+            <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label={t('calendar.next')} type="button">
               <ChevronLeft size={18} />
             </button>
             <button className="btn-primary" onClick={() => openCreate()} type="button">
-              <Plus size={16} /> بلوک
+              <Plus size={16} /> {t('calendar.block')}
             </button>
           </div>
         }
@@ -276,7 +274,11 @@ export default function CalendarPage() {
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink-700">
           {view === 'week'
-            ? `${fmtMonthYear(rangeStart)} — ${fmtDayNumber(rangeStart)} تا ${fmtDayNumber(addDays(rangeStart, 6))}`
+            ? t('calendar.weekRange', {
+                month: fmtMonthYear(rangeStart),
+                from: fmtDayNumber(rangeStart),
+                to: fmtDayNumber(addDays(rangeStart, 6)),
+              })
             : view === 'day'
               ? fmtLongDate(anchor)
               : summary.data?.label ?? '…'}
@@ -337,14 +339,14 @@ export default function CalendarPage() {
                 </div>
                 <div className="space-y-1.5">
                   {list.map((entry) => renderEntry(entry))}
-                  {!list.length && <p className="py-6 text-center text-[11px] text-ink-300">خالی</p>}
+                  {!list.length && <p className="py-6 text-center text-[11px] text-ink-400">{t('calendar.emptyCell')}</p>}
                 </div>
                 <button
                   className="btn-ghost mt-2 w-full px-1 py-1 text-[11px] text-ink-400"
                   onClick={() => openCreate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, 0))}
                   type="button"
                 >
-                  + افزودن
+                  {t('calendar.addBlock')}
                 </button>
               </div>
             );
@@ -378,11 +380,11 @@ export default function CalendarPage() {
       {!entries.isLoading && !entries.isError && (entries.data ?? []).length === 0 && (
         <div className="mt-4">
           <EmptyState
-            title="این بازه خالی است"
-            hint="یک بلوک تعهد ثابت، فعالیت شناور یا زمان محافظت‌شده اضافه کن."
+            title={t('calendar.emptyRange')}
+            hint={t('calendar.emptyRangeHint')}
             action={
               <button className="btn-soft mt-2" onClick={() => openCreate()} type="button">
-                <Plus size={15} /> افزودن بلوک
+                <Plus size={15} /> {t('calendar.addBlockBtn')}
               </button>
             }
           />
@@ -392,11 +394,11 @@ export default function CalendarPage() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="بلوک تقویم جدید"
+        title={t('calendar.newBlock')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button
               className="btn-primary"
@@ -404,36 +406,36 @@ export default function CalendarPage() {
               disabled={!form.title || !form.calendar_id || create.isPending}
               type="button"
             >
-              ثبت
+              {t('common.submit')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="عنوان">
+          <Field label={t('common.title')}>
             <input
               className="input"
               data-autofocus
               value={form.title}
               onChange={(event) => setForm({ ...form, title: event.target.value })}
-              placeholder="مثلاً بلوک تمرکز"
+              placeholder={t('calendar.titlePlaceholder')}
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="نوع">
+            <Field label={t('common.type')}>
               <select
                 className="input"
                 value={form.entry_type}
                 onChange={(event) => setForm({ ...form, entry_type: event.target.value as EntryType })}
               >
-                {Object.entries(ENTRY_LABELS).map(([value, label]) => (
+                {ENTRY_TYPES.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {entryLabel(value)}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="تقویم">
+            <Field label={t('common.calendar')}>
               <select
                 className="input"
                 value={form.calendar_id}
@@ -446,7 +448,7 @@ export default function CalendarPage() {
                 ))}
               </select>
             </Field>
-            <Field label="شروع">
+            <Field label={t('common.start')}>
               <input
                 type="datetime-local"
                 className="input"
@@ -454,7 +456,7 @@ export default function CalendarPage() {
                 onChange={(event) => setForm({ ...form, start_at: event.target.value })}
               />
             </Field>
-            <Field label="پایان">
+            <Field label={t('common.end')}>
               <input
                 type="datetime-local"
                 className="input"
@@ -470,16 +472,16 @@ export default function CalendarPage() {
               checked={form.all_day}
               onChange={(event) => setForm({ ...form, all_day: event.target.checked })}
             />
-            تمام روز
+            {t('common.allDay')}
           </label>
-          <Field label="توضیح (اختیاری)">
+          <Field label={`${t('common.description')} (${t('common.optional')})`}>
             <textarea
               className="input min-h-[70px]"
               value={form.description}
               onChange={(event) => setForm({ ...form, description: event.target.value })}
             />
           </Field>
-          <Field label="مکان (اختیاری)">
+          <Field label={`${t('common.location')} (${t('common.optional')})`}>
             <input
               className="input"
               value={form.location}
@@ -493,25 +495,25 @@ export default function CalendarPage() {
       <Modal
         open={!!editing}
         onClose={() => setEditing(null)}
-        title={editing?.title ?? 'ویرایش بلوک'}
+        title={editing?.title ?? t('calendar.editBlock')}
         footer={
           <>
             <button
               className="btn-danger"
               onClick={() => {
-                if (editing && window.confirm('این بلوک حذف شود؟')) remove.mutate(editing.id);
+                if (editing && window.confirm(t('calendar.deleteConfirm'))) remove.mutate(editing.id);
               }}
               disabled={remove.isPending}
               type="button"
             >
-              <Trash2 size={15} /> حذف
+              <Trash2 size={15} /> {t('common.delete')}
             </button>
             <div className="flex-1" />
             <button className="btn-ghost" onClick={() => setEditing(null)} type="button">
-              بستن
+              {t('common.close')}
             </button>
             <button className="btn-primary" onClick={() => update.mutate()} disabled={update.isPending} type="button">
-              ذخیره
+              {t('common.save')}
             </button>
           </>
         }
@@ -519,11 +521,11 @@ export default function CalendarPage() {
         {editing && (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              <Badge tone={ENTRY_TONES[editing.entry_type]}>{ENTRY_LABELS[editing.entry_type]}</Badge>
-              <Badge tone="ink">{editing.origin === 'user' ? 'دستی' : 'برنامه‌ریز'}</Badge>
-              {editing.source_entity_type && <Badge tone="violet">از {editing.source_entity_type}</Badge>}
+              <Badge tone={ENTRY_TONES[editing.entry_type]}>{entryLabel(editing.entry_type)}</Badge>
+              <Badge tone="ink">{editing.origin === 'user' ? t('calendar.manual') : t('calendar.planner')}</Badge>
+              {editing.source_entity_type && <Badge tone="violet">{t('calendar.fromSource', { source: editing.source_entity_type })}</Badge>}
             </div>
-            <Field label="عنوان">
+            <Field label={t('common.title')}>
               <input
                 className="input"
                 data-autofocus
@@ -531,21 +533,21 @@ export default function CalendarPage() {
                 onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
               />
             </Field>
-            <Field label="نوع">
+            <Field label={t('common.type')}>
               <select
                 className="input"
                 value={editForm.entry_type}
                 onChange={(event) => setEditForm({ ...editForm, entry_type: event.target.value as EntryType })}
               >
-                {Object.entries(ENTRY_LABELS).map(([value, label]) => (
+                {ENTRY_TYPES.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {entryLabel(value)}
                   </option>
                 ))}
               </select>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="شروع">
+              <Field label={t('common.start')}>
                 <input
                   type="datetime-local"
                   className="input"
@@ -553,7 +555,7 @@ export default function CalendarPage() {
                   onChange={(event) => setEditForm({ ...editForm, start_at: event.target.value })}
                 />
               </Field>
-              <Field label="پایان">
+              <Field label={t('common.end')}>
                 <input
                   type="datetime-local"
                   className="input"
@@ -562,14 +564,14 @@ export default function CalendarPage() {
                 />
               </Field>
             </div>
-            <Field label="مکان">
+            <Field label={t('common.location')}>
               <input
                 className="input"
                 value={editForm.location}
                 onChange={(event) => setEditForm({ ...editForm, location: event.target.value })}
               />
             </Field>
-            <Field label="توضیح">
+            <Field label={t('common.description')}>
               <textarea
                 className="input min-h-[70px]"
                 value={editForm.description}
@@ -577,7 +579,7 @@ export default function CalendarPage() {
               />
             </Field>
             <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">
-              برای جابه‌جایی، زمان شروع و پایان را تغییر بده و ذخیره کن.
+              {t('calendar.moveHint')}
             </p>
             {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
           </div>

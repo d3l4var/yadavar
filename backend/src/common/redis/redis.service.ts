@@ -29,6 +29,31 @@ export class RedisService implements OnModuleDestroy {
     await this.client.del(key);
   }
 
+  /**
+   * Atomically reads and deletes a key (Redis GETDEL).
+   * Returns null when the key was already consumed — the primitive behind
+   * single-use refresh tokens.
+   */
+  async takeOnce(key: string): Promise<string | null> {
+    const value = await this.client.getdel(key);
+    return value ?? null;
+  }
+
+  /** Deletes every key matching a pattern (used to revoke all sessions). */
+  async deleteByPattern(pattern: string): Promise<number> {
+    let cursor = '0';
+    let removed = 0;
+    do {
+      const [next, keys] = await this.client.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+      cursor = next;
+      if (keys.length) {
+        await this.client.del(...keys);
+        removed += keys.length;
+      }
+    } while (cursor !== '0');
+    return removed;
+  }
+
   async incrWithTtl(key: string, ttlSeconds: number): Promise<number> {
     const n = await this.client.incr(key);
     if (n === 1) await this.client.expire(key, ttlSeconds);

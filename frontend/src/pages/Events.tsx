@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { CalendarPlus, Check, Plus, Sparkles, X } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
 import {
@@ -12,18 +13,12 @@ import {
   PageHeader,
   useToast,
 } from '../components/ui';
-import { EVENT_STATUS_LABELS, fmtDateTime, toLocalInput } from '../lib/format';
+import { decisionLabel, eventStatusLabel, fmtDateTime, originLabel, toLocalInput } from '../lib/format';
+import { currentLang } from '../i18n';
 import type { Calendar, Event, EventStatus, SuggestedEvent } from '../lib/types';
 
-const ORIGIN_LABELS: Record<string, string> = { PERSONAL: 'شخصی', EXTERNAL: 'بیرونی', SUGGESTED: 'پیشنهادی' };
-const DECISION_LABELS: Record<string, string> = {
-  PENDING: 'در انتظار تصمیم',
-  ACCEPTED: 'پذیرفته‌شده',
-  REJECTED: 'ردشده',
-  SAVED_FOR_LATER: 'برای بعد',
-};
-
 export default function Events() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
@@ -39,6 +34,8 @@ export default function Events() {
   });
   const [addToCalendar, setAddToCalendar] = useState<Event | null>(null);
   const [calendarId, setCalendarId] = useState('');
+
+  const listSeparator = () => (currentLang() === 'en' ? ', ' : '، ');
 
   const events = useQuery({
     queryKey: ['events', statusFilter],
@@ -65,7 +62,7 @@ export default function Events() {
       void invalidate();
       setCreateOpen(false);
       setForm({ ...form, title: '', location: '', description: '' });
-      notify('رویداد ثبت شد.', 'success');
+      notify(t('events.createdToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -74,7 +71,7 @@ export default function Events() {
     mutationFn: (id: string) => post<Event>(`/events/${id}/confirm`, {}),
     onSuccess: () => {
       void invalidate();
-      notify('رویداد قطعی شد.', 'success');
+      notify(t('events.confirmedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -83,7 +80,7 @@ export default function Events() {
     mutationFn: (id: string) => post<Event>(`/events/${id}/cancel`, {}),
     onSuccess: () => {
       void invalidate();
-      notify('رویداد لغو شد.', 'info');
+      notify(t('events.canceledToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -93,7 +90,7 @@ export default function Events() {
     onSuccess: () => {
       void invalidate();
       setAddToCalendar(null);
-      notify('به تقویم اضافه شد.', 'success');
+      notify(t('events.addedToCalendarToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -103,7 +100,7 @@ export default function Events() {
       post(`/events/suggested/${id}/${action}`, {}),
     onSuccess: () => {
       void invalidate();
-      notify('تصمیم ثبت شد.', 'success');
+      notify(t('events.decidedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -119,23 +116,23 @@ export default function Events() {
   return (
     <div>
       <PageHeader
-        title="رویدادها"
-        subtitle="تعهدات و اتفاقات — جدا از تقویم، اما متصل به آن"
+        title={t('events.title')}
+        subtitle={t('events.subtitle')}
         actions={
           <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
-            <Plus size={16} /> رویداد
+            <Plus size={16} /> {t('events.newEvent')}
           </button>
         }
       />
 
       {suggested.isLoading ? (
-        <LoadingBlock label="در حال بررسی فرصت‌ها…" />
+        <LoadingBlock label={t('events.checking')} />
       ) : suggestedList.length ? (
         <section className="card mb-5 p-5">
           <div className="mb-3 flex items-center gap-2">
             <Sparkles size={17} className="text-primary-600" />
-            <h2 className="section-title">کشف فرصت‌ها</h2>
-            <Badge tone="brand">فقط در زمان آزاد</Badge>
+            <h2 className="section-title">{t('events.discovery')}</h2>
+            <Badge tone="brand">{t('events.onlyFree')}</Badge>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             {suggestedList.map((item) => (
@@ -143,25 +140,25 @@ export default function Events() {
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-medium">{item.title}</p>
                   <Badge tone={item.user_decision === 'ACCEPTED' ? 'green' : item.user_decision === 'REJECTED' ? 'red' : 'ink'}>
-                    {DECISION_LABELS[item.user_decision]}
+                    {decisionLabel(item.user_decision)}
                   </Badge>
                 </div>
                 <p className="text-[11px] text-ink-500">
                   {item.category} · {fmtDateTime(item.start_at)} · {item.location ?? '—'}
                 </p>
                 {item.discovery_metadata?.reasons?.length ? (
-                  <p className="mt-1 text-[11px] text-ink-400">چرا؟ {item.discovery_metadata.reasons.join('، ')}</p>
+                  <p className="mt-1 text-[11px] text-ink-400">{t('events.why', { reasons: item.discovery_metadata.reasons.join(listSeparator()) })}</p>
                 ) : null}
                 {item.user_decision !== 'ACCEPTED' && item.user_decision !== 'REJECTED' && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button className="btn-primary px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'accept' })} type="button">
-                      <Check size={13} /> می‌روم
+                      <Check size={13} /> {t('events.going')}
                     </button>
                     <button className="btn-ghost px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'save-for-later' })} type="button">
-                      بعداً
+                      {t('events.later')}
                     </button>
                     <button className="btn-ghost px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'reject' })} type="button">
-                      <X size={13} /> نه
+                      <X size={13} /> {t('events.no')}
                     </button>
                   </div>
                 )}
@@ -172,11 +169,11 @@ export default function Events() {
       ) : null}
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <select className="input max-w-[200px]" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="فیلتر وضعیت رویداد">
-          <option value="">همه وضعیت‌ها</option>
+        <select className="input max-w-[200px]" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t('events.filterStatus')}>
+          <option value="">{t('events.allStatuses')}</option>
           {(['TENTATIVE', 'CONFIRMED', 'CANCELED', 'COMPLETED'] as EventStatus[]).map((value) => (
             <option key={value} value={value}>
-              {EVENT_STATUS_LABELS[value]}
+              {eventStatusLabel(value)}
             </option>
           ))}
         </select>
@@ -197,24 +194,24 @@ export default function Events() {
                 </p>
               </div>
               <Badge tone={event.commitment_status === 'CONFIRMED' ? 'green' : 'amber'}>
-                {event.commitment_status === 'CONFIRMED' ? 'قطعی' : 'احتمالی'}
+                {event.commitment_status === 'CONFIRMED' ? t('events.confirmed') : t('events.tentative')}
               </Badge>
-              <Badge tone="ink">{ORIGIN_LABELS[event.origin] ?? event.origin}</Badge>
-              <Badge tone={event.status === 'CANCELED' ? 'red' : 'brand'}>{EVENT_STATUS_LABELS[event.status] ?? event.status}</Badge>
+              <Badge tone="ink">{originLabel(event.origin) || event.origin}</Badge>
+              <Badge tone={event.status === 'CANCELED' ? 'red' : 'brand'}>{eventStatusLabel(event.status) || event.status}</Badge>
               {event.status !== 'CANCELED' && (
                 <div className="flex flex-wrap gap-1">
                   {event.commitment_status !== 'CONFIRMED' && (
                     <button className="btn-soft px-2 py-1 text-xs" onClick={() => confirm.mutate(event.id)} type="button">
-                      تأیید
+                      {t('events.approve')}
                     </button>
                   )}
                   {!event.calendar_entry_id && event.start_at && (
                     <button className="btn-soft px-2 py-1 text-xs" onClick={() => openAddToCalendar(event)} type="button">
-                      <CalendarPlus size={13} /> تقویم
+                      <CalendarPlus size={13} /> {t('events.calendarBtn')}
                     </button>
                   )}
                   <button className="btn-ghost px-2 py-1 text-xs" onClick={() => cancel.mutate(event.id)} type="button">
-                    لغو
+                    {t('events.cancelBtn')}
                   </button>
                 </div>
               )}
@@ -222,30 +219,30 @@ export default function Events() {
           ))}
         </ul>
       ) : (
-        <EmptyState title="رویدادی نیست" hint="یک قرار یا جلسه ثبت کن." />
+        <EmptyState title={t('events.noEvents')} hint={t('events.noEventsHint')} />
       )}
 
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="رویداد جدید"
+        title={t('events.newEventTitle')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button className="btn-primary" onClick={() => create.mutate()} disabled={!form.title || create.isPending} type="button">
-              ثبت
+              {t('common.submit')}
             </button>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="عنوان">
+          <Field label={t('common.title')}>
             <input className="input" data-autofocus value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="نوع">
+            <Field label={t('events.type')}>
               <select className="input" value={form.event_type} onChange={(event) => setForm({ ...form, event_type: event.target.value })}>
                 {['MEETING', 'CLASS', 'SOCIAL', 'APPOINTMENT', 'OTHER'].map((type) => (
                   <option key={type} value={type}>
@@ -254,27 +251,27 @@ export default function Events() {
                 ))}
               </select>
             </Field>
-            <Field label="وضعیت تعهد">
+            <Field label={t('events.commitmentStatus')}>
               <select
                 className="input"
                 value={form.commitment_status}
                 onChange={(event) => setForm({ ...form, commitment_status: event.target.value })}
               >
-                <option value="TENTATIVE">احتمالی</option>
-                <option value="CONFIRMED">قطعی</option>
+                <option value="TENTATIVE">{t('events.tentative')}</option>
+                <option value="CONFIRMED">{t('events.confirmed')}</option>
               </select>
             </Field>
-            <Field label="شروع">
+            <Field label={t('common.start')}>
               <input type="datetime-local" className="input" value={form.start_at} onChange={(event) => setForm({ ...form, start_at: event.target.value })} />
             </Field>
-            <Field label="پایان">
+            <Field label={t('common.end')}>
               <input type="datetime-local" className="input" value={form.end_at} onChange={(event) => setForm({ ...form, end_at: event.target.value })} />
             </Field>
           </div>
-          <Field label="مکان">
+          <Field label={t('events.location')}>
             <input className="input" value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} />
           </Field>
-          <Field label="توضیح">
+          <Field label={t('events.description')}>
             <textarea
               className="input min-h-[70px]"
               value={form.description}
@@ -282,7 +279,7 @@ export default function Events() {
             />
           </Field>
           <p className="flex items-center gap-1 text-[11px] text-ink-400">
-            <CalendarPlus size={13} /> رویداد زمان‌دار را می‌توانی بعداً با یک کلیک به تقویم اضافه کنی.
+            <CalendarPlus size={13} /> {t('events.eventHint')}
           </p>
         </div>
       </Modal>
@@ -290,19 +287,19 @@ export default function Events() {
       <Modal
         open={!!addToCalendar}
         onClose={() => setAddToCalendar(null)}
-        title="افزودن به تقویم"
+        title={t('events.addToCalendar')}
         footer={
           <>
             <button className="btn-ghost" onClick={() => setAddToCalendar(null)} type="button">
-              انصراف
+              {t('common.cancel')}
             </button>
             <button className="btn-primary" onClick={() => add.mutate()} disabled={!calendarId || add.isPending} type="button">
-              افزودن
+              {t('common.add')}
             </button>
           </>
         }
       >
-        <Field label="تقویم">
+        <Field label={t('common.calendar')}>
           <select className="input" data-autofocus value={calendarId} onChange={(event) => setCalendarId(event.target.value)}>
             {(calendars.data ?? []).map((calendar) => (
               <option key={calendar.id} value={calendar.id}>

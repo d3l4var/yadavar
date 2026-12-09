@@ -15,14 +15,19 @@ async function main() {
   const password_hash = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id });
   const user = await prisma.users.upsert({
     where: { email: DEMO_EMAIL },
-    update: { password_hash, status: 'ACTIVE' },
+    update: {
+      password_hash,
+      status: 'ACTIVE',
+      // The demo account always boots in Persian with automatic theming.
+      preferences: { language: 'fa', theme_mode: 'auto', season_mode: 'auto', notifications_enabled: true },
+    },
     create: {
       email: DEMO_EMAIL,
       password_hash,
       display_name: 'کاربر نمونه',
       timezone: 'Asia/Tehran',
       locale: 'fa',
-      preferences: { default_view: 'today', notifications_enabled: true },
+      preferences: { language: 'fa', theme_mode: 'auto', season_mode: 'auto', default_view: 'today', notifications_enabled: true },
     },
   });
 

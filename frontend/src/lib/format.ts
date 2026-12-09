@@ -1,34 +1,51 @@
 import { format, isToday, isTomorrow, parseISO } from 'date-fns';
-import { faIR } from 'date-fns/locale';
-import type { EnergyLevel, EntryType, LabelFamily, PriorityLevel } from './types';
+import { ar as arLocale, enUS, faIR } from 'date-fns/locale';
+import i18n, { currentLang, intlLocale } from '../i18n';
+import type { EnergyLevel, EntryType, LabelFamily, PriorityLevel, TaskStatus } from './types';
+
+const dateFnsLocale = () => {
+  const lang = currentLang();
+  if (lang === 'fa') return faIR;
+  if (lang === 'ar') return arLocale;
+  return enUS;
+};
 
 export const fmtTime = (iso?: string | null): string => (iso ? format(parseISO(iso), 'HH:mm') : '—');
 
 export const fmtDate = (iso?: string | null): string =>
-  iso ? format(parseISO(iso), 'd MMMM', { locale: faIR }) : '—';
+  iso ? format(parseISO(iso), 'd MMMM', { locale: dateFnsLocale() }) : '—';
 
 export const fmtDateTime = (iso?: string | null): string =>
-  iso ? format(parseISO(iso), 'd MMM، HH:mm', { locale: faIR }) : '—';
+  iso
+    ? format(parseISO(iso), currentLang() === 'en' ? 'd MMM, HH:mm' : 'd MMM، HH:mm', { locale: dateFnsLocale() })
+    : '—';
 
-export const fmtWeekday = (date: Date): string => new Intl.DateTimeFormat('fa-IR', { weekday: 'long' }).format(date);
+export const fmtWeekday = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { weekday: 'long' }).format(date);
 
-export const fmtDayNumber = (date: Date): string => new Intl.DateTimeFormat('fa-IR', { day: 'numeric' }).format(date);
+export const fmtDayNumber = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { day: 'numeric' }).format(date);
 
 export const fmtLongDate = (date: Date): string =>
-  new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
+  new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
 
 export const fmtMonthYear = (date: Date): string =>
-  new Intl.DateTimeFormat('fa-IR', { month: 'long', year: 'numeric' }).format(date);
+  new Intl.DateTimeFormat(intlLocale(), { month: 'long', year: 'numeric' }).format(date);
 
 export function relativeDay(iso?: string | null): string {
-  if (!iso) return 'بدون موعد';
+  if (!iso) return i18n.t('common.noDue');
   const date = parseISO(iso);
-  if (isToday(date)) return 'امروز';
-  if (isTomorrow(date)) return 'فردا';
+  if (isToday(date)) return i18n.t('common.today');
+  if (isTomorrow(date)) return i18n.t('common.tomorrow');
   return fmtDate(iso);
 }
 
-export const minutesLabel = (minutes?: number | null): string => (minutes ? `${minutes} دقیقه` : '—');
+export const minutesLabel = (minutes?: number | null): string =>
+  minutes ? i18n.t('common.minutes', { value: minutes }) : '—';
+
+/** Human duration used by the aggregate calendar views. */
+export const durationLabel = (minutes: number): string =>
+  minutes >= 60
+    ? i18n.t('common.hoursShort', { value: Math.round(minutes / 60) })
+    : i18n.t('common.minutes', { value: minutes });
 
 export const toLocalInput = (date: Date): string => {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -72,45 +89,66 @@ export const endOfDay = (date: Date): Date => {
 export const sameDay = (a: Date, b: Date): boolean =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-export const STATUS_LABELS: Record<string, string> = {
-  INBOX: 'صندوق ورودی',
-  READY: 'آماده',
-  SCHEDULED: 'زمان‌بندی‌شده',
-  IN_PROGRESS: 'در حال انجام',
-  COMPLETED: 'انجام‌شده',
-  BLOCKED: 'مسدود',
-  STUCK: 'متوقف',
-  CANCELED: 'لغو‌شده',
-  ARCHIVED: 'بایگانی',
-};
+/* ------------------------------------------------------------------ */
+/* Enum label helpers — translated at call time so a language switch  */
+/* re-renders them (every caller is a React component).               */
+/* ------------------------------------------------------------------ */
 
-export const ENTRY_LABELS: Record<EntryType, string> = {
-  FIXED_COMMITMENT: 'تعهد ثابت',
-  FLEXIBLE_ACTIVITY: 'فعالیت شناور',
-  PROTECTED_TIME: 'زمان محافظت‌شده',
-  SHARED_COMMITMENT: 'تعهد مشترک',
-};
+export const STATUS_KEYS: TaskStatus[] = [
+  'INBOX',
+  'READY',
+  'SCHEDULED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'BLOCKED',
+  'STUCK',
+  'CANCELED',
+  'ARCHIVED',
+];
+
+export const ENTRY_TYPES: EntryType[] = [
+  'FIXED_COMMITMENT',
+  'FLEXIBLE_ACTIVITY',
+  'PROTECTED_TIME',
+  'SHARED_COMMITMENT',
+];
+
+export const FAMILY_KEYS: LabelFamily[] = [
+  'SUBJECT',
+  'PROJECT',
+  'CONTEXT',
+  'ENERGY',
+  'TIME',
+  'PRIORITY',
+  'BEHAVIORAL',
+  'PERSONAL',
+  'CUSTOM',
+];
+
+export const statusLabel = (status: string): string => i18n.t(`status.${status}`, { defaultValue: status });
+export const entryLabel = (type: string): string => i18n.t(`entry.${type}`, { defaultValue: type });
+export const priorityLabel = (priority: string): string => i18n.t(`priority.${priority}`, { defaultValue: priority });
+export const energyLabel = (energy: string): string => i18n.t(`energy.${energy}`, { defaultValue: energy });
+export const familyLabel = (family: string): string => i18n.t(`family.${family}`, { defaultValue: family });
+export const eventStatusLabel = (status: string): string => i18n.t(`eventStatus.${status}`, { defaultValue: status });
+export const changeStatusLabel = (status: string): string => i18n.t(`changeStatus.${status}`, { defaultValue: status });
+export const triggerLabel = (trigger: string): string => i18n.t(`trigger.${trigger}`, { defaultValue: trigger });
+export const changeTypeLabel = (type: string): string => i18n.t(`changeType.${type}`, { defaultValue: type });
+export const timeOfDayLabel = (key: string): string => i18n.t(`timeOfDay.${key}`, { defaultValue: key });
+export const originLabel = (origin: string): string => i18n.t(`origin.${origin}`, { defaultValue: origin });
+export const decisionLabel = (decision: string): string => i18n.t(`decision.${decision}`, { defaultValue: decision });
+export const privacyLabel = (level: string): string => i18n.t(`privacy.${level}`, { defaultValue: level });
+export const templateLabel = (template: string): string => i18n.t(`template.${template}`, { defaultValue: template });
+export const entityTypeLabel = (type: string): string => i18n.t(`entityType.${type}`, { defaultValue: type });
+export const seasonLabel = (season: string): string => i18n.t(`seasons.${season}`, { defaultValue: season });
+export const weatherLabel = (key: string): string =>
+  i18n.t(`weather.${key.replace('weather.', '')}`, { defaultValue: key });
 
 export const ENTRY_TONES: Record<EntryType, 'brand' | 'green' | 'amber' | 'violet'> = {
   FIXED_COMMITMENT: 'brand',
   FLEXIBLE_ACTIVITY: 'green',
   PROTECTED_TIME: 'amber',
   SHARED_COMMITMENT: 'violet',
-};
-
-export const PRIORITY_LABELS: Record<PriorityLevel, string> = { LOW: 'کم', MEDIUM: 'متوسط', HIGH: 'زیاد' };
-export const ENERGY_LABELS: Record<EnergyLevel, string> = { LOW: 'انرژی کم', MEDIUM: 'انرژی متوسط', HIGH: 'انرژی زیاد' };
-
-export const FAMILY_LABELS: Record<LabelFamily, string> = {
-  SUBJECT: 'موضوعی',
-  PROJECT: 'پروژه‌ای',
-  CONTEXT: 'زمینه‌ای',
-  ENERGY: 'انرژی',
-  TIME: 'زمانی',
-  PRIORITY: 'اولویتی',
-  BEHAVIORAL: 'رفتاری',
-  PERSONAL: 'شخصی',
-  CUSTOM: 'سفارشی',
 };
 
 export const FAMILY_COLORS: Record<LabelFamily, string> = {
@@ -123,48 +161,6 @@ export const FAMILY_COLORS: Record<LabelFamily, string> = {
   BEHAVIORAL: '#06B6D4',
   PERSONAL: '#EC4899',
   CUSTOM: '#6B7280',
-};
-
-export const EVENT_STATUS_LABELS: Record<string, string> = {
-  SUGGESTED: 'پیشنهادی',
-  TENTATIVE: 'احتمالی',
-  CONFIRMED: 'قطعی',
-  IN_PROGRESS: 'در جریان',
-  COMPLETED: 'انجام‌شده',
-  CANCELED: 'لغو‌شده',
-  ARCHIVED: 'بایگانی',
-};
-
-export const CHANGE_STATUS_LABELS: Record<string, string> = {
-  PROPOSED: 'پیشنهاد',
-  AUTO_APPROVED: 'تأیید خودکار',
-  PENDING_USER: 'در انتظار تو',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  APPLIED: 'اعمال‌شده',
-};
-
-export const TRIGGER_LABELS: Record<string, string> = {
-  DELAY: 'تأخیر',
-  CANCEL: 'لغو',
-  RESCHEDULE: 'زمان‌بندی مجدد',
-  CAPACITY_CHANGE: 'تغییر ظرفیت',
-  USER_REQUEST: 'درخواست من',
-};
-
-export const CHANGE_TYPE_LABELS: Record<string, string> = {
-  MOVE: 'جابه‌جایی',
-  RESCHEDULE: 'زمان‌بندی مجدد',
-  SPLIT: 'تقسیم',
-  DELETE: 'حذف',
-  INSERT: 'افزودن',
-};
-
-export const TIME_OF_DAY_LABELS: Record<string, string> = {
-  morning: 'صبح',
-  afternoon: 'بعدازظهر',
-  evening: 'عصر',
-  night: 'شب',
 };
 
 export const num = (value: number | string | null | undefined): number | null => {

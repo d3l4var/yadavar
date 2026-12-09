@@ -9,7 +9,7 @@ describe('TasksService', () => {
   let service: TasksService;
   let prisma: PrismaMock;
   let labels: { labelsFor: jest.Mock; assignMany: jest.Mock; replaceMany: jest.Mock };
-  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock };
+  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; resolveBlockFor: jest.Mock };
 
   const USER = '11111111-1111-1111-1111-111111111111';
   const TASK = '22222222-2222-2222-2222-222222222222';
@@ -21,7 +21,7 @@ describe('TasksService', () => {
       assignMany: jest.fn().mockResolvedValue(undefined),
       replaceMany: jest.fn().mockResolvedValue(undefined),
     };
-    calendar = { createEntry: jest.fn(), getEntry: jest.fn() };
+    calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null) };
     service = new TasksService(prisma as never, labels as never, calendar as never);
   });
 
@@ -170,6 +170,71 @@ describe('TasksService', () => {
       await service.nextActions(USER, {});
       const where = prisma.tasks.findMany.mock.calls[0][0].where;
       expect(JSON.stringify(where.status)).not.toContain('COMPLETED');
+    });
+  });
+
+  describe('block membership (auto-attach by time)', () => {
+    it('files a new task under the block covering its due date', async () => {
+      const due = new Date('2026-12-09T10:30:00Z');
+      calendar.resolveBlockFor.mockResolvedValue({ id: 'block-1' });
+      prisma.tasks.create.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX' });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.create(USER, { title: 'کار', due_date: due });
+
+      expect(calendar.resolveBlockFor).toHaveBeenCalledWith(USER, due);
+      expect(prisma.tasks.create.mock.calls[0][0].data.scheduled_slot_id).toBe('block-1');
+    });
+
+    it('honours an explicit block_id over the time-based guess', async () => {
+      calendar.resolveBlockFor.mockResolvedValue({ id: 'auto-block' });
+      prisma.tasks.create.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX' });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.create(USER, { title: 'کار', due_date: new Date(), block_id: 'chosen-block' });
+
+      expect(calendar.resolveBlockFor).not.toHaveBeenCalled();
+      expect(prisma.tasks.create.mock.calls[0][0].data.scheduled_slot_id).toBe('chosen-block');
+    });
+
+    it('detaches a task when block_id is null', async () => {
+      prisma.tasks.create.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX' });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.create(USER, { title: 'کار', due_date: new Date(), block_id: null });
+
+      expect(prisma.tasks.create.mock.calls[0][0].data.scheduled_slot_id).toBeNull();
+    });
+
+    it('re-files a task when its time moves into another block', async () => {
+      const moved = new Date('2026-12-10T14:00:00Z');
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'INBOX', due_date: new Date('2026-12-09T10:00:00Z') })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
+      prisma.tasks.findMany.mockResolvedValue([]);
+      calendar.resolveBlockFor.mockResolvedValue({ id: 'block-2' });
+
+      await service.update(USER, TASK, { due_date: moved });
+
+      expect(calendar.resolveBlockFor).toHaveBeenCalledWith(USER, moved);
+      expect(prisma.tasks.update.mock.calls[0][0].data.scheduled_slot_id).toBe('block-2');
+    });
+
+    it('leaves the block untouched when only the title changes', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'INBOX', scheduled_slot_id: 'block-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار جدید', status: 'INBOX' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.update(USER, TASK, { title: 'کار جدید' });
+
+      expect(calendar.resolveBlockFor).not.toHaveBeenCalled();
+      expect(prisma.tasks.update.mock.calls[0][0].data.scheduled_slot_id).toBeUndefined();
     });
   });
 

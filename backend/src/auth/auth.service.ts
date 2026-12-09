@@ -157,10 +157,17 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
     if (payload.type !== 'refresh' || !payload.jti) throw new UnauthorizedException('Invalid refresh token');
+
     const key = `${REFRESH_PREFIX}${payload.sub}:${payload.jti}`;
-    const stored = await this.redis.get(key);
-    if (!stored) throw new UnauthorizedException('Refresh token revoked');
-    await this.redis.del(key); // rotation: single use
+    // GETDEL is atomic: exactly one concurrent request can consume the token.
+    const consumed = await this.redis.takeOnce(key);
+    if (!consumed) {
+      // A validly signed token that is no longer stored means it was already
+      // rotated — treat it as theft and revoke every session for that user.
+      await this.redis.deleteByPattern(`${REFRESH_PREFIX}${payload.sub}:*`).catch(() => 0);
+      throw new UnauthorizedException('Refresh token already used; all sessions revoked');
+    }
+
     const user = await this.prisma.users.findUnique({ where: { id: payload.sub } });
     if (!user || user.deleted_at) throw new UnauthorizedException('User not found');
     return this.issueTokens(user);

@@ -205,7 +205,9 @@ export function ThemeProvider({ children, initialPreferences }: { children: Reac
       /* storage may be unavailable (private mode) — the in-memory choice still applies */
     }
     // Server-side persistence is best-effort: a failure must not break the UI.
-    void patch('/users/me', { preferences: next }).catch(() => undefined);
+    // Merge with the current preferences so the language choice is preserved.
+    const preferences = (useAuth.getState().user?.preferences ?? {}) as Record<string, unknown>;
+    void patch('/users/me', { preferences: { ...preferences, ...next } }).catch(() => undefined);
   }, []);
 
   const setMode = useCallback(

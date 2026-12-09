@@ -1,0 +1,60 @@
+import { test } from '@playwright/test';
+
+/**
+ * Contrast audit: walks the DOM, computes the effective background of every
+ * text node and reports pairs below WCAG AA (4.5:1, or 3:1 for large text).
+ */
+test('contrast audit', async ({ page }) => {
+  for (const theme of ['light', 'dark']) {
+    await page.goto('/settings');
+    await page.getByRole('button', { name: theme === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
+    for (const route of ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/planning']) {
+      await page.goto(route);
+      await page.waitForTimeout(900);
+      const violations = await page.evaluate(() => {
+        const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+        const lum = ([r, g, b]: number[]) => {
+          const f = (v: number) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const bgOf = (el: Element | null): number[] => {
+          let node: Element | null = el;
+          while (node) {
+            const bg = getComputedStyle(node).backgroundColor;
+            const parts = parse(bg);
+            if (parts.length >= 3 && (parts[3] ?? 1) > 0.5) return parts.slice(0, 3);
+            node = node.parentElement;
+          }
+          return [255, 255, 255];
+        };
+        const out: Array<{ text: string; ratio: number; fg: string; bg: string }> = [];
+        document.querySelectorAll('body *').forEach((el) => {
+          const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 1);
+          if (!hasText) return;
+          const style = getComputedStyle(el);
+          if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) < 0.6) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+          const fg = parse(style.color).slice(0, 3);
+          const bg = bgOf(el);
+          const l1 = lum(fg);
+          const l2 = lum(bg);
+          const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          const size = parseFloat(style.fontSize);
+          const bold = Number(style.fontWeight) >= 600;
+          const large = size >= 24 || (size >= 18.66 && bold);
+          const min = large ? 3 : 4.5;
+          if (ratio < min) out.push({ text: (el.textContent ?? '').trim().slice(0, 40), ratio: Math.round(ratio * 100) / 100, fg: style.color, bg: `rgb(${bg.join(',')})` });
+        });
+        return out;
+      });
+      if (violations.length) {
+        console.log(`\n[${theme}] ${route} — ${violations.length} violations`);
+        for (const v of violations.slice(0, 6)) console.log(`   ${v.ratio}:1  "${v.text}"  ${v.fg} on ${v.bg}`);
+      }
+    }
+  }
+});

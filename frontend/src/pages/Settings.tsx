@@ -1,24 +1,27 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, errorMessage, get, patch } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
+import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningProfile, User } from '../lib/types';
 
 export default function Settings() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const { user, setUser, clear } = useAuth();
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<User>('/users/me') });
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => get<PlanningProfile[]>('/calendar/planning-profiles') });
-  const [form, setForm] = useState({ display_name: '', timezone: 'Asia/Tehran', locale: 'fa' });
+  const [form, setForm] = useState({ display_name: '', timezone: 'Asia/Tehran' });
 
   useEffect(() => {
-    if (me.data) setForm({ display_name: me.data.display_name ?? '', timezone: me.data.timezone, locale: me.data.locale });
+    if (me.data) setForm({ display_name: me.data.display_name ?? '', timezone: me.data.timezone });
   }, [me.data?.id]);
 
   const save = useMutation({
@@ -26,7 +29,7 @@ export default function Settings() {
     onSuccess: (updated) => {
       setUser(updated);
       void queryClient.invalidateQueries({ queryKey: ['me'] });
-      notify('پروفایل ذخیره شد.', 'success');
+      notify(t('settings.savedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -35,7 +38,7 @@ export default function Settings() {
     mutationFn: (id: string) => patch<PlanningProfile>(`/calendar/planning-profiles/${id}`, { is_active: true }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] });
-      notify('پروفایل فعال شد.', 'success');
+      notify(t('settings.activatedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -47,40 +50,32 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHeader title="تنظیمات" subtitle="پروفایل، سبک برنامه‌ریزی و اتصال" />
+      <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card p-5">
-          <h2 className="mb-3 section-title">پروفایل</h2>
+          <h2 className="mb-3 section-title">{t('settings.profile')}</h2>
           {me.isLoading ? (
             <LoadingBlock />
           ) : me.isError ? (
             <ErrorState message={errorMessage(me.error)} onRetry={() => void me.refetch()} />
           ) : (
             <div className="space-y-3">
-              <Field label="ایمیل">
+              <Field label={t('settings.email')}>
                 <input className="input" value={me.data?.email ?? user?.email ?? ''} disabled dir="ltr" />
               </Field>
-              <Field label="نام نمایشی">
+              <Field label={t('settings.displayName')}>
                 <input className="input" value={form.display_name} onChange={(event) => setForm({ ...form, display_name: event.target.value })} />
               </Field>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="منطقه زمانی">
-                  <input className="input" value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} dir="ltr" />
-                </Field>
-                <Field label="زبان">
-                  <select className="input" value={form.locale} onChange={(event) => setForm({ ...form, locale: event.target.value })}>
-                    <option value="fa">فارسی</option>
-                    <option value="en">English</option>
-                  </select>
-                </Field>
-              </div>
+              <Field label={t('settings.timezone')}>
+                <input className="input" value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} dir="ltr" />
+              </Field>
               <div className="flex items-center gap-2">
                 <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending} type="button">
-                  ذخیره
+                  {t('settings.save')}
                 </button>
                 <button className="btn-ghost" onClick={logout} type="button">
-                  <LogOut size={15} /> خروج
+                  <LogOut size={15} /> {t('settings.logout')}
                 </button>
               </div>
             </div>
@@ -88,7 +83,7 @@ export default function Settings() {
         </section>
 
         <section className="card p-5">
-          <h2 className="mb-3 section-title">پروفایل‌های برنامه‌ریزی</h2>
+          <h2 className="mb-3 section-title">{t('settings.planningProfiles')}</h2>
           {profiles.isLoading ? (
             <LoadingBlock />
           ) : profiles.isError ? (
@@ -100,10 +95,10 @@ export default function Settings() {
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium">{profile.name}</p>
                     {profile.is_active ? (
-                      <Badge tone="green">فعال</Badge>
+                      <Badge tone="green">{t('settings.active')}</Badge>
                     ) : (
                       <button className="btn-ghost px-2 py-1 text-xs" onClick={() => activate.mutate(profile.id)} type="button">
-                        فعال کن
+                        {t('settings.activate')}
                       </button>
                     )}
                   </div>
@@ -133,16 +128,17 @@ export default function Settings() {
         </section>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <AppearanceSettings />
+        <LanguageSettings />
       </div>
 
       <section className="card mt-4 p-5">
-        <h2 className="mb-2 section-title">اتصال API</h2>
+        <h2 className="mb-2 section-title">{t('settings.apiConnection')}</h2>
         <p className="text-xs text-ink-500">
-          آدرس پایه: <code dir="ltr" className="rounded bg-ink-50 px-1 py-0.5">{API_BASE}</code>
+          {t('settings.baseUrl')} <code dir="ltr" className="rounded bg-ink-50 px-1 py-0.5">{API_BASE}</code>
         </p>
-        <p className="mt-1 text-[11px] text-ink-400">برای تغییر، متغیر محیطی VITE_API_BASE_URL را هنگام build تنظیم کن.</p>
+        <p className="mt-1 text-[11px] text-ink-400">{t('settings.apiHint')}</p>
       </section>
     </div>
   );

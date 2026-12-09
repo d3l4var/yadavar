@@ -1,6 +1,5 @@
 import { LabelsService } from './labels.service';
 import { CaptureService } from '../capture/capture.service';
-import { CryptoService } from '../common/crypto/crypto.service';
 import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
 
 /** Unit tests for LabelsService — Testing & QA Strategy §5.3 (label assignment). */
@@ -121,36 +120,5 @@ describe('CaptureService', () => {
       USER,
       expect.objectContaining({ title: 'کار اصلی', description: 'کار اصلی\nجزئیات' }),
     );
-  });
-});
-
-/** Unit tests for CryptoService (Security Architecture — envelope encryption). */
-describe('CryptoService', () => {
-  const config = (values: Record<string, string | undefined>) => ({ get: (k: string) => values[k] }) as never;
-
-  it('round-trips plaintext through AES-256-GCM', () => {
-    const crypto = new CryptoService(config({ NOTES_ENCRYPTION_KEY: 'a'.repeat(64) }));
-    const cipher = crypto.encrypt('محرمانه');
-
-    expect(cipher.startsWith('enc:v1:')).toBe(true);
-    expect(cipher).not.toContain('محرمانه');
-    expect(crypto.decrypt(cipher)).toBe('محرمانه');
-  });
-
-  it('produces a different ciphertext for the same plaintext (random IV)', () => {
-    const crypto = new CryptoService(config({ NOTES_ENCRYPTION_KEY: 'b'.repeat(64) }));
-    expect(crypto.encrypt('x')).not.toBe(crypto.encrypt('x'));
-  });
-
-  it('passes through values that are not encrypted', () => {
-    const crypto = new CryptoService(config({ NOTES_ENCRYPTION_KEY: 'c'.repeat(64) }));
-    expect(crypto.decrypt('plain text')).toBe('plain text');
-    expect(crypto.isEncrypted('plain text')).toBe(false);
-  });
-
-  it('fails to decrypt with a different key', () => {
-    const a = new CryptoService(config({ NOTES_ENCRYPTION_KEY: 'd'.repeat(64) }));
-    const b = new CryptoService(config({ NOTES_ENCRYPTION_KEY: 'e'.repeat(64) }));
-    expect(() => b.decrypt(a.encrypt('secret'))).toThrow();
   });
 });

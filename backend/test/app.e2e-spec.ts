@@ -167,7 +167,7 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.data.content).toBe('راز مهم: کد کیف پول');
 
       const row = await prisma.notes.findUnique({ where: { id: noteId } });
-      expect(row!.content.startsWith('enc:v1:')).toBe(true);
+      expect(row!.content.startsWith('enc:v2:')).toBe(true);
       expect(row!.content).not.toContain('کیف پول');
       expect(row!.ai_analysis_enabled).toBe(false);
 
@@ -404,11 +404,15 @@ describe('Yadavar API (e2e)', () => {
     });
 
     it('refuses to undo the same change set twice', async () => {
+      // Own session: the undo path must not depend on tokens issued by earlier tests.
+      const session = await request(http).post('/api/v1/auth/login').send({ email, password: 'Passw0rd!123' }).expect(200);
+      const ownAuth = { Authorization: `Bearer ${session.body.data.access_token}` };
+      const ownCalendars = await request(http).get('/api/v1/calendar/calendars').set(ownAuth).expect(200);
       const entry = await request(http)
         .post('/api/v1/calendar/entries')
-        .set(auth())
+        .set(ownAuth)
         .send({
-          calendar_id: calendarId,
+          calendar_id: ownCalendars.body.data[0].id,
           entry_type: 'FLEXIBLE_ACTIVITY',
           title: 'بلوک بازگردانی',
           start_at: new Date(Date.now() + 3 * 36e5).toISOString(),
@@ -417,12 +421,14 @@ describe('Yadavar API (e2e)', () => {
         .expect(201);
       const cs = await request(http)
         .post('/api/v1/planning/generate-change-set')
-        .set(auth())
+        .set(ownAuth)
         .send({ trigger_type: 'DELAY', context: { delay_minutes: 15 } })
         .expect(201);
-      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/apply-auto`).set(auth()).expect(201);
-      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(201);
-      const second = await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(409);
+      // Explicit approval: a proposal that conflicts with another commitment is
+      // deliberately not AUTO_APPROVED any more (Autonomy Gateway §9).
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/approve`).set(ownAuth).send({}).expect(201);
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(ownAuth).expect(201);
+      const second = await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(ownAuth).expect(409);
       expect(second.body.error.code).toBe('CONFLICT_STATUS');
       void entry;
     });

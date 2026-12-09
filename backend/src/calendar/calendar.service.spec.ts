@@ -25,6 +25,9 @@ describe('CalendarService', () => {
   beforeEach(() => {
     prisma = prismaMock();
     labels = { labelsFor: jest.fn().mockResolvedValue(new Map()), replaceMany: jest.fn(), assignMany: jest.fn() };
+    // Block membership queries (attached task/note counts) run on every read.
+    prisma.tasks.findMany.mockResolvedValue([]);
+    prisma.entity_relations.findMany.mockResolvedValue([]);
     service = new CalendarService(prisma as never, labels as never);
   });
 

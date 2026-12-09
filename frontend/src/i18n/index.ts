@@ -1,0 +1,92 @@
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import fa from './locales/fa';
+import en from './locales/en';
+import ar from './locales/ar';
+
+export const LANGS = ['fa', 'en', 'ar'] as const;
+export type Lang = (typeof LANGS)[number];
+
+export const LANG_STORAGE_KEY = 'yadavar.lang';
+
+export const LANG_DIR: Record<Lang, 'rtl' | 'ltr'> = {
+  fa: 'rtl',
+  en: 'ltr',
+  ar: 'rtl',
+};
+
+/** Intl locale used for dates and numbers. */
+export const INTL_LOCALE: Record<Lang, string> = {
+  fa: 'fa-IR',
+  en: 'en-US',
+  ar: 'ar',
+};
+
+export function isLang(value: unknown): value is Lang {
+  return typeof value === 'string' && (LANGS as readonly string[]).includes(value);
+}
+
+/** The active language, coerced to a supported value. */
+export function currentLang(): Lang {
+  return isLang(i18n.language) ? i18n.language : 'fa';
+}
+
+/** Intl locale for the active language. */
+export function intlLocale(): string {
+  return INTL_LOCALE[currentLang()];
+}
+
+function storedUserLanguage(): Lang | null {
+  try {
+    const raw = localStorage.getItem('yadavar-auth');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { state?: { user?: { preferences?: { language?: unknown } } } };
+    const value = parsed?.state?.user?.preferences?.language;
+    return isLang(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolution order: localStorage (`yadavar.lang`) → user preference
+ * (`preferences.language`, read from the persisted auth store) →
+ * navigator.language → 'fa'.
+ */
+export function detectLanguage(): Lang {
+  try {
+    const stored = localStorage.getItem(LANG_STORAGE_KEY);
+    if (isLang(stored)) return stored;
+  } catch {
+    /* storage may be unavailable */
+  }
+  const userLang = storedUserLanguage();
+  if (userLang) return userLang;
+  const navigatorLang = (typeof navigator !== 'undefined' ? navigator.language : '').slice(0, 2).toLowerCase();
+  if (isLang(navigatorLang)) return navigatorLang;
+  return 'fa';
+}
+
+/** Reflect the language on <html> so RTL/LTR and screen readers follow it. */
+export function applyDocumentLanguage(lang: Lang): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = LANG_DIR[lang];
+}
+
+void i18n.use(initReactI18next).init({
+  resources: {
+    fa: { translation: fa },
+    en: { translation: en },
+    ar: { translation: ar },
+  },
+  lng: detectLanguage(),
+  fallbackLng: 'fa',
+  supportedLngs: LANGS,
+  interpolation: { escapeValue: false },
+  returnNull: false,
+});
+
+applyDocumentLanguage(currentLang());
+
+export default i18n;

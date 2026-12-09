@@ -1,4 +1,5 @@
 import { useAuth } from '../store/auth';
+import i18n from '../i18n';
 import type { ApiErrorBody, PaginationMeta, TokenPair } from './types';
 
 /**
@@ -89,7 +90,7 @@ async function request<T>(path: string, init: RequestInit, allowRetry = true): P
   try {
     res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch {
-    throw new ApiError('NETWORK_ERROR', 'ارتباط با سرور برقرار نشد. اتصال شبکه را بررسی کن.', 0);
+    throw new ApiError('NETWORK_ERROR', i18n.t('errors.network'), 0);
   }
 
   if (res.status === 401 && allowRetry && useAuth.getState().refreshToken) {
@@ -105,7 +106,7 @@ async function request<T>(path: string, init: RequestInit, allowRetry = true): P
     if (isErrorEnvelope(body)) {
       throw new ApiError(body.error.code, body.error.message, res.status, body.error.details);
     }
-    throw new ApiError('HTTP_ERROR', `خطای سرور (${res.status})`, res.status);
+    throw new ApiError('HTTP_ERROR', i18n.t('errors.server', { status: res.status }), res.status);
   }
 
   if (isSuccessEnvelope<T>(body)) return body.data;
@@ -154,5 +155,5 @@ export const del = apiDelete;
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
-  return 'خطای نامشخص';
+  return i18n.t('errors.unknown');
 }

@@ -7,7 +7,7 @@ describe('NotesService', () => {
   let prisma: PrismaMock;
   let labels: { labelsFor: jest.Mock; assignMany: jest.Mock };
   let crypto: { encrypt: jest.Mock; decrypt: jest.Mock; isEncrypted: jest.Mock };
-  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock };
+  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; attachItem: jest.Mock; attachNoteByTime: jest.Mock };
   let tasks: { create: jest.Mock };
 
   const USER = '11111111-1111-1111-1111-111111111111';
@@ -21,8 +21,10 @@ describe('NotesService', () => {
       decrypt: jest.fn((v: string) => v.replace('enc:v1:stub:', '')),
       isEncrypted: jest.fn((v: string) => typeof v === 'string' && v.startsWith('enc:v1:')),
     };
-    calendar = { createEntry: jest.fn(), getEntry: jest.fn() };
+    calendar = { createEntry: jest.fn(), getEntry: jest.fn(), attachItem: jest.fn(), attachNoteByTime: jest.fn() };
     tasks = { create: jest.fn() };
+    prisma.entity_relations.findMany.mockResolvedValue([]);
+    prisma.calendar_entries.findMany.mockResolvedValue([]);
     service = new NotesService(prisma as never, labels as never, crypto as never, calendar as never, tasks as never);
   });
 

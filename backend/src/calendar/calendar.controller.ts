@@ -6,9 +6,11 @@ import {
   PlanningProfileCreateSchema,
   PlanningProfileUpdateSchema,
   RecurrencePatternCreateSchema,
+  BlockAttachSchema,
 } from './calendar.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { AppError } from '../common/http/app-error';
 
 @Controller('calendar')
 export class CalendarController {
@@ -42,6 +44,36 @@ export class CalendarController {
   @Get('entries/:id')
   getEntry(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.calendar.getEntry(user.userId, id);
+  }
+
+  /** Tasks and notes attached to a block. */
+  @Get('entries/:id/items')
+  items(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.calendar.itemsForEntry(user.userId, id);
+  }
+
+  /** Attach a task or note to a block. */
+  @Post('entries/:id/attach')
+  attach(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(BlockAttachSchema)) body: { entity_type: 'TASK' | 'NOTE'; entity_id: string },
+  ) {
+    return this.calendar.attachItem(user.userId, id, body.entity_type, body.entity_id);
+  }
+
+  /** Detach a task or note from a block without deleting the item. */
+  @Delete('entries/:id/attach')
+  detach(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query('entity_type') entityType: 'TASK' | 'NOTE',
+    @Query('entity_id') entityId: string,
+  ) {
+    if (!['TASK', 'NOTE'].includes(entityType) || !entityId) {
+      throw AppError.validation('entity_type (TASK|NOTE) and entity_id are required');
+    }
+    return this.calendar.detachItem(user.userId, id, entityType, entityId);
   }
 
   @Patch('entries/:id')

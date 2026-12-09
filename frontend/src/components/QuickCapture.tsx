@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Zap } from 'lucide-react';
 import { Modal, useToast } from './ui';
 import { errorMessage, post } from '../lib/api';
 import type { CaptureResponse } from '../lib/types';
 
 export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const [content, setContent] = useState('');
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -30,8 +32,8 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
       setError(null);
       onClose();
       const isTask = result.entity_type === 'TASK';
-      notify(isTask ? 'به وظایف اضافه شد.' : 'در یادداشت‌ها ذخیره شد.', 'success', {
-        label: 'مشاهده',
+      notify(isTask ? t('quickCapture.addedTask') : t('quickCapture.savedNote'), 'success', {
+        label: t('quickCapture.view'),
         onClick: () =>
           navigate(isTask ? `/tasks?task=${result.entity_id}` : `/notes?note=${result.entity_id}`),
       });
@@ -42,7 +44,7 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
   const submit = () => {
     const value = content.trim();
     if (!value) {
-      setError('یک چیز بنویس — فقط همین.');
+      setError(t('quickCapture.emptyError'));
       inputRef.current?.focus();
       return;
     }
@@ -50,14 +52,14 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="ثبت سریع">
+    <Modal open={open} onClose={onClose} title={t('quickCapture.title')}>
       <label className="block">
-        <span className="sr-only">متن ثبت سریع</span>
+        <span className="sr-only">{t('a11y.captureText')}</span>
         <textarea
           ref={inputRef}
           data-autofocus
           className="input min-h-[120px] resize-none text-base leading-7"
-          placeholder="هر چیزی در ذهن داری بنویس… (Enter برای ثبت، Shift+Enter خط جدید)"
+          placeholder={t('quickCapture.placeholder')}
           value={content}
           onChange={(event) => {
             setContent(event.target.value);
@@ -75,10 +77,10 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
       {error && <p className="mt-2 text-xs text-red-600" role="alert">{error}</p>}
       <div className="mt-3 flex items-center justify-between gap-2">
         <p id="capture-hint" className="text-[11px] leading-5 text-ink-400">
-          یک فیلد، بدون دسته‌بندی. متن کوتاه وظیفه می‌شود؛ متن بلند یادداشت.
+          {t('quickCapture.hint')}
         </p>
         <button className="btn-primary" onClick={submit} disabled={capture.isPending} type="button">
-          <Zap size={16} /> {capture.isPending ? 'در حال ثبت…' : 'ثبت'}
+          <Zap size={16} /> {capture.isPending ? t('quickCapture.submitting') : t('quickCapture.submit')}
         </button>
       </div>
     </Modal>

@@ -1,21 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { BatteryLow, CheckCircle2, Clock, Plus, Sparkles, Sun } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
 import { Badge, EmptyState, ErrorState, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import {
-  ENERGY_LABELS,
-  ENTRY_LABELS,
   ENTRY_TONES,
-  PRIORITY_LABELS,
-  TIME_OF_DAY_LABELS,
   endOfDay,
+  energyLabel,
+  entryLabel,
   fmtLongDate,
   fmtTime,
   minutesLabel,
   num,
+  priorityLabel,
   relativeDay,
   startOfDay,
+  timeOfDayLabel,
   toDateInput,
 } from '../lib/format';
 import type {
@@ -28,6 +29,7 @@ import type {
 } from '../lib/types';
 
 export default function Today() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const now = new Date();
@@ -52,7 +54,7 @@ export default function Today() {
     mutationFn: (id: string) => post<Task>(`/tasks/${id}/complete`, {}),
     onSuccess: () => {
       void queryClient.invalidateQueries();
-      notify('عالی! یک کار کوچک انجام شد.', 'success');
+      notify(t('today.doneToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -65,36 +67,36 @@ export default function Today() {
   return (
     <div>
       <PageHeader
-        title="امروز"
+        title={t('today.title')}
         subtitle={fmtLongDate(now)}
         actions={
           <Link to="/calendar" className="btn-soft">
-            <Plus size={16} /> افزودن به تقویم
+            <Plus size={16} /> {t('today.addToCalendar')}
           </Link>
         }
       />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <div className="card p-4">
-          <p className="text-xs text-ink-500">زمان آزاد امروز</p>
+          <p className="text-xs text-ink-500">{t('today.freeTime')}</p>
           <p className="mt-1 text-2xl font-bold">
             {Math.floor(freeMinutes / 60)}
-            <span className="text-sm font-normal text-ink-400"> ساعت</span>
+            <span className="text-sm font-normal text-ink-400"> {t('today.hourUnit')}</span>
           </p>
-          <p className="text-[11px] text-ink-400">{Math.round(freeMinutes % 60)} دقیقه باقی‌مانده</p>
+          <p className="text-[11px] text-ink-400">{t('today.minutesLeft', { count: Math.round(freeMinutes % 60) })}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs text-ink-500">کارهای سریع</p>
+          <p className="text-xs text-ink-500">{t('today.quickTasks')}</p>
           <p className="mt-1 text-2xl font-bold">{quickWins.data?.count ?? 0}</p>
-          <p className="text-[11px] text-ink-400">زیر ۲ دقیقه — همین حالا انجام بده</p>
+          <p className="text-[11px] text-ink-400">{t('today.underTwoMin')}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs text-ink-500">بلوک‌های امروز</p>
+          <p className="text-xs text-ink-500">{t('today.todayBlocks')}</p>
           <p className="mt-1 text-2xl font-bold">{entryList.length}</p>
           <p className="text-[11px] text-ink-400">
             {context.data?.time_context?.time_of_day
-              ? TIME_OF_DAY_LABELS[context.data.time_context.time_of_day] ?? 'امروز'
-              : 'برنامه روز'}
+              ? timeOfDayLabel(context.data.time_context.time_of_day) || t('today.title')
+              : t('today.dayPlan')}
           </p>
         </div>
       </div>
@@ -103,7 +105,7 @@ export default function Today() {
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <CheckCircle2 size={17} className="text-emerald-600" />
-            <h2 className="section-title">کارهای سریع (۲ دقیقه‌ای)</h2>
+            <h2 className="section-title">{t('today.quickWinsTitle')}</h2>
           </div>
           {quickWins.isLoading ? (
             <LoadingBlock />
@@ -118,7 +120,7 @@ export default function Today() {
                     className="h-4 w-4 accent-primary-500"
                     checked={false}
                     onChange={() => complete.mutate(task.id)}
-                    aria-label={`تکمیل ${task.title}`}
+                    aria-label={t('today.completeAria', { title: task.title })}
                   />
                   <Link to={`/tasks?task=${task.id}`} className="flex-1 truncate text-sm hover:underline">
                     {task.title}
@@ -128,14 +130,14 @@ export default function Today() {
               ))}
             </ul>
           ) : (
-            <EmptyState title="کار سریعی نیست" hint="هر چیزی زیر ۲ دقیقه اینجا ظاهر می‌شود." />
+            <EmptyState title={t('today.noQuickWins')} hint={t('today.noQuickWinsHint')} />
           )}
         </section>
 
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <Sun size={17} className="text-amber-500" />
-            <h2 className="section-title">برنامه امروز</h2>
+            <h2 className="section-title">{t('today.todayPlan')}</h2>
           </div>
           {entries.isLoading ? (
             <LoadingBlock />
@@ -149,17 +151,17 @@ export default function Today() {
                     {fmtTime(entry.start_at)}
                   </span>
                   <span className="flex-1 truncate text-sm">{entry.title}</span>
-                  <Badge tone={ENTRY_TONES[entry.entry_type]}>{ENTRY_LABELS[entry.entry_type]}</Badge>
+                  <Badge tone={ENTRY_TONES[entry.entry_type]}>{entryLabel(entry.entry_type)}</Badge>
                 </li>
               ))}
             </ul>
           ) : (
             <EmptyState
-              title="برنامه‌ای برای امروز نداری. آرامش!"
-              hint="یک بلوک تمرکز اضافه کن یا از ثبت سریع استفاده کن."
+              title={t('today.noPlan')}
+              hint={t('today.noPlanHint')}
               action={
                 <Link to="/calendar" className="btn-soft mt-2">
-                  تقویم
+                  {t('calendar.title')}
                 </Link>
               }
             />
@@ -169,7 +171,7 @@ export default function Today() {
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <Sparkles size={17} className="text-primary-600" />
-            <h2 className="section-title">اقدام‌های بعدی</h2>
+            <h2 className="section-title">{t('today.nextActions')}</h2>
           </div>
           {nextActions.isLoading ? (
             <LoadingBlock />
@@ -182,21 +184,21 @@ export default function Today() {
                   <Link to={`/tasks?task=${task.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">
                     {task.title}
                   </Link>
-                  {task.energy_level && <Badge tone="violet">{ENERGY_LABELS[task.energy_level]}</Badge>}
+                  {task.energy_level && <Badge tone="violet">{energyLabel(task.energy_level)}</Badge>}
                   {task.due_date && <Badge tone="amber">{relativeDay(task.due_date)}</Badge>}
-                  {task.user_priority && <Badge tone="ink">{PRIORITY_LABELS[task.user_priority]}</Badge>}
+                  {task.user_priority && <Badge tone="ink">{priorityLabel(task.user_priority)}</Badge>}
                 </li>
               ))}
             </ul>
           ) : (
-            <EmptyState title="اقدام بعدی‌ای ثبت نشده" hint="از ثبت سریع (Ctrl+K) استفاده کن." />
+            <EmptyState title={t('today.noNext')} hint={t('today.noNextHint')} />
           )}
         </section>
 
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <Clock size={17} className="text-ink-500" />
-            <h2 className="section-title">یادداشت روزانه</h2>
+            <h2 className="section-title">{t('today.dailyNote')}</h2>
           </div>
           {daily.isLoading ? (
             <LoadingBlock />
@@ -206,7 +208,7 @@ export default function Today() {
             <>
               <p className="line-clamp-6 whitespace-pre-wrap text-sm leading-7 text-ink-700">{daily.data?.content}</p>
               <Link to={`/notes?note=${daily.data?.id ?? ''}`} className="btn-ghost mt-3 px-2 text-xs">
-                باز کردن یادداشت‌ها ←
+                {t('today.openNotes')}
               </Link>
             </>
           )}
@@ -217,12 +219,12 @@ export default function Today() {
         <section className="card mt-5 p-5">
           <div className="mb-2 flex items-center gap-2">
             <BatteryLow size={17} className="text-violet-600" />
-            <h2 className="section-title">توزیع انرژی کارها</h2>
+            <h2 className="section-title">{t('today.energyDist')}</h2>
           </div>
           <div className="flex flex-wrap gap-2">
             {context.data.energy_distribution.map((item) => (
               <Badge key={item.energy_level ?? 'none'} tone="violet">
-                {item.energy_level ? ENERGY_LABELS[item.energy_level] : 'بدون سطح'}: {item.count}
+                {item.energy_level ? energyLabel(item.energy_level) : t('common.noLevel')}: {item.count}
               </Badge>
             ))}
           </div>
@@ -231,7 +233,7 @@ export default function Today() {
 
       {context.data?.priority_context?.upcoming_deadlines?.length ? (
         <section className="card mt-5 p-5">
-          <h2 className="mb-2 section-title">موعدهای نزدیک</h2>
+          <h2 className="mb-2 section-title">{t('today.upcomingDeadlines')}</h2>
           <ul className="space-y-1 text-sm">
             {context.data.priority_context.upcoming_deadlines.map((deadline) => (
               <li key={deadline.id} className="flex justify-between rounded-lg bg-ink-50 px-2 py-1.5">
@@ -245,7 +247,7 @@ export default function Today() {
 
       {num(context.data?.priority_context?.urgent_tasks_count) ? (
         <p className="mt-4 text-center text-[11px] text-ink-400">
-          {context.data?.priority_context.urgent_tasks_count} کار فوری تا پایان امروز — یکی را انتخاب کن، نه همه را.
+          {t('today.urgent', { count: context.data?.priority_context.urgent_tasks_count })}
         </p>
       ) : null}
     </div>

@@ -205,3 +205,11 @@ status) + متریک‌های پیش‌فرض Node — فقط از داخل کا
 `.github/workflows/ci.yml` → job `web-e2e`: PostgreSQL/Redis، اعمال DDL، seed،
 اجرای API، بیلد فرانت با `VITE_API_BASE_URL`، `vite preview` و Playwright؛ در صورت
 شکست، trace و گزارش آپلود می‌شود.
+
+### بهداشت رازها (Secrets)
+
+`frontend/e2e/.auth/user.json` شامل JWT نشست است و **نباید** کامیت شود
+(`.gitignore` آن را می‌گیرد؛ CI هم فقط در زمان اجرا می‌سازد). اگر به‌اشتباه کامیت شد:
+توکن‌های refresh را در Redis باطل کنید
+(`redis-cli --scan --pattern "yadavar:refresh:*" | xargs -r redis-cli del`) و تاریخ
+مخزن را اصلاح کنید — باطل‌کردن توکن، اثر واقعی افشا را از بین می‌برد.

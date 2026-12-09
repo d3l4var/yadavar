@@ -1,6 +1,6 @@
 # ۰۹ — مشخصات فنی، API و زیرساخت
 
-این پوشه شامل انتخاب تکنولوژی، طراحی API، زیرساخت و DevOps است.
+این پوشه شامل انتخاب تکنولوژی، طراحی API، شمای فیزیکی دیتابیس، قرارداد OpenAPI و زیرساخت است.
 
 ## اسناد موجود
 
@@ -10,13 +10,18 @@
 - [Technical Stack Selection v1.0](./Technical_Stack_Selection_v1.0.md) — انتخاب تکنولوژی با استدلال  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | Node.js + NestJS + PostgreSQL + React + React Native*
 
-## اسناد برنامه‌ریزی‌شده
+- [Physical Schema DDL v1.0](./Physical_Schema_DDL_v1.0.md) — شمای فیزیکی کامل PostgreSQL 16  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۳۱ جدول، ۳۵ ENUM، ~۶۰ ایندکس، تریگر حریم خصوصی، راهبرد Prisma Migrate*
 
-- Physical Schema (PostgreSQL DDL) v1.0 — شمای فیزیکی با DDL کامل
-- Security Architecture v1.0 — معماری امنیت تفصیلی
-- Infrastructure & Deployment v1.0 — زیرساخت و استقرار تفصیلی
-- Third-Party Integrations v1.0 — یکپارچگی با سرویس‌های بیرونی
-- OpenAPI/Swagger Specification — مستندات API قابل اجرا
+- [OpenAPI Specification 3.0.3](./openapi.yaml) — قرارداد اجرایی API  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۶۰+ operation، ۳۵ schema تایپ‌شده، ۲۴ enum، هم‌خوان با API Spec و DDL*
+
+> **نکته:** Security Architecture v1.0 در پوشه [۰۴_ARCHITECTURE](../04_ARCHITECTURE/Security_Architecture_v1.0.md) قرار دارد.
+
+## اسناد برنامه‌ریزی‌شده (آینده)
+
+- Infrastructure & Deployment v1.0 — زیرساخت و استقرار تفصیلی با IaC
+- Third-Party Integrations v1.0 — یکپارچگی با سرویس‌های بیرونی (تقویم ثالث، Discovery)
 
 ## Stack تکنولوژی تثبیت‌شده
 
@@ -25,7 +30,7 @@
 - **Framework:** NestJS 10.x
 - **ORM:** Prisma 5.x
 - **Validation:** Zod 3.x
-- **Auth:** JWT + Passport.js + argon2/bcrypt
+- **Auth:** JWT + Passport.js + argon2
 
 ### Frontend
 - **Web:** React 18 + TypeScript 5 + Vite
@@ -79,7 +84,15 @@
 | ADR-T03 | Frontend | React + React Native |
 | ADR-T04 | ORM | Prisma |
 
+## اهداف عملکرد شمای فیزیکی (از Physical Schema v1.0)
+
+| Query | هدف p95 |
+|---|---|
+| `GET /api/v1/calendar/{id}/entries?from&to` | < ۸۰ms |
+| `GET /api/v1/tasks/next-actions` | < ۱۰۰ms |
+| جست‌وجوی Note (pg_trgm) | < ۱۵۰ms |
+
 ## وضعیت
 
-- **مرحله فعلی:** تکمیل ۴ سند اصلی فاز ۲ (Architecture، Data Model، API، Stack)
-- **سند بعدی:** Physical Schema DDL یا Security Architecture
+- **مرحله فعلی:** تکمیل ۴ سند این پوشه (API، Stack، Physical Schema DDL، OpenAPI)
+- **گام بعدی:** توسعه MVP — پیاده‌سازی NestJS بر اساس OpenAPI + Prisma Schema از DDL

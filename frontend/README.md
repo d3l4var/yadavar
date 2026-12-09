@@ -14,17 +14,16 @@ The dev server proxies `/api` and `/health` to `VITE_PROXY_TARGET` (default `htt
 
 ## API base URL
 
-`VITE_API_BASE_URL` sets the origin of the API. Default: `http://127.0.0.1:3000`.
-The client appends `/api/v1`.
+`VITE_API_BASE_URL` sets the origin of the API. **Default: empty — same origin.**
+The client appends `/api/v1`, so the app works behind nginx in production and
+through the Vite dev proxy in development.
 
 ```bash
-# local backend
+# same-origin (default) — dev proxy or nginx handles /api
 npm run dev
+npm run build
 
-# live demo API
-VITE_API_BASE_URL=http://10.39.99.209:3000 npm run dev
-
-# production build against the live API
+# only when the API lives on another origin
 VITE_API_BASE_URL=http://10.39.99.209:3000 npm run build
 ```
 

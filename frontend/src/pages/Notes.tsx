@@ -143,7 +143,7 @@ export default function Notes() {
         content: draft?.content,
         privacy_level: draft?.privacy_level,
         template_type: draft?.template_type,
-        folder_id: draft?.folder_id || undefined,
+        folder_id: draft?.folder_id ? draft.folder_id : null,
       }),
     onSuccess: () => {
       void invalidate();

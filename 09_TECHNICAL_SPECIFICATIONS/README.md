@@ -5,16 +5,16 @@
 ## اسناد موجود
 
 - [API Specification v1.0](./API_Specification_v1.0.md) — طراحی REST API کامل  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۱۱ سرویس API، ۴ type Quick Capture، Change Set API*
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۱۱ سرویس API، ۴ type Quick Capture، Change Set API؛ همگام‌سازی کامل با openapi.yaml (۸۷ operation، ۶۴ مسیر)*
 
 - [Technical Stack Selection v1.0](./Technical_Stack_Selection_v1.0.md) — انتخاب تکنولوژی با استدلال  
   *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | Node.js + NestJS + PostgreSQL + React + React Native*
 
 - [Physical Schema DDL v1.0](./Physical_Schema_DDL_v1.0.md) — شمای فیزیکی کامل PostgreSQL 16  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۳۱ جدول، ۳۵ ENUM، ~۶۰ ایندکس، تریگر حریم خصوصی، راهبرد Prisma Migrate*
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۳۲ جدول دامنه + schema_migrations، ۳۳ ENUM، ۴۰ ایندکس، تریگر حریم خصوصی، راهبرد Prisma Migrate*
 
 - [OpenAPI Specification 3.0.3](./openapi.yaml) — قرارداد اجرایی API  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۶۰+ operation، ۳۵ schema تایپ‌شده، ۲۴ enum، هم‌خوان با API Spec و DDL*
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۸۷ operation، ۷۹ schema تایپ‌شده، ۱۱ تگ سرویس، هم‌خوان با API Spec و DDL؛ ممیزی YAML معتبر*
 
 > **نکته:** Security Architecture v1.0 در پوشه [۰۴_ARCHITECTURE](../04_ARCHITECTURE/Security_Architecture_v1.0.md) قرار دارد.
 
@@ -94,5 +94,5 @@
 
 ## وضعیت
 
-- **مرحله فعلی:** تکمیل ۴ سند این پوشه (API، Stack، Physical Schema DDL، OpenAPI)
+- **مرحله فعلی:** تکمیل ۴ سند این پوشه (API، Stack، Physical Schema DDL، OpenAPI) + ممیزی همگام‌سازی سه‌طرفه (md ↔ YAML ↔ DDL)
 - **گام بعدی:** توسعه MVP — پیاده‌سازی NestJS بر اساس OpenAPI + Prisma Schema از DDL

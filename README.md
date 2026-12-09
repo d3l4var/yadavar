@@ -120,8 +120,8 @@ YADAVAR/
 - **۱۹ سند تثبیت‌شده** در چهار دوره
 - **~۵۰۰KB محتوای ساختاریافته** (شامل OpenAPI و DDL اجرایی)
 - **۱۶ ADR:** ۷ معماری + ۴ فنی + ۵ امنیتی (S01-S05)
-- **۳۱ جدول فیزیکی + ۳۵ ENUM + ~۶۰ ایندکس** با DDL کامل PostgreSQL
-- **۱۱ سرویس API با قرارداد OpenAPI (۶۰+ operation، ۳۵ schema تایپ‌شده)**
+- **۳۲ جدول دامنه + schema_migrations + ۳۳ ENUM + ۴۰ ایندکس** با DDL کامل PostgreSQL
+- **۱۱ سرویس API با قرارداد OpenAPI معتبر (۶۴ مسیر، ۸۷ operation، ۷۹ schema تایپ‌شده) — ممیزی همگام‌سازی سه‌طرفه (API Spec ↔ OpenAPI ↔ DDL)**
 - **۱۶ قابلیت مشخصات‌داده‌شده (F01-F16)** با ماتریس فازبندی و معیار موفقیت
 - **۱۳ سفر کاربری (UJ01-UJ13)** با ۸ اصل طراحی جریان (P1-P8)
 - **۸ اصول طراحی UX + Design System کامل**
@@ -140,8 +140,8 @@ YADAVAR/
 
 - ~~Feature Specifications v1.0~~ ✓ — مشخصات ۱۶ قابلیت (F01-F16) با معیار موفقیت و فازبندی
 - ~~User Flows & Journeys v1.0~~ ✓ — ۱۳ سفر کاربری با اصول P1-P8
-- ~~Physical Schema DDL v1.0~~ ✓ — ۳۱ جدول PostgreSQL با ایندکس، تریگر و View حریم خصوصی
-- ~~OpenAPI/Swagger Specification~~ ✓ — قرارداد اجرایی ۱۱ سرویس با schemaهای typed
+- ~~Physical Schema DDL v1.0~~ ✓ — ۳۲ جدول دامنه PostgreSQL + schema_migrations با ایندکس، تریگر و View حریم خصوصی
+- ~~OpenAPI/Swagger Specification~~ ✓ — قرارداد اجرایی معتبر ۱۱ سرویس (۸۷ operation، ۷۹ schema) هم‌خوان با API Spec و DDL
 - ~~Security Architecture v1.0~~ ✓ — مدل تهدید STRIDE، رمزنگاری envelope، ۵ ADR امنیتی
 
 ### اسناد آتی (اختیاری — پیش از MVP)

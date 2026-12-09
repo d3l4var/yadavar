@@ -5,18 +5,19 @@
 ## اسناد موجود
 
 - [Data Model & Schema v1.0](./Data_Model_Schema_v1.0.md) — مدل داده مفهومی و منطقی  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | شامل ۳۰+ موجودیت در ۳ گروه*
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | شامل ۳۲ موجودیت دامنه در ۵ گروه ماژولی + users*
+- Physical Schema (PostgreSQL DDL) — تدوین شد و در سند [Physical Schema DDL v1.0](../09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md) نگهداری می‌شود  
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | ۳۲ جدول دامنه + `schema_migrations`، ۳۳ ENUM، ۴۰ ایندکس، ۱ View حریم خصوصی*
 
 ## اسناد برنامه‌ریزی‌شده
 
-- Physical Schema (PostgreSQL DDL) — شمای فیزیکی با DDL کامل
-- Entity Relationship Diagram (ERD) — نمودار ER کامل
-- Migration Strategy & Scripts — استراتژی و اسکریپت‌های مهاجرت
+- Entity Relationship Diagram (ERD) — نمودار ER کامل (نمونه‌های متنی در بخش ۱۵ Data Model موجود است)
+- Migration Scripts — اسکریپت‌های مهاجرت اجرایی (راهبرد در Physical Schema DDL §۱۷ ثبت شده است)
 - Data Seeding Plan — داده‌های اولیه (پروفایل‌ها، خانواده‌ها، قالب‌ها)
 
 ## موجودیت‌های اصلی شناسایی‌شده
 
-### ماژول Calendar (۱۱ جدول)
+### ماژول Calendar و Planning Engine (۱۱ جدول)
 - calendars، calendar_entries، schedules
 - planning_profiles، planning_methods، planning_rules، autonomy_policies
 - change_sets، change_set_items، schedule_history، recurrence_patterns
@@ -30,8 +31,11 @@
 ### ماژول Events (۵ جدول)
 - events، suggested_events، event_attendees، event_preparations، event_followups
 
-### لایه‌های Cross-cutting (۶ جدول)
+### لایه‌های Cross-cutting + users (۷ جدول)
 - labels، label_relations، label_workflows، entity_relations، notifications، projects
+- users (هویت کاربر — Data Model §۸.۷)
+
+> جدول زیرساختی `schema_migrations` جزو مدل دامنه نیست و در DDL برای رهگیری مهاجرت‌های Prisma نگه‌داری می‌شود.
 
 ## الزامات مدل داده تثبیت‌شده
 
@@ -55,5 +59,5 @@
 
 ## وضعیت
 
-- **مرحله فعلی:** تکمیل Data Model & Schema v1.0
-- **سند بعدی:** API Specification v1.0 (۰۹_TECHNICAL_SPECIFICATIONS) یا Physical Schema DDL
+- **مرحله فعلی:** Data Model v1.0 و Physical Schema DDL v1.0 هر دو تثبیت و ممیزی هم‌خوانی شده‌اند (موجودیت‌ها، ENUM ها و شمارش‌ها بین دو سند هم‌خوان است)
+- **گام بعدی:** توسعه MVP بر اساس Physical Schema DDL و راهبرد Prisma Migrate

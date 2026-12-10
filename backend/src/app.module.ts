@@ -32,6 +32,7 @@ import { AiModule } from './ai/ai.module';
 // P3.1 — Discovery Foundation + External Integration + Privacy/Audit
 import { PrivacyModule } from './privacy/privacy.module';
 import { AuditModule } from './audit/audit.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 
 @Module({
   imports: [
@@ -81,6 +82,8 @@ import { AuditModule } from './audit/audit.module';
     WeatherModule,
     RankingModule,
     AiModule,
+    // P3.1 — External Integration (Service Token, Webhook, Calendar Export)
+    IntegrationsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -15,6 +15,11 @@ export interface CreateSourceDto {
 
 /**
  * Discovery Source management — Discovery Service §6.3.
+ *
+ * BUG 6 FIX: all Prisma model/field names corrected to snake_case
+ * (discoverySource → discovery_sources, suggestedEvent → suggested_events,
+ * userId → user_id, sourceId → source_id, connectorConfig → connector_config,
+ * isUserAuthorized → is_user_authorized, etc.).
  */
 @Injectable()
 export class DiscoverySourceService {
@@ -26,16 +31,16 @@ export class DiscoverySourceService {
   ) {}
 
   async list(userId: string) {
-    const sources = await this.prisma.discoverySource.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
+    const sources = await this.prisma.discovery_sources.findMany({
+      where: { user_id: userId },
+      orderBy: { created_at: 'desc' },
     });
     return {
       success: true,
       data: sources.map((s) => ({
         ...s,
         // never expose the connector_config secrets (api_key etc.)
-        connector_config: this.redactConfig(s.connectorConfig),
+        connector_config: this.redactConfig(s.connector_config),
       })),
     };
   }
@@ -48,16 +53,16 @@ export class DiscoverySourceService {
       );
     }
 
-    const source = await this.prisma.discoverySource.create({
+    const source = await this.prisma.discovery_sources.create({
       data: {
-        userId,
-        sourceId: dto.source_id,
+        user_id: userId,
+        source_id: dto.source_id,
         name: dto.name,
-        sourceType: dto.source_type,
-        connectorType: dto.connector_type,
-        connectorConfig: dto.connector_config ?? {},
-        isUserAuthorized: true,
-        rateLimitPerHour: dto.rate_limit_per_hour ?? 100,
+        source_type: dto.source_type,
+        connector_type: dto.connector_type,
+        connector_config: dto.connector_config ?? {},
+        is_user_authorized: true,
+        rate_limit_per_hour: dto.rate_limit_per_hour ?? 100,
       },
     });
 
@@ -74,7 +79,7 @@ export class DiscoverySourceService {
       success: true,
       data: {
         ...source,
-        connector_config: this.redactConfig(source.connectorConfig),
+        connector_config: this.redactConfig(source.connector_config),
       },
     };
   }
@@ -84,24 +89,24 @@ export class DiscoverySourceService {
    * from that source. Accepted suggestions survive (they became Events).
    */
   async revoke(userId: string, sourceId: string): Promise<void> {
-    const source = await this.prisma.discoverySource.findFirst({
-      where: { id: sourceId, userId },
+    const source = await this.prisma.discovery_sources.findFirst({
+      where: { id: sourceId, user_id: userId },
     });
     if (!source) throw new NotFoundException();
 
     await this.prisma.$transaction([
       // Delete pending + saved-for-later suggestions from this source
-      this.prisma.suggestedEvent.deleteMany({
+      this.prisma.suggested_events.deleteMany({
         where: {
-          userId,
-          sourceId: source.sourceId,
-          userDecision: { in: ['PENDING', 'SAVED_FOR_LATER'] },
+          user_id: userId,
+          source_id: source.source_id,
+          user_decision: { in: ['PENDING', 'SAVED_FOR_LATER'] },
         },
       }),
       // Disable + de-authorise the source
-      this.prisma.discoverySource.update({
+      this.prisma.discovery_sources.update({
         where: { id: sourceId },
-        data: { isUserAuthorized: false, isEnabled: false },
+        data: { is_user_authorized: false, is_enabled: false },
       }),
     ]);
 
@@ -111,13 +116,13 @@ export class DiscoverySourceService {
       action: 'WRITE',
       targetEntity: 'discovery_sources',
       targetId: sourceId,
-      reason: `Source ${source.sourceId} revoked`,
+      reason: `Source ${source.source_id} revoked`,
     });
 
     this.events.emit({
       type: 'source.revoked',
       userId,
-      payload: { sourceId: source.sourceId },
+      payload: { sourceId: source.source_id },
       timestamp: new Date(),
     });
   }
@@ -126,13 +131,13 @@ export class DiscoverySourceService {
    * Test a source's connection without saving anything.
    */
   async testConnection(userId: string, sourceId: string) {
-    const source = await this.prisma.discoverySource.findFirst({
-      where: { id: sourceId, userId },
+    const source = await this.prisma.discovery_sources.findFirst({
+      where: { id: sourceId, user_id: userId },
     });
     if (!source) throw new NotFoundException();
 
-    const connector = this.registry.get(source.connectorType);
-    return connector.testConnection(source.connectorConfig as any);
+    const connector = this.registry.get(source.connector_type);
+    return connector.testConnection(source.connector_config as any);
   }
 
   /**
@@ -142,8 +147,8 @@ export class DiscoverySourceService {
     sourceId: string,
     userId: string,
   ) {
-    return this.prisma.discoverySource.findFirst({
-      where: { sourceId, userId },
+    return this.prisma.discovery_sources.findFirst({
+      where: { source_id: sourceId, user_id: userId },
     });
   }
 

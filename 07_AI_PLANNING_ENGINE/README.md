@@ -5,6 +5,8 @@
 
 ## اسناد موجود
 
+### مشخصات فنی
+
 - [Discovery Service Specification v1.0](./Discovery_Service_Specification_v1.0.md) — کشف رویداد بیرونی
   *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | سرویس Lifestyle & Social Discovery، معماری چهارلایه، Connector framework، Ingestion API، فازبندی P3.1–P3.4*
 
@@ -13,6 +15,14 @@
 
 - [Cross-Module Oversight & Access v1.0](./Cross_Module_Oversight_v1.0.md) — نظارت و دسترسی میان‌ماژولی
   *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | ماتریس دسترسی کامل، Privacy Service، Autonomy Gateway، Audit Trail، Event Bus داخلی*
+
+### طراحی و همگامی
+
+- [P3 UI/UX Specification v1.0](./P3_UI_UX_Specification_v1.0.md) — جاگیری بصری و تعاملی P3
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | معماری اطلاعات، کارت پیشنهاد، تقویم و popover، تنظیمات یکپارچگی، داشبورد حریم خصوصی، سیستم بصری، الگوهای تعاملی، i18n، دسترس‌پذیری، ضد تداخل*
+
+- [P3 Integration Alignment v1.0](./P3_Integration_Alignment_v1.0.md) — همگامی با بخش‌های موجود
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | ماتریس همگامی با P2.1–P2.7، همگامی ماژول‌به‌ماژول، ۶ قاعدهٔ عدم تداخل، جریان‌های دادهٔ یکپارچه، سازگاری عقبرونده، تست‌های یکپارچگی*
 
 ## مؤلفه‌های موتور برنامه‌ریزی
 
@@ -58,15 +68,26 @@
 
 ## فازبندی P3
 
-| فاز | تمرکز | وضعیت |
-|---|---|---|
-| **P3.1** | Discovery Foundation + External Integration + Privacy/Audit | آمادهٔ پیاده‌سازی |
-| **P3.2** | Connector Expansion + Webhooks + Enforcement | برنامه‌ریزی‌شده |
-| **P3.3** | AI Enhancement + Transparency + Widgets | برنامه‌ریزی‌شده |
-| **P3.4** | OAuth 2.0 + CalDAV + Hardening | برنامه‌ریزی‌شده |
+| فاز | تمرکز | وضعیت | سند پیاده‌سازی |
+|---|---|---|---|
+| **P3.1** | Discovery Foundation + External Integration + Privacy/Audit | آمادهٔ پیاده‌سازی | [`P3.1_Implementation_Plan_v1.0.md`](../12_IMPLEMENTATION/P3.1_Implementation_Plan_v1.0.md) |
+| **P3.2** | Connector Expansion + Webhooks + Enforcement | برنامه‌ریزی‌شده | — |
+| **P3.3** | AI Enhancement + Transparency + Widgets | برنامه‌ریزی‌شده | — |
+| **P3.4** | OAuth 2.0 + CalDAV + Hardening | برنامه‌ریزی‌شده | — |
+
+## تضمین‌های کلیدی P3
+
+1. **همگامی کامل** — ماتریس همگامی با همهٔ فازهای P2 و همهٔ ماژول‌ها (Integration Alignment §۲)
+2. **جاگیری صحیح** — تب در Events، پنل در Settings، ۰ آیکون در sidebar (UI/UX §۳)
+3. **ضد تداخل** — ۶ قاعدهٔ صریح برای جلوگیری از تداخل بصری و منطقی (UI/UX §۱۶)
+4. **سبکی** — حداکثر ۱ کارت در امروز، lazy loading، bundle budget <۳۰KB gzip (UI/UX §۱۶.۴)
+5. **برجستگی بصری** — کشف‌پذیر اما مزاحم نیست، Progressive Disclosure (UI/UX §۲.۱)
+6. **یکپارچگی** — همان پالت فصلی، دارک‌مود، RTL، i18n، WCAG AA (UI/UX §۱۱)
+7. **نظارت AI** — هر دسترسی سه gate عبور می‌کند (Oversight §۲.۲)
+8. **شفافیت** — کاربر می‌بیند AI چه کرده (Oversight §۱۰، UI/UX §۱۰)
 
 ## وضعیت
 
-- **مرحله فعلی:** اسناد P3 تثبیت‌شده — آمادهٔ ورود به فاز پیاده‌سازی
-- **مرحلهٔ قبلی:** P2.5 (روش‌های برنامه‌ریزی) — پیاده‌سازی‌شده ✓
-- **گام بعد:** شروع P3.1 طبق [`12_IMPLEMENTATION/README.md`](../12_IMPLEMENTATION/README.md)
+- **مرحله فعلی:** اسناد P3 تثبیت‌شده (۵ سند) — آمادهٔ ورود به فاز پیاده‌سازی
+- **مرحلهٔ قبلی:** P2.7 (آمادگی عملیاتی) — پیاده‌سازی‌شده ✓
+- **گام بعد:** شروع P3.1 طبق [`P3.1_Implementation_Plan_v1.0.md`](../12_IMPLEMENTATION/P3.1_Implementation_Plan_v1.0.md)

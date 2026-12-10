@@ -218,11 +218,11 @@ export class EventsService {
       title: s.title,
       description: s.description ?? undefined,
       origin: 'EXTERNAL',
-      event_type: s.category,
+      event_type: s.event_type as never,
       commitment_status: 'TENTATIVE',
       start_at: s.start_at,
       end_at: s.end_at,
-      location: s.location ?? undefined,
+      location: s.location_name ?? undefined,
     });
     return { decision, suggested_event_id: id, event };
   }

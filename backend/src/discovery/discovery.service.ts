@@ -62,7 +62,8 @@ export class DiscoveryService {
     const where = {
       user_id: userId,
       user_decision: 'PENDING' as const,
-      ...(filters.eventType ? { event_type: filters.eventType } : {}),
+      // The column is an enum; the filter arrives as a plain string.
+      ...(filters.eventType ? { event_type: filters.eventType as never } : {}),
       ...(filters.hasDiscount ? { discount_percent: { gt: 0 } } : {}),
       ...(filters.maxPrice ? { price: { lte: filters.maxPrice } } : {}),
       ...(filters.dateFrom || filters.dateTo

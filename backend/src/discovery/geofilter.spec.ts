@@ -117,9 +117,11 @@ describe('geofilter', () => {
       expect(result[1].distance_km).toBeLessThan(15);
     });
 
-    it('returns an empty array when no events match', () => {
+    it('keeps an event that sits exactly at the user location, even with a tiny radius', () => {
+      // distance 0 <= 0.1 km: a radius never excludes the point it is centred on.
       const result = geofilter(events, userLocations, 0.1);
-      expect(result).toHaveLength(0);
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('1');
     });
 
     it('returns an empty array when there are no user locations', () => {

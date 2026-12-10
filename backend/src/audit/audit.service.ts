@@ -47,10 +47,12 @@ export class AuditService {
           action: entry.action,
           target_entity: entry.targetEntity ?? null,
           target_id: entry.targetId ?? null,
-          privacy_level: entry.privacyLevel ?? null,
-          autonomy_level: entry.autonomyLevel ?? null,
+          // The table types these columns (enums, NOT NULL): 'NA' is the
+          // documented "not applicable" value, not a missing one.
+          privacy_level: (entry.privacyLevel ?? 'NA') as never,
+          autonomy_level: (entry.autonomyLevel ?? 'NA') as never,
           reason: entry.reason ?? null,
-          metadata: entry.metadata ?? {},
+          metadata: (entry.metadata ?? {}) as never,
         },
       });
     } catch (err) {

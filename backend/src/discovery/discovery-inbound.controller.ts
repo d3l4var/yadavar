@@ -11,6 +11,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { ServiceTokenGuard, Scopes } from '../integrations/service-token.guard';
 import { IngestionService } from './ingestion.service';
+import { Public } from '../common/auth/public.decorator';
 
 /**
  * Inbound ingestion endpoints — Discovery Service §6.
@@ -25,6 +26,7 @@ import { IngestionService } from './ingestion.service';
  * status code dynamically based on the ingestion result.
  */
 @Controller('events/suggested')
+@Public() // service-token auth, not JWT — the global JwtAuthGuard must not run first
 export class DiscoveryInboundController {
   constructor(private ingestion: IngestionService) {}
 
@@ -38,7 +40,7 @@ export class DiscoveryInboundController {
   @Post('ingest')
   @UseGuards(ServiceTokenGuard)
   @Scopes('events.suggested.ingest')
-  @Throttle(60, 60)
+  @Throttle({ minute: { limit: 60, ttl: 60_000 } })
   async ingest(
     @Req() req: any,
     @Body() body: unknown,
@@ -77,7 +79,7 @@ export class DiscoveryInboundController {
   @Post('ingest-batch')
   @UseGuards(ServiceTokenGuard)
   @Scopes('events.suggested.ingest')
-  @Throttle(30, 60)
+  @Throttle({ minute: { limit: 30, ttl: 60_000 } })
   async ingestBatch(@Req() req: any, @Body() body: unknown) {
     const result = await this.ingestion.ingestBatch(
       req.serviceToken.source_id,

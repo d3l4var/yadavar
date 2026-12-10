@@ -326,9 +326,11 @@ describe('Yadavar API (e2e)', () => {
         prisma.suggested_events.create({
           data: {
             user_id: userId,
-            source: 'discovery',
+            // P3 renamed the columns: source -> source_id, category -> event_type.
+            source_id: 'discovery',
+            source_event_id: `e2e-${title}-${Date.now()}`,
             title,
-            category: 'exhibition',
+            event_type: 'EXHIBITION',
             start_at: new Date('2026-12-20T16:00:00Z'),
             end_at: new Date('2026-12-20T18:00:00Z'),
             discovery_metadata: { match_score: 0.8 },

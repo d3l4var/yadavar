@@ -76,7 +76,7 @@ export class CalendarExportService {
 
     await this.prisma.users.update({
       where: { id: userId },
-      data: { preferences: prefs },
+      data: { preferences: prefs as never },
     });
 
     return token;
@@ -132,7 +132,7 @@ export class CalendarExportService {
 
     await this.prisma.users.update({
       where: { id: userId },
-      data: { preferences: prefs },
+      data: { preferences: prefs as never },
     });
   }
 

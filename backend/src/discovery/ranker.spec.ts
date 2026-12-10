@@ -22,7 +22,8 @@ describe('ranker', () => {
 
   const basePatterns: UserPatterns = {
     timezone: 'Asia/Tehran',
-    hour_buckets: [0, 0, 0, 0, 0, 0, 0, 10], // peak at 21:00-24:00 (bucket 7)
+    // 20:30 local falls in 18:00-21:00, which is bucket 6 (floor(20/3) = 6).
+    hour_buckets: [0, 0, 0, 0, 0, 0, 10, 0],
     day_buckets: [0, 0, 0, 0, 5, 0, 0],
     state: 'enough_history',
   };
@@ -145,9 +146,8 @@ describe('ranker', () => {
     });
 
     it('uses the user timezone for hour bucket (BUG 9 regression)', () => {
-      // Event at 17:00 UTC = 20:30 Tehran (UTC+3:30)
-      // Bucket 7 = 21:00-24:00 — should have count 10
-      // maxCount = 10, so time_fit = 10/10 = 1
+      // Event at 17:00 UTC = 20:30 Tehran (UTC+3:30) → bucket 6 (18:00-21:00),
+      // which is where the fixture puts its 10 completions: 10/10 = 1.
       const result = calculateMatchScore(baseParams);
       expect(result.components.time_fit_score).toBe(1);
     });

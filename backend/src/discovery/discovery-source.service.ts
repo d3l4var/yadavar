@@ -60,7 +60,7 @@ export class DiscoverySourceService {
         name: dto.name,
         source_type: dto.source_type,
         connector_type: dto.connector_type,
-        connector_config: dto.connector_config ?? {},
+        connector_config: (dto.connector_config ?? {}) as never,
         is_user_authorized: true,
         rate_limit_per_hour: dto.rate_limit_per_hour ?? 100,
       },

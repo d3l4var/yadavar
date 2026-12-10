@@ -24,7 +24,7 @@ import { DiscoveryService } from './discovery.service';
  */
 @Controller('events/suggested')
 @UseGuards(JwtAuthGuard)
-@Throttle(30, 60)
+@Throttle({ minute: { limit: 30, ttl: 60_000 } })
 export class DiscoveryUserController {
   constructor(private discovery: DiscoveryService) {}
 

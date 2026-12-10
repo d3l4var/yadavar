@@ -2,6 +2,7 @@ import { Controller, Get, Post, Delete, Query, Res, Req, UseGuards } from '@nest
 import { Response } from 'express';
 import { CalendarExportService } from './calendar-export.service';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { Public } from '../common/auth/public.decorator';
 
 /**
  * Calendar Export Controller — External Integration Architecture §4.2.
@@ -27,10 +28,10 @@ export class CalendarExportController {
   @Get('export.ics')
   async exportIcs(
     @CurrentUser() user: AuthUser,
+    @Res({ passthrough: true }) res: Response,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('include_tentative') includeTentative?: string,
-    @Res({ passthrough: true }) res: Response,
   ) {
     const fromDate = from ? new Date(from) : new Date();
     const toDate = to ? new Date(to) : daysFromNow(90);
@@ -59,6 +60,7 @@ export class CalendarExportController {
    * Used for subscribing in Google Calendar, Apple Calendar, etc.
    */
   @Get('feed.ics')
+  @Public() // feed-token auth, not JWT — the global JwtAuthGuard must not run first
   async feedIcs(
     @Query('token') token: string,
     @Res({ passthrough: true }) res: Response,

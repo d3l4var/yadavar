@@ -5,8 +5,8 @@ import {
   Injectable,
   UnauthorizedException,
   SetMetadata,
-  Reflector,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { ServiceTokenService, TOKEN_PREFIX } from './service-token.service';
 
 /**

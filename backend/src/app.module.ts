@@ -6,7 +6,6 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { CryptoModule } from './common/crypto/crypto.module';
-import { EventBusModule } from './common/event-bus/event-bus.module';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
 import { jwtSecret } from './common/config/security';
 import { AuthModule } from './auth/auth.module';
@@ -32,6 +31,7 @@ import { AiModule } from './ai/ai.module';
 // P3.1 — Discovery Foundation + External Integration + Privacy/Audit
 import { PrivacyModule } from './privacy/privacy.module';
 import { AuditModule } from './audit/audit.module';
+import { EventBusModule } from './common/event-bus/event-bus.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { DiscoveryModule } from './discovery/discovery.module';
 
@@ -62,10 +62,10 @@ import { DiscoveryModule } from './discovery/discovery.module';
     PrismaModule,
     RedisModule,
     CryptoModule,
-    EventBusModule,
     // P3.1 — cross-cutting AI gates (global, no module imports needed)
     PrivacyModule,
     AuditModule,
+    EventBusModule,
     // Product modules
     AuthModule,
     UsersModule,

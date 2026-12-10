@@ -127,7 +127,7 @@ export class IngestionService {
         url: event.url ?? null,
         price: event.price ?? null,
         discount_percent: event.discount_percent ?? null,
-        metadata: event.metadata ?? {},
+        metadata: (event.metadata ?? {}) as never,
         discovery_metadata: {
           fetchedAt: new Date().toISOString(),
           matchScore: 0, // computed async by Ranker
@@ -142,7 +142,7 @@ export class IngestionService {
             location_name: event.location?.name ?? null,
             price: event.price ?? null,
             discount_percent: event.discount_percent ?? null,
-            metadata: event.metadata ?? {},
+            metadata: (event.metadata ?? {}) as never,
           }
         : {},
     });

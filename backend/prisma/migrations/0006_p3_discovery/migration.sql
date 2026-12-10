@@ -14,22 +14,21 @@
 --   The original 0006 INSERT INTO schema_migrations omitted the NOT NULL `name` → FAIL.
 --
 -- This corrected migration:
---   1. DROPs the old suggested_events (pre-production, never used by any code)
---   2. Recreates suggested_events with the full P3 schema, reusing discovery_decision
+--   1. EXTENDS suggested_events in place (ALTER, backfill, rename) — it is a
+--      shipped feature's table, not an unused one
+--   2. Reuses discovery_decision instead of creating a duplicate ENUM
 --   3. Creates 5 new ENUMs (NOT 6 — discovery_decision already exists)
 --   4. Creates 6 new tables (NOT 7 — suggested_events is recreated, not new)
 --   5. Adds updated_at triggers on new tables (BUG 16)
 --   6. Inserts into schema_migrations with BOTH version AND name (BUG 3)
 
 -- =============================================================================
--- 0. Drop the old, unused suggested_events table
---    The old schema (source/category/location as varchar) was never used by any
---    service. The new schema (source_id/event_type/location_lat+lon) is
---    incompatible, so ALTER TABLE would leave dead columns. Pre-production →
---    clean DROP + CREATE is safer.
+-- 0. suggested_events is NOT dropped.
+--    The old table is read and written by the events module
+--    (events.service.ts: list/decide on suggested events), so dropping it would
+--    delete a shipped feature's data. The P3 columns are added below with ALTER,
+--    and the old ones are renamed or backfilled — nothing is lost.
 -- =============================================================================
-
-DROP TABLE IF EXISTS suggested_events;
 
 -- =============================================================================
 -- 1. New ENUM types
@@ -44,14 +43,6 @@ CREATE TYPE discovery_source_type AS ENUM (
   'ACTIVE_CONNECTOR', 'PASSIVE_INGESTION'
 );
 
-CREATE TYPE ai_actor_type AS ENUM (
-  'DISCOVERY', 'PLANNING', 'AI_ENHANCEMENT', 'EXTERNAL'
-);
-
-CREATE TYPE ai_audit_action AS ENUM (
-  'READ', 'WRITE', 'DENIED'
-);
-
 CREATE TYPE webhook_delivery_status AS ENUM (
   'PENDING', 'DELIVERED', 'FAILED'
 );
@@ -62,41 +53,47 @@ CREATE TYPE webhook_delivery_status AS ENUM (
 --    Uses the existing discovery_decision ENUM (not a new one)
 -- =============================================================================
 
-CREATE TABLE suggested_events (
-  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  source_id        VARCHAR(100) NOT NULL,
-  source_event_id  VARCHAR(255) NOT NULL,
-  title            TEXT NOT NULL,
-  description      TEXT,
-  event_type       suggested_event_type NOT NULL,
-  start_at         TIMESTAMPTZ NOT NULL,
-  end_at           TIMESTAMPTZ,
-  all_day          BOOLEAN DEFAULT false,
-  location_lat     NUMERIC(10,7),
-  location_lon     NUMERIC(10,7),
-  location_name    TEXT,
-  location_address TEXT,
-  url              TEXT,
-  price            INTEGER,
-  discount_percent SMALLINT,
-  metadata         JSONB DEFAULT '{}',
-  discovery_metadata JSONB DEFAULT '{}',
-  user_decision    discovery_decision DEFAULT 'PENDING',  -- reuses existing ENUM
-  decided_at       TIMESTAMPTZ,
-  created_at       TIMESTAMPTZ DEFAULT NOW(),
-  updated_at       TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE(source_id, source_event_id)
-);
+-- The table has existed since 0001. Re-creating it (the original 0006 did)
+-- fails on every existing database, so this migration only adds what P3 needs.
+ALTER TABLE suggested_events RENAME COLUMN source TO source_id;
+ALTER TABLE suggested_events RENAME COLUMN location TO location_name;
+ALTER TABLE suggested_events ALTER COLUMN title TYPE TEXT;
+ALTER TABLE suggested_events ALTER COLUMN url TYPE TEXT;
+ALTER TABLE suggested_events ALTER COLUMN location_name TYPE TEXT;
 
-CREATE INDEX idx_suggested_user_decision
-  ON suggested_events(user_id, user_decision);
+-- end_at is optional in the Discovery spec; the 0001 check only guards ordering.
+ALTER TABLE suggested_events DROP CONSTRAINT chk_suggested_time_order;
+ALTER TABLE suggested_events ALTER COLUMN end_at DROP NOT NULL;
+ALTER TABLE suggested_events ADD CONSTRAINT chk_suggested_time_order
+  CHECK (end_at IS NULL OR end_at > start_at);
 
-CREATE INDEX idx_suggested_user_start
-  ON suggested_events(user_id, start_at);
+ALTER TABLE suggested_events ADD COLUMN source_event_id VARCHAR(255);
+UPDATE suggested_events SET source_event_id = id::text;
+ALTER TABLE suggested_events ALTER COLUMN source_event_id SET NOT NULL;
 
-CREATE INDEX idx_suggested_source
-  ON suggested_events(source_id, source_event_id);
+ALTER TABLE suggested_events ADD COLUMN event_type suggested_event_type NOT NULL DEFAULT 'OTHER';
+UPDATE suggested_events SET event_type = CASE lower(coalesce(category, ''))
+  WHEN 'cinema' THEN 'CINEMA'::suggested_event_type
+  WHEN 'exhibition' THEN 'EXHIBITION'::suggested_event_type
+  WHEN 'concert' THEN 'CONCERT'::suggested_event_type
+  WHEN 'meeting' THEN 'MEETING'::suggested_event_type
+  WHEN 'class' THEN 'CLASS'::suggested_event_type
+  WHEN 'social' THEN 'SOCIAL'::suggested_event_type
+  ELSE 'OTHER'::suggested_event_type END;
+ALTER TABLE suggested_events DROP COLUMN category;
+
+ALTER TABLE suggested_events ADD COLUMN all_day BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE suggested_events ADD COLUMN location_lat NUMERIC(10,7);
+ALTER TABLE suggested_events ADD COLUMN location_lon NUMERIC(10,7);
+ALTER TABLE suggested_events ADD COLUMN location_address TEXT;
+ALTER TABLE suggested_events ADD COLUMN price INTEGER;
+ALTER TABLE suggested_events ADD COLUMN discount_percent SMALLINT;
+ALTER TABLE suggested_events ADD COLUMN metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE suggested_events ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX uk_suggested_source_event ON suggested_events (source_id, source_event_id);
+CREATE INDEX idx_suggested_user_decision ON suggested_events (user_id, user_decision);
+CREATE INDEX idx_suggested_user_start ON suggested_events (user_id, start_at);
 
 -- =============================================================================
 -- 3. discovery_sources
@@ -218,34 +215,9 @@ CREATE INDEX idx_webhook_deliveries_pending
 CREATE INDEX idx_webhook_deliveries_subscription
   ON webhook_deliveries(subscription_id, created_at DESC);
 
--- =============================================================================
--- 8. ai_audit_log
---    Cross-Module Oversight §10.1
--- =============================================================================
+-- 8. ai_audit_log — created by 0006_ai_audit_log (which sorts first). Creating
+--    it again here failed with "type ai_actor_type already exists".
 
-CREATE TABLE ai_audit_log (
-  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  timestamp      TIMESTAMPTZ DEFAULT NOW(),
-  actor_type     ai_actor_type NOT NULL,
-  actor_id       VARCHAR(100),
-  user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  action         ai_audit_action NOT NULL,
-  target_entity  VARCHAR(50),
-  target_id      UUID,
-  privacy_level  VARCHAR(10),
-  autonomy_level VARCHAR(20),
-  reason         TEXT,
-  metadata       JSONB DEFAULT '{}'
-);
-
-CREATE INDEX idx_audit_user_time
-  ON ai_audit_log(user_id, timestamp DESC);
-
-CREATE INDEX idx_audit_actor
-  ON ai_audit_log(actor_type, timestamp DESC);
-
-CREATE INDEX idx_audit_action
-  ON ai_audit_log(action, timestamp DESC);
 
 -- =============================================================================
 -- 9. updated_at triggers for new tables (BUG 16 fix)
@@ -261,10 +233,6 @@ CREATE TRIGGER trg_discovery_sources_updated_at
   BEFORE UPDATE ON discovery_sources
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =============================================================================
--- 10. Record migration (BUG 3 fix — include the NOT NULL `name` column)
--- =============================================================================
-
-INSERT INTO schema_migrations (version, name)
-VALUES ('0006_p3_discovery', 'P3 Discovery Foundation + External Integration + Audit')
-ON CONFLICT DO NOTHING;
+-- 10. The ledger row is written by scripts/migrate.sh (version, name, checksum).
+--     A migration that inserts its own row collides with that insert and aborts
+--     the transaction — the ledger belongs to the runner, not to the DDL.

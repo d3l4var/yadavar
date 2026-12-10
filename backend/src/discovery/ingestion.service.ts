@@ -1,12 +1,12 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
-  NotFoundException,
-  UnprocessableEntityException,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EventBusService } from '../common/event-bus/event-bus.service';
+import { PrivacyService } from '../privacy/privacy.service';
 import { DiscoverySchemas, SuggestedEventIngest } from './discovery.schemas';
 
 export interface IngestResult {
@@ -26,9 +26,13 @@ export interface BatchIngestResult {
 /**
  * Ingestion pipeline — Discovery Service §6, §9.
  *
- * The pipeline is: schema validation → time filter → upsert with dedup →
- * audit → event bus. External sources only write to suggested_events;
- * they never touch calendar_entries, tasks, or notes.
+ * The pipeline is: privacy gate → schema validation → time filter →
+ * upsert with dedup → audit → event bus. External sources only write
+ * to suggested_events; they never touch calendar_entries, tasks, or notes.
+ *
+ * BUG 6,8 FIX: all Prisma model/field names corrected to snake_case,
+ * and the Privacy Service gate (canIngestSuggestedEvent) is now called
+ * before any write — Cross-Module Oversight §4.
  */
 @Injectable()
 export class IngestionService {
@@ -36,6 +40,7 @@ export class IngestionService {
     private prisma: PrismaService,
     private audit: AuditService,
     private events: EventBusService,
+    private privacy: PrivacyService,
     private schemas: DiscoverySchemas,
   ) {}
 
@@ -44,6 +49,24 @@ export class IngestionService {
     raw: unknown,
     userId: string,
   ): Promise<IngestResult> {
+    // 0. Privacy gate — Cross-Module Oversight §4.
+    //    The source must exist, be enabled, and be authorised by the user.
+    const source = await this.prisma.discovery_sources.findFirst({
+      where: { source_id: sourceId, user_id: userId },
+    });
+
+    const decision = this.privacy.canIngestSuggestedEvent({
+      is_enabled: source?.is_enabled ?? false,
+      is_user_authorized: source?.is_user_authorized ?? false,
+    });
+
+    if (!decision.allowed) {
+      throw new ForbiddenException({
+        code: 'PRIVACY_VIOLATION',
+        reason: decision.reason,
+      });
+    }
+
     // 1. Schema validation
     let event: SuggestedEventIngest;
     try {
@@ -63,16 +86,16 @@ export class IngestionService {
 
     // 3. Upsert with dedup — ON CONFLICT (source_id, source_event_id)
     //    Only update if user_decision is still PENDING.
-    const existing = await this.prisma.suggestedEvent.findUnique({
+    const existing = await this.prisma.suggested_events.findUnique({
       where: {
-        sourceId_sourceEventId: {
-          sourceId,
-          sourceEventId: event.source_event_id,
+        source_id_source_event_id: {
+          source_id: sourceId,
+          source_event_id: event.source_event_id,
         },
       },
     });
 
-    if (existing && existing.userDecision !== 'PENDING') {
+    if (existing && existing.user_decision !== 'PENDING') {
       // User already decided — do not overwrite their choice
       return {
         status: 'already_exists',
@@ -80,32 +103,32 @@ export class IngestionService {
       };
     }
 
-    const record = await this.prisma.suggestedEvent.upsert({
+    const record = await this.prisma.suggested_events.upsert({
       where: {
-        sourceId_sourceEventId: {
-          sourceId,
-          sourceEventId: event.source_event_id,
+        source_id_source_event_id: {
+          source_id: sourceId,
+          source_event_id: event.source_event_id,
         },
       },
       create: {
-        userId,
-        sourceId,
-        sourceEventId: event.source_event_id,
+        user_id: userId,
+        source_id: sourceId,
+        source_event_id: event.source_event_id,
         title: event.title,
         description: event.description ?? null,
-        eventType: event.event_type,
-        startAt,
-        endAt: event.end_at ? new Date(event.end_at) : null,
-        allDay: event.all_day,
-        locationLat: event.location?.lat ?? null,
-        locationLon: event.location?.lon ?? null,
-        locationName: event.location?.name ?? null,
-        locationAddress: event.location?.address ?? null,
+        event_type: event.event_type,
+        start_at: startAt,
+        end_at: event.end_at ? new Date(event.end_at) : null,
+        all_day: event.all_day,
+        location_lat: event.location?.lat ?? null,
+        location_lon: event.location?.lon ?? null,
+        location_name: event.location?.name ?? null,
+        location_address: event.location?.address ?? null,
         url: event.url ?? null,
         price: event.price ?? null,
-        discountPercent: event.discount_percent ?? null,
+        discount_percent: event.discount_percent ?? null,
         metadata: event.metadata ?? {},
-        discoveryMetadata: {
+        discovery_metadata: {
           fetchedAt: new Date().toISOString(),
           matchScore: 0, // computed async by Ranker
         },
@@ -114,11 +137,11 @@ export class IngestionService {
         ? {
             title: event.title,
             description: event.description ?? null,
-            startAt,
-            endAt: event.end_at ? new Date(event.end_at) : null,
-            locationName: event.location?.name ?? null,
+            start_at: startAt,
+            end_at: event.end_at ? new Date(event.end_at) : null,
+            location_name: event.location?.name ?? null,
             price: event.price ?? null,
-            discountPercent: event.discount_percent ?? null,
+            discount_percent: event.discount_percent ?? null,
             metadata: event.metadata ?? {},
           }
         : {},

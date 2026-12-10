@@ -2457,6 +2457,29 @@ components:
           allOf:
             - $ref: '#/components/schemas/ChangeSet'
           nullable: true
+        method:
+          type: object
+          nullable: true
+          description: روش برنامه‌ریزی‌ای که این پیشنهاد را شکل داده است (P2.5).
+          properties:
+            type:
+              $ref: '#/components/schemas/PlanningMethodType'
+            configuration:
+              type: object
+            applied:
+              type: boolean
+        skipped:
+          type: array
+          description: کارهایی که روش عمداً کنار گذاشته، با دلیل.
+          items:
+            type: object
+            properties:
+              task_id:
+                type: string
+                format: uuid
+              reason:
+                type: string
+                enum: [not_mit, no_room, blocked]
         disruptions:
           type: array
           items:
@@ -2977,11 +3000,37 @@ components:
                 $ref: '#/components/schemas/AutonomyLevel'
     PlanningProfileUpdate:
       type: object
+      description: |
+        هر فهرستی که فرستاده شود، جایگزین فهرست ذخیره‌شده می‌شود (نه ادغام)؛
+        حذف یک روش فقط با فرستادن فهرست بدون آن ممکن است. `version` یک واحد
+        بالا می‌رود.
       properties:
         name:
           type: string
         is_active:
           type: boolean
+        methods:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                $ref: '#/components/schemas/PlanningMethodType'
+              method_type:
+                $ref: '#/components/schemas/PlanningMethodType'
+              is_enabled:
+                type: boolean
+              configuration:
+                type: object
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              rule_type:
+                $ref: '#/components/schemas/PlanningRuleType'
+              rule_value:
+                type: object
     # ---------- Tasks ----------
     Task:
       type: object

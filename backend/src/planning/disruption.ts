@@ -156,13 +156,15 @@ export function planRecovery(input: {
   windows: RecoveryWindow[];
   max_items?: number;
   default_minutes?: number;
+  /** Keep the caller's window order instead of sorting by start (energy-based). */
+  ordered?: boolean;
 }): RecoveryItem[] {
   const maxItems = input.max_items ?? 5;
   const defaultMinutes = input.default_minutes ?? 30;
-  const windows = input.windows
+  const sorted = input.windows
     .map((window) => ({ start: toDate(window.start).getTime(), end: toDate(window.end).getTime() }))
-    .filter((window) => window.end > window.start)
-    .sort((a, b) => a.start - b.start);
+    .filter((window) => window.end > window.start);
+  const windows = input.ordered ? sorted : sorted.sort((a, b) => a.start - b.start);
 
   const items: RecoveryItem[] = [];
   for (const candidate of input.candidates) {

@@ -106,6 +106,8 @@ test.describe('recovery', () => {
 
     // nothing has been applied yet: the preview is a proposal
     await expect(page.getByTestId('recovery-approve')).toBeVisible();
+    // and it says which planning method shaped it (P2.5)
+    await expect(page.getByTestId('recovery-method')).toContainText('بلوک زمانی');
 
     await page.getByTestId('recovery-approve').click();
     await expect(page.getByText('برنامهٔ جدید اعمال شد.')).toBeVisible({ timeout: 20_000 });
@@ -175,6 +177,22 @@ test.describe('recovery', () => {
     await page.goto('/');
     await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('insight-card')).toHaveCount(0);
+  });
+
+  test('the planning method can be chosen in Settings', async ({ page }) => {
+    // A method used to be a row nobody read; now choosing one is a PATCH that
+    // replaces the profile's method list.
+    await page.goto('/settings');
+    const picker = page.getByTestId('method-picker');
+    await expect(picker).toBeVisible({ timeout: 20_000 });
+
+    await page.getByTestId('method-select').selectOption('MIT');
+    await expect(picker).toContainText('مهم‌ترین کارها');
+    await page.getByTestId('save-method').click();
+
+    await expect(page.getByText('روش برنامه‌ریزی ذخیره شد.')).toBeVisible({ timeout: 20_000 });
+    const row = page.getByRole('listitem').filter({ hasText: 'پیش‌فرض' }).first();
+    await expect(row).toContainText('MIT');
   });
 
   test('the disruption card fits a phone', async ({ page }) => {

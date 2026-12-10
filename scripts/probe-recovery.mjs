@@ -512,6 +512,92 @@ async function main() {
   const bogus = await call('PATCH', '/users/me', { timezone: 'Mars/Olympus' }, stranger);
   check('an invalid timezone is rejected on write', bogus.status === 400, `status ${bogus.status}`);
 
+  // ---------- P2.5: the planning method actually shapes the plan ----------
+
+  // A method used to be a row nobody read. Choosing one is a PATCH that replaces
+  // the list, and the engine must then place work differently.
+  const methodProfile = (await call('GET', '/calendar/planning-profiles', null, partial)).json?.data?.find(
+    (profile) => profile.is_active,
+  );
+  const mit = await call(
+    'PATCH',
+    `/calendar/planning-profiles/${methodProfile.id}`,
+    { methods: [{ type: 'MIT', is_enabled: true, configuration: { max_items: 1 } }] },
+    partial,
+  );
+  check(
+    'a method can be chosen after the profile exists',
+    mit.status === 200 &&
+      mit.json?.data?.methods?.length === 1 &&
+      mit.json?.data?.methods?.[0]?.method_type === 'MIT' &&
+      mit.json?.data?.version > methodProfile.version,
+    `status ${mit.status} methods=${JSON.stringify(mit.json?.data?.methods)} version ${methodProfile.version}→${mit.json?.data?.version}`,
+  );
+
+  for (let index = 0; index < 3; index += 1) {
+    await call('POST', '/tasks', { title: `روش ${index}`, estimated_duration_minutes: 20 }, partial);
+  }
+  const mitPlan = await call('POST', '/planning/recovery', {}, partial);
+  check(
+    'MIT plans only the most important task and says what it left out',
+    mitPlan.status === 201 &&
+      mitPlan.json?.data?.method?.type === 'MIT' &&
+      (mitPlan.json?.data?.change_set?.changes ?? []).length <= 1 &&
+      (mitPlan.json?.data?.skipped ?? []).filter((entry) => entry.reason === 'not_mit').length >= 2,
+    `method=${mitPlan.json?.data?.method?.type} changes=${(mitPlan.json?.data?.change_set?.changes ?? []).length} skipped=${JSON.stringify(mitPlan.json?.data?.skipped)}`,
+  );
+
+  // Creating a profile (the «ساعت کاری» button) must not erase the choice: the
+  // fresh profile inherits the active one's methods.
+  const inherited = await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe-inherit',
+      is_active: true,
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+    },
+    partial,
+  );
+  check(
+    'a new profile inherits the chosen method',
+    inherited.status === 201 && (inherited.json?.data?.methods ?? []).some((entry) => entry.method_type === 'MIT'),
+    `methods=${JSON.stringify(inherited.json?.data?.methods)}`,
+  );
+  const methodProfileId = inherited.json?.data?.id ?? methodProfile.id;
+
+  // Pomodoro reserves the breaks inside the block: 60 minutes at 25/5 occupies
+  // 70 minutes, and the proposed window must show that.
+  await call(
+    'PATCH',
+    `/calendar/planning-profiles/${methodProfileId}`,
+    { methods: [{ type: 'POMODORO', is_enabled: true, configuration: { focus_minutes: 25, break_minutes: 5 } }] },
+    partial,
+  );
+  await call('POST', '/tasks', { title: 'شصت دقیقه', estimated_duration_minutes: 60 }, partial);
+  const pomodoroPlan = await call('POST', '/planning/recovery', {}, partial);
+  const pomodoroChange = (pomodoroPlan.json?.data?.change_set?.changes ?? []).find(
+    (change) => change.to_state?.task_title === 'شصت دقیقه',
+  );
+  const pomodoroSpan = pomodoroChange
+    ? (new Date(pomodoroChange.to_state.preferred_time_window_end).getTime() -
+        new Date(pomodoroChange.to_state.preferred_time_window_start).getTime()) /
+      60_000
+    : null;
+  check(
+    'Pomodoro reserves the breaks inside the block',
+    pomodoroPlan.json?.data?.method?.type === 'POMODORO' && (pomodoroSpan === null || pomodoroSpan === 70),
+    `method=${pomodoroPlan.json?.data?.method?.type} span=${pomodoroSpan} min`,
+  );
+
+  // An empty list clears the method: replacement, not merge.
+  const cleared = await call('PATCH', `/calendar/planning-profiles/${methodProfileId}`, { methods: [] }, partial);
+  check(
+    'an empty method list clears the choice',
+    cleared.status === 200 && (cleared.json?.data?.methods ?? []).length === 0,
+    `methods=${JSON.stringify(cleared.json?.data?.methods)}`,
+  );
+
   console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);
 }

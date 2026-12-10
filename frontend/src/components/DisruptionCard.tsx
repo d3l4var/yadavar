@@ -124,6 +124,14 @@ export default function DisruptionCard() {
       {changeSet && (
         <div className="mt-3 rounded-xl border border-primary-100 p-3 dark:border-primary-500/25" data-testid="recovery-preview">
           <p className="mb-2 text-xs font-medium text-ink-700">{t('recovery.previewTitle')}</p>
+          {proposal?.method && (
+            <p className="mb-2 text-[11px] text-ink-500" data-testid="recovery-method">
+              {t(`method.type.${proposal.method.type}`)}
+              {proposal.skipped?.length
+                ? ` — ${t('method.skipped', { count: proposal.skipped.length })}`
+                : ''}
+            </p>
+          )}
           <ul className="space-y-1.5">
             {changeSet.changes.map((change) => (
               <li key={change.id} className="flex flex-wrap items-center gap-2 text-[11px] text-ink-600">

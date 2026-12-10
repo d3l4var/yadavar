@@ -67,22 +67,35 @@ export const CalendarEntryUpdateSchema = z.object({
   requires_confirmation: z.boolean().optional(),
 });
 
+export const MethodTypeEnum = z.enum(['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE']);
+
+/**
+ * `type` is what create accepts and `method_type` is what the API returns, so a
+ * client that round-trips a profile used to get a 400. Both names are accepted;
+ * exactly one must be present.
+ */
+const MethodInput = z
+  .object({
+    type: MethodTypeEnum.optional(),
+    method_type: MethodTypeEnum.optional(),
+    is_enabled: z.boolean().optional(),
+    configuration: z.record(z.any()).optional(),
+  })
+  .refine((value) => !!(value.type ?? value.method_type), { message: 'type (or method_type) is required' });
+
+const RuleInput = z.object({
+  rule_type: z.enum(['WORKING_HOURS', 'FIXED_NON_MOVABLE', 'DAILY_FLOATING', 'FREE_TIME_PROTECTED', 'REST_INCLUDED', 'DAILY_REVIEW']),
+  rule_value: z.record(z.any()),
+});
+
 export const PlanningProfileCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   // Creating the rule and activating it is one intent, not two. Without this
   // field zod strips it, the service never sees it, and the caller has to PATCH
   // afterwards — which no create-only UI does.
   is_active: z.boolean().optional(),
-  methods: z
-    .array(
-      z.object({
-        type: z.enum(['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE']),
-        is_enabled: z.boolean().optional(),
-        configuration: z.record(z.any()).optional(),
-      }),
-    )
-    .optional(),
-  rules: z.array(z.object({ rule_type: z.enum(['WORKING_HOURS', 'FIXED_NON_MOVABLE', 'DAILY_FLOATING', 'FREE_TIME_PROTECTED', 'REST_INCLUDED', 'DAILY_REVIEW']), rule_value: z.record(z.any()) })).optional(),
+  methods: z.array(MethodInput).optional(),
+  rules: z.array(RuleInput).optional(),
   autonomy_policies: z
     .array(
       z.object({
@@ -96,6 +109,11 @@ export const PlanningProfileCreateSchema = z.object({
 export const PlanningProfileUpdateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   is_active: z.boolean().optional(),
+  // Without these two, a method could only ever be chosen at creation time: the
+  // whole «روش برنامه‌ریزی» setting had no way to reach the database. Both lists
+  // replace what is stored — a list of methods means "these are my methods".
+  methods: z.array(MethodInput).optional(),
+  rules: z.array(RuleInput).optional(),
 });
 
 export const BlockAttachSchema = z.object({
@@ -488,6 +506,13 @@ export class CalendarService {
 
   async createProfile(userId: string, dto: any) {
     return this.prisma.$transaction(async (tx) => {
+      // A new profile inherits the methods of the active one when the caller did
+      // not send any. Creating «ساعت کاری» used to leave the fresh profile with
+      // no methods at all, so the user's chosen planning method vanished.
+      const previous = await tx.planning_profiles.findFirst({
+        where: { user_id: userId, is_active: true },
+        include: { planning_methods: true },
+      });
       // `is_active` is part of the create contract: a caller that creates the
       // working-hours rule and asks for it to be active must not have to PATCH
       // afterwards (the DTO accepted the field and silently dropped it).
@@ -497,11 +522,12 @@ export class CalendarService {
       const profile = await tx.planning_profiles.create({
         data: { user_id: userId, name: dto.name, version: 1, is_active: dto.is_active === true },
       });
-      if (dto.methods?.length) {
+      const methods = dto.methods ?? previous?.planning_methods ?? [];
+      if (methods.length) {
         await tx.planning_methods.createMany({
-          data: dto.methods.map((m: any) => ({
+          data: methods.map((m: any) => ({
             profile_id: profile.id,
-            method_type: m.type,
+            method_type: m.type ?? m.method_type,
             is_enabled: m.is_enabled ?? true,
             configuration: m.configuration ?? {},
           })),
@@ -532,11 +558,37 @@ export class CalendarService {
       if (dto.is_active === true) {
         await tx.planning_profiles.updateMany({ where: { user_id: userId, is_active: true }, data: { is_active: false } });
       }
+      // A list replaces the stored one: merging would make removing a method
+      // impossible, and «روش من» is a choice, not a set of additions.
+      if (dto.methods !== undefined) {
+        await tx.planning_methods.deleteMany({ where: { profile_id: id } });
+        if (dto.methods.length) {
+          await tx.planning_methods.createMany({
+            data: dto.methods.map((m: any) => ({
+              profile_id: id,
+              method_type: m.type ?? m.method_type,
+              is_enabled: m.is_enabled ?? true,
+              configuration: m.configuration ?? {},
+            })),
+          });
+        }
+      }
+      if (dto.rules !== undefined) {
+        await tx.planning_rules.deleteMany({ where: { profile_id: id } });
+        if (dto.rules.length) {
+          await tx.planning_rules.createMany({
+            data: dto.rules.map((r: any) => ({ profile_id: id, rule_type: r.rule_type, rule_value: r.rule_value })),
+          });
+        }
+      }
       const updated = await tx.planning_profiles.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.is_active !== undefined ? { is_active: dto.is_active } : {}),
+          // Optimistic concurrency: a client that read version N and wrote back
+          // must not silently overwrite someone else's change.
+          version: { increment: 1 },
         },
         include: { planning_methods: true, planning_rules: true, autonomy_policies: true },
       });

@@ -8,7 +8,9 @@ import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '..
 import AppearanceSettings from '../components/AppearanceSettings';
 import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
-import type { PlanningProfile, User } from '../lib/types';
+import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
+
+const METHOD_TYPES: PlanningMethodType[] = ['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE'];
 
 // A brand-new account has no planning profile at all, so capacity is unknown
 // and every planning feature degrades to a guess. One click creates the rule
@@ -85,6 +87,43 @@ export default function Settings() {
   const hasWorkingHours = (profiles.data ?? []).some((profile) =>
     (profile.rules ?? []).some((rule) => rule.rule_type === 'WORKING_HOURS'),
   );
+
+  // P2.5 — the method is a choice the user makes, not a row the engine ignores.
+  // It lives on the active profile, and the PATCH replaces the whole list.
+  const activeProfile = (profiles.data ?? []).find((profile) => profile.is_active) ?? null;
+  const currentMethod = (activeProfile?.methods ?? []).find((entry) => entry.is_enabled)?.method_type as
+    | PlanningMethodType
+    | undefined;
+  const [method, setMethod] = useState<PlanningMethodType>('TIME_BLOCKING');
+  const [methodConfig, setMethodConfig] = useState({ max_items: 3, focus_minutes: 25, break_minutes: 5 });
+
+  useEffect(() => {
+    if (currentMethod) setMethod(currentMethod);
+  }, [activeProfile?.id, currentMethod]);
+
+  const saveMethod = useMutation({
+    mutationFn: () =>
+      patch<PlanningProfile>(`/calendar/planning-profiles/${activeProfile?.id}`, {
+        methods: [
+          {
+            type: method,
+            is_enabled: true,
+            configuration:
+              method === 'MIT'
+                ? { max_items: methodConfig.max_items }
+                : method === 'POMODORO'
+                  ? { focus_minutes: methodConfig.focus_minutes, break_minutes: methodConfig.break_minutes }
+                  : {},
+          },
+        ],
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      notify(t('settings.methodSaved'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
 
   const logout = () => {
     clear();
@@ -203,6 +242,79 @@ export default function Settings() {
                 </li>
               ))}
             </ul>
+
+            {activeProfile && (
+              <div className="mt-3 rounded-xl border border-ink-100 p-3" data-testid="method-picker">
+                <p className="mb-1 text-xs font-medium text-ink-700">{t('settings.methodTitle')}</p>
+                <p className="mb-2 text-[11px] leading-5 text-ink-500">{t('settings.methodHint')}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    className="input w-auto min-w-0 flex-1"
+                    value={method}
+                    onChange={(event) => setMethod(event.target.value as PlanningMethodType)}
+                    data-testid="method-select"
+                  >
+                    {METHOD_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {t(`method.type.${type}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn-soft px-3 py-1 text-xs"
+                    onClick={() => saveMethod.mutate()}
+                    disabled={saveMethod.isPending}
+                    type="button"
+                    data-testid="save-method"
+                  >
+                    {t('settings.saveMethod')}
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] leading-5 text-ink-500">{t(`method.hint.${method}`)}</p>
+                {method === 'MIT' && (
+                  <label className="mt-2 flex items-center gap-2 text-[11px] text-ink-600">
+                    {t('method.maxItems')}
+                    <input
+                      className="input w-16"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={methodConfig.max_items}
+                      onChange={(event) => setMethodConfig({ ...methodConfig, max_items: Number(event.target.value) })}
+                      dir="ltr"
+                    />
+                  </label>
+                )}
+                {method === 'POMODORO' && (
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-600">
+                    <label className="flex items-center gap-2">
+                      {t('method.focus')}
+                      <input
+                        className="input w-16"
+                        type="number"
+                        min={5}
+                        max={120}
+                        value={methodConfig.focus_minutes}
+                        onChange={(event) => setMethodConfig({ ...methodConfig, focus_minutes: Number(event.target.value) })}
+                        dir="ltr"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2">
+                      {t('method.break')}
+                      <input
+                        className="input w-16"
+                        type="number"
+                        min={0}
+                        max={60}
+                        value={methodConfig.break_minutes}
+                        onChange={(event) => setMethodConfig({ ...methodConfig, break_minutes: Number(event.target.value) })}
+                        dir="ltr"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
             </>
           )}
         </section>

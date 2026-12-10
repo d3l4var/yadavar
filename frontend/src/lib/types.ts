@@ -482,8 +482,14 @@ export interface RecoveryResponse {
   change_set: ChangeSet | null;
   disruptions: Disruption[];
   reason: 'proposed' | 'nothing_to_recover' | 'no_free_time' | 'nothing_fits';
+  /** Which planning method shaped this plan (P2.5). */
+  method?: { type: PlanningMethodType; configuration: Record<string, unknown>; applied: boolean } | null;
+  /** Tasks the method deliberately left out, with the reason. */
+  skipped?: { task_id: string; reason: 'not_mit' | 'no_room' | 'blocked' }[];
   context: DisruptionsResponse['context'];
 }
+
+export type PlanningMethodType = 'TIME_BLOCKING' | 'MIT' | 'POMODORO' | 'EISENHOWER' | 'ENERGY_BASED' | 'FLEXIBLE';
 
 export interface EstimateModel {
   multiplier: number;

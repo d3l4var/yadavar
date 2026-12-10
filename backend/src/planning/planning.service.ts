@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { decideChangeSetStatus, effectiveAutonomy } from './autonomy';
-import { detectDisruptions, freeWindows, planRecovery } from './disruption';
+import { detectDisruptions, freeWindows } from './disruption';
 import { applyEstimate, estimateModel } from './estimates';
+import { activeMethod, shapePlan } from './methods';
 import { buildPatterns } from './patterns';
 import { RankingService } from '../ranking/ranking.service';
-import { minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
+import { localParts, minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
 import { TasksService } from '../tasks/tasks.service';
 
 export const GenerateChangeSetSchema = z.object({
@@ -517,10 +518,10 @@ export class PlanningService {
   async proposeRecovery(userId: string, now: Date = new Date()) {
     const detected = await this.detectDisruptions(userId, now);
     if (!detected.disruptions.length) {
-      return { change_set: null, disruptions: [], reason: 'nothing_to_recover', context: detected.context };
+      return { change_set: null, disruptions: [], reason: 'nothing_to_recover', method: null, context: detected.context };
     }
     if (!detected.context.free_windows.length) {
-      return { change_set: null, disruptions: detected.disruptions, reason: 'no_free_time', context: detected.context };
+      return { change_set: null, disruptions: detected.disruptions, reason: 'no_free_time', method: null, context: detected.context };
     }
 
     const ranked = await this.ranking.rank(userId, { now });
@@ -529,18 +530,55 @@ export class PlanningService {
     // Fit the day using how long this user's work actually takes, not the
     // number they typed when they created the task.
     const { model } = await this.estimates(userId, now);
-    const proposed = planRecovery({
-      candidates: ranked.ranked.ready.map((item) => ({
-        id: item.task_id,
-        title: titles.get(item.task_id) ?? '',
-        estimated_duration_minutes: applyEstimate(byId.get(item.task_id)?.estimated_duration_minutes ?? null, model),
-        score: item.score,
-      })),
-      windows: detected.context.free_windows.map((window) => ({ start: window.start, end: window.end })),
+
+    // The chosen method is what makes «روش برنامه‌ریزی» more than a stored row.
+    const profile = await this.prisma.planning_profiles.findFirst({
+      where: { user_id: userId, is_active: true },
+      include: { planning_methods: true },
     });
+    const method = activeMethod(profile?.planning_methods ?? []);
+    const parts = localParts(now, detected.context.timezone);
+    // Energy-based needs the hours this user actually finishes work in; without
+    // a learned pattern it must fall back to the plain fit, not to a guess.
+    let peak: { from: number; to: number } | null = null;
+    if (method?.type === 'ENERGY_BASED') {
+      const patterns = await this.patterns(userId, now);
+      if (patterns.state === 'learned') {
+        const busiest = patterns.hourly.reduce((best, bucket) => (bucket.count > best.count ? bucket : best), patterns.hourly[0]);
+        if (busiest.count > 0) peak = { from: busiest.from, to: busiest.to };
+      }
+    }
+
+    const shaped = shapePlan({
+      candidates: ranked.ranked.ready.map((item) => {
+        const task = byId.get(item.task_id);
+        return {
+          id: item.task_id,
+          title: String(titles.get(item.task_id) ?? ''),
+          estimated_duration_minutes: applyEstimate(task?.estimated_duration_minutes ?? null, model),
+          score: item.score,
+          due_at: task?.due_date ?? null,
+          priority: (task?.user_priority as string | null) ?? null,
+          importance: (task?.importance as string | null) ?? null,
+        };
+      }),
+      windows: detected.context.free_windows.map((window) => ({ start: window.start, end: window.end })),
+      method,
+      now,
+      peak_hours: peak,
+      timezone_offset_ms: parts.offsetMs,
+    });
+    const proposed = shaped.items;
 
     if (!proposed.length) {
-      return { change_set: null, disruptions: detected.disruptions, reason: 'nothing_fits', context: detected.context };
+      return {
+        change_set: null,
+        disruptions: detected.disruptions,
+        reason: 'nothing_fits',
+        method: shaped.method,
+        skipped: shaped.skipped,
+        context: detected.context,
+      };
     }
 
     const items = proposed.map((item) => {
@@ -575,6 +613,10 @@ export class PlanningService {
           disruptions: detected.disruptions,
           free_windows: detected.context.free_windows,
           proposed_count: items.length,
+          // Which method shaped this plan, and what it left out — readable
+          // later from GET /planning/change-sets/:id without a second query.
+          method: shaped.method,
+          skipped: shaped.skipped,
         } as unknown as object,
         change_set_items: {
           create: items.map((item) => ({
@@ -593,7 +635,14 @@ export class PlanningService {
     });
 
     // Same shape as GET /planning/change-sets/:id — one contract, one parser.
-    return { change_set: this.serialize(changeSet), disruptions: detected.disruptions, reason: 'proposed', context: detected.context };
+    return {
+      change_set: this.serialize(changeSet),
+      disruptions: detected.disruptions,
+      reason: 'proposed',
+      method: shaped.method,
+      skipped: shaped.skipped,
+      context: detected.context,
+    };
   }
 
   async dailyReview(userId: string, date?: string) {

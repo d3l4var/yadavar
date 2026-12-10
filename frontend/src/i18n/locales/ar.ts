@@ -643,8 +643,13 @@ const ar = {
     rank: 'الترتيب',
     weightsVersion: 'نسخة الأوزان',
     snoozed: 'حسناً، لاحقاً.',
-    allDeferred: 'أجّلت كل شيء',
-    allDeferredHint: 'حدّث الصفحة متى شئت.',
+    allDeferred: 'وضعت كل الاقتراحات جانباً الآن.',
+    allDeferredHint: 'متى كنت مستعداً، يمكنك مراجعة الخطة من جديد.',
+    reject: 'ليس هذه',
+    rejectTitle: 'لماذا لا تريد هذه؟',
+    rejectHint: 'اختياري — معرفة السبب تجعل الاقتراح القادم أفضل.',
+    rejectNoReason: 'بدون سبب',
+    rejected: 'حسناً، تم الرفض.',
     pickedOther: 'القرار لك.',
   },
   reasons: {
@@ -655,6 +660,24 @@ const ar = {
     working_hours_not_configured: 'ساعات العمل غير محددة — بافتراض ٨ ساعات',
     day_full: 'اليوم ممتلئ',
     in_fixed_block: 'داخل التزام ثابت الآن',
+  },
+  blocked: {
+    title: 'بحاجة إلى رفع العائق',
+    hint: 'لا يمكن البدء بهذه الآن — أزل العائق ثم انظر مجدداً.',
+    blocked: 'محظورة',
+    stuck: 'متعثرة',
+    unblock: 'فحص العائق',
+    viewTask: 'عرض المهمة',
+    untitled: 'بلا عنوان',
+  },
+
+  feedbackReasons: {
+    MISFIT: 'ليس الوقت المناسب لهذا',
+    NO_TIME: 'لا أملك الوقت',
+    LOW_ENERGY: 'لا أملك الطاقة',
+    BLOCKED: 'هذه المهمة محظورة الآن',
+    PRIORITY_CHANGED: 'تغيّرت أولوياتي',
+    CONSCIOUS_CHOICE: 'أفضّل شيئاً آخر الآن',
   },
 };
 

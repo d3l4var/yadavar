@@ -336,6 +336,7 @@ export interface BlockedTask {
   task_id: string;
   status: TaskStatus;
   unblock_hint: string;
+  title?: string;
 }
 
 export interface NextActionsResponse {

@@ -339,7 +339,12 @@ export class RankingService {
       engine_version: ENGINE_VERSION,
       ...(snapshotId ? { snapshot_id: snapshotId } : {}),
       next_actions: next,
-      blocked: ranked.blocked,
+      // The engine only knows ids; the title makes the blocked list readable
+      // without a second round trip.
+      blocked: ranked.blocked.map((item) => ({
+        ...item,
+        title: byId.get(item.task_id)?.title ?? '',
+      })),
       excluded: ranked.excluded,
     };
   }

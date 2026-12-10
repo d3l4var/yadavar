@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Clock, Info, Play, Shuffle, Timer, Sparkles } from 'lucide-react';
+import { Clock, Info, Play, Shuffle, Timer, Sparkles, ThumbsDown } from 'lucide-react';
 import { errorMessage, post, uuid } from '../lib/api';
 import { Badge, EmptyState, ErrorState, LoadingBlock, Modal, useToast } from './ui';
 import { relativeDay } from '../lib/format';
-import type { NextAction, NextActionsResponse } from '../lib/types';
+import type { FeedbackReason, NextAction, NextActionsResponse } from '../lib/types';
 
 /**
  * The single next action the engine recommends, with its reasoning.
@@ -25,6 +25,16 @@ const REASON_KEYS = [
   'day_full',
   'in_fixed_block',
 ] as const;
+
+/** Declining is a normal choice; the reason is optional and never required. */
+const REJECT_REASONS: FeedbackReason[] = [
+  'MISFIT',
+  'NO_TIME',
+  'LOW_ENERGY',
+  'BLOCKED',
+  'PRIORITY_CHANGED',
+  'CONSCIOUS_CHOICE',
+];
 
 const confidenceTone = (confidence: number): 'brand' | 'amber' | 'ink' =>
   confidence >= 0.7 ? 'brand' : confidence >= 0.4 ? 'amber' : 'ink';
@@ -51,6 +61,7 @@ export default function NextActionCard({
   const { notify } = useToast();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
   // Snoozing must visibly move on. The engine deliberately does not re-rank on
   // feedback, so the dismissal lives in the session rather than in the score.
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -85,7 +96,7 @@ export default function NextActionCard({
   });
 
   const feedback = useMutation({
-    mutationFn: (body: { action: 'SNOOZE' | 'PICK_OTHER'; picked_task_id?: string }) =>
+    mutationFn: (body: { action: 'SNOOZE' | 'PICK_OTHER' | 'REJECT'; picked_task_id?: string; reason?: FeedbackReason | null }) =>
       post('/ranking/feedback', {
         snapshot_id: snapshotId,
         task_id: top?.id,
@@ -94,11 +105,20 @@ export default function NextActionCard({
       }),
     onSuccess: (_result, body) => {
       setPickOpen(false);
-      if (body.action === 'SNOOZE' && top) setDismissed((current) => [...current, top.id]);
+      setRejectOpen(false);
+      if ((body.action === 'SNOOZE' || body.action === 'REJECT') && top) {
+        setDismissed((current) => [...current, top.id]);
+      }
       invalidate();
       // Deliberately neutral: declining a suggestion is not a failure and must
       // not look like one.
-      notify(body.action === 'SNOOZE' ? t('nextAction.snoozed') : t('nextAction.pickedOther'), 'info');
+      const message =
+        body.action === 'SNOOZE'
+          ? t('nextAction.snoozed')
+          : body.action === 'REJECT'
+            ? t('nextAction.rejected')
+            : t('nextAction.pickedOther');
+      notify(message, 'info');
     },
     onError: (err) => notify(errorMessage(err), 'error'),
   });
@@ -201,6 +221,15 @@ export default function NextActionCard({
           >
             {t('nextAction.later')}
           </button>
+          <button
+            className="btn-ghost px-3 py-1.5 text-xs"
+            onClick={() => setRejectOpen(true)}
+            disabled={feedback.isPending || !snapshotId}
+            type="button"
+            data-testid="next-action-reject"
+          >
+            <ThumbsDown size={13} /> {t('nextAction.reject')}
+          </button>
           {!!others.length && (
             <button
               className="btn-ghost px-3 py-1.5 text-xs"
@@ -243,6 +272,40 @@ export default function NextActionCard({
             </li>
           ))}
         </ul>
+      </Modal>
+
+      <Modal open={rejectOpen} onClose={() => setRejectOpen(false)} title={t('nextAction.rejectTitle')}>
+        <p className="mb-3 text-xs text-ink-500">{t('nextAction.rejectHint')}</p>
+        <div className="flex flex-wrap gap-1.5" data-testid="reject-reasons">
+          {REJECT_REASONS.map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              className="rounded-full border border-ink-200 px-3 py-1 text-xs text-ink-600 transition hover:border-primary-300"
+              onClick={() => feedback.mutate({ action: 'REJECT', reason })}
+              disabled={feedback.isPending}
+              data-testid={`reject-reason-${reason}`}
+            >
+              {t(`feedbackReasons.${reason}`)}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex items-center gap-2">
+          {/* Declining without a reason is fully valid. */}
+          <button
+            className="btn-ghost px-3 py-1.5 text-xs"
+            onClick={() => feedback.mutate({ action: 'REJECT' })}
+            disabled={feedback.isPending}
+            type="button"
+            data-testid="reject-without-reason"
+          >
+            {t('nextAction.rejectNoReason')}
+          </button>
+          <div className="flex-1" />
+          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setRejectOpen(false)} type="button">
+            {t('common.cancel')}
+          </button>
+        </div>
       </Modal>
 
       <Modal open={detailsOpen} onClose={() => setDetailsOpen(false)} title={t('nextAction.technical')}>

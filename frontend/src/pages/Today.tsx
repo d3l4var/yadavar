@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import CheckinCard from '../components/CheckinCard';
 import NextActionCard from '../components/NextActionCard';
+import BlockedList from '../components/BlockedList';
 import { useTranslation } from 'react-i18next';
 import { BatteryLow, CheckCircle2, Clock, Plus, Sparkles, Sun } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
@@ -188,6 +189,11 @@ export default function Today() {
             error={nextActions.error}
             onRetry={() => void nextActions.refetch()}
           />
+          {!!nextActions.data?.blocked?.length && (
+            <div className="mt-4">
+              <BlockedList items={nextActions.data.blocked} />
+            </div>
+          )}
         </section>
 
         <section className="card p-5">

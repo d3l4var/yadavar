@@ -643,8 +643,13 @@ const en = {
     rank: 'Rank',
     weightsVersion: 'Weights version',
     snoozed: 'Okay, later.',
-    allDeferred: 'Everything is deferred',
-    allDeferredHint: 'Refresh whenever you want to look again.',
+    allDeferred: 'You have set every suggestion aside for now.',
+    allDeferredHint: 'Whenever you are ready, you can look at the plan again.',
+    reject: 'Not this',
+    rejectTitle: 'Why not this one?',
+    rejectHint: 'Optional — telling us why makes the next suggestion better.',
+    rejectNoReason: 'No reason',
+    rejected: 'Okay, dismissed.',
     pickedOther: 'Your call.',
   },
   reasons: {
@@ -655,6 +660,24 @@ const en = {
     working_hours_not_configured: 'Working hours not set — assuming 8h',
     day_full: 'Today is full',
     in_fixed_block: 'Inside a fixed commitment right now',
+  },
+  blocked: {
+    title: 'Needs unblocking',
+    hint: 'These cannot be started yet — clear the obstacle, then look again.',
+    blocked: 'Blocked',
+    stuck: 'Stuck',
+    unblock: 'Check obstacle',
+    viewTask: 'View task',
+    untitled: 'Untitled',
+  },
+
+  feedbackReasons: {
+    MISFIT: 'Not the right time for this',
+    NO_TIME: 'I do not have the time',
+    LOW_ENERGY: 'I do not have the energy',
+    BLOCKED: 'This is blocked right now',
+    PRIORITY_CHANGED: 'My priorities changed',
+    CONSCIOUS_CHOICE: 'I would rather do something else',
   },
 };
 

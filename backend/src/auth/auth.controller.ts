@@ -5,9 +5,10 @@ import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { Public } from '../common/auth/public.decorator';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { scaled } from '../common/http/throttle';
 
 // Auth: 10/min — 100/h (API Spec §17.1)
-@Throttle({ minute: { limit: 10, ttl: 60_000 }, hour: { limit: 100, ttl: 3_600_000 } })
+@Throttle({ minute: { limit: scaled(10), ttl: 60_000 }, hour: { limit: scaled(100), ttl: 3_600_000 } })
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}

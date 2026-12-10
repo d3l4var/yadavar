@@ -3,9 +3,10 @@ import { ApproveChangeSetSchema, DailyReviewDecisionsSchema, GenerateChangeSetSc
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { scaled } from '../common/http/throttle';
 
 // Planning Engine is compute-heavy: 30/min — 1,000/h (API Spec §17.1)
-@Throttle({ minute: { limit: 30, ttl: 60_000 }, hour: { limit: 1_000, ttl: 3_600_000 } })
+@Throttle({ minute: { limit: scaled(30), ttl: 60_000 }, hour: { limit: scaled(1_000), ttl: 3_600_000 } })
 @Controller('planning')
 export class PlanningController {
   constructor(private readonly planning: PlanningService) {}

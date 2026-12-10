@@ -18,6 +18,7 @@ import { EventsModule } from './events/events.module';
 import { LabelsModule } from './labels/labels.module';
 import { RelationsModule } from './relations/relations.module';
 import { PlanningModule } from './planning/planning.module';
+import { scaled } from './common/http/throttle';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CaptureModule } from './capture/capture.module';
 import { MetricsModule } from './metrics/metrics.module';
@@ -38,8 +39,8 @@ import { RankingModule } from './ranking/ranking.module';
     // Rate limits from API Specification §17 / Security Architecture §10.2.
     // Defaults apply to authenticated traffic; auth/capture/planning override them.
     ThrottlerModule.forRoot([
-      { name: 'minute', ttl: 60_000, limit: 100 },
-      { name: 'hour', ttl: 3_600_000, limit: 5_000 },
+      { name: 'minute', ttl: 60_000, limit: scaled(100) },
+      { name: 'hour', ttl: 3_600_000, limit: scaled(5_000) },
     ]),
     PrismaModule,
     RedisModule,

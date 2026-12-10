@@ -45,6 +45,16 @@ export class PlanningController {
     return this.planning.undo(user.userId, id);
   }
 
+  @Get('disruptions')
+  disruptions(@CurrentUser() user: AuthUser) {
+    return this.planning.detectDisruptions(user.userId);
+  }
+
+  @Post('recovery')
+  recovery(@CurrentUser() user: AuthUser) {
+    return this.planning.proposeRecovery(user.userId);
+  }
+
   @Get('daily-review')
   dailyReview(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
     return this.planning.dailyReview(user.userId, date);

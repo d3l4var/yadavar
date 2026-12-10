@@ -78,7 +78,7 @@ export const PlanningProfileCreateSchema = z.object({
       }),
     )
     .optional(),
-  rules: z.array(z.object({ rule_type: z.enum(['FIXED_NON_MOVABLE', 'DAILY_FLOATING', 'FREE_TIME_PROTECTED', 'REST_INCLUDED', 'DAILY_REVIEW']), rule_value: z.record(z.any()) })).optional(),
+  rules: z.array(z.object({ rule_type: z.enum(['WORKING_HOURS', 'FIXED_NON_MOVABLE', 'DAILY_FLOATING', 'FREE_TIME_PROTECTED', 'REST_INCLUDED', 'DAILY_REVIEW']), rule_value: z.record(z.any()) })).optional(),
   autonomy_policies: z
     .array(
       z.object({

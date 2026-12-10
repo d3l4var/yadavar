@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { decideChangeSetStatus, effectiveAutonomy } from './autonomy';
+import { detectDisruptions, freeWindows, planRecovery } from './disruption';
+import { RankingService } from '../ranking/ranking.service';
+import { minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
 import { TasksService } from '../tasks/tasks.service';
 
 export const GenerateChangeSetSchema = z.object({
@@ -36,6 +39,7 @@ export class PlanningService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
+    private readonly ranking: RankingService,
   ) {}
 
   // ---------- Change Set generation ----------
@@ -167,6 +171,42 @@ export class PlanningService {
       }
 
       for (const item of selected) {
+        // P2.3 recovery items point at tasks: the plan is expressed as a
+        // preferred window, and the block membership is resolved from it.
+        if (item.target_entity_type === 'TASK') {
+          const task = await tx.tasks.findFirst({
+            where: { id: item.target_entity_id, user_id: userId, deleted_at: null },
+          });
+          if (!task) continue;
+          const from = item.from_state as { scheduled_slot_id?: string | null } | null;
+          if (from && 'scheduled_slot_id' in from && (from.scheduled_slot_id ?? null) !== (task.scheduled_slot_id ?? null)) {
+            throw AppError.conflictTime('Task changed after the change set was proposed', {
+              task_id: task.id,
+              change_set_id: cs.id,
+            });
+          }
+          const to = item.to_state as { preferred_time_window_start: string; preferred_time_window_end: string };
+          const start = new Date(to.preferred_time_window_start);
+          const end = new Date(to.preferred_time_window_end);
+          const block = await tx.calendar_entries.findFirst({
+            where: {
+              calendars: { user_id: userId },
+              deleted_at: null,
+              start_at: { lte: start },
+              end_at: { gte: end },
+            },
+            select: { id: true },
+          });
+          await tx.tasks.update({
+            where: { id: task.id },
+            data: {
+              preferred_time_window_start: start,
+              preferred_time_window_end: end,
+              scheduled_slot_id: block?.id ?? null,
+            },
+          });
+          continue;
+        }
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
         if (!entry || entry.deleted_at) continue;
@@ -278,6 +318,168 @@ export class PlanningService {
   }
 
   // ---------- Daily Review (F10) ----------
+  // ---------- P2.3 Disruption & recovery ----------
+
+  /**
+   * What went off-plan today, and how much room is actually left.
+   *
+   * Detection only reports; it never changes anything. A disruption is
+   * information the user can act on, not a failure to be logged.
+   */
+  async detectDisruptions(userId: string, now: Date = new Date()) {
+    const built = await this.ranking.buildContext(userId, now);
+    const parts = built.parts;
+    const dayStart = new Date(wallClockToUtc(parts, 0));
+    const dayEnd = new Date(wallClockToUtc(parts, 24 * 60));
+
+    const [tasks, blocks, started, ruleRow] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, deleted_at: null },
+        select: { id: true, title: true, status: true, due_date: true, estimated_duration_minutes: true, scheduled_slot_id: true },
+        take: 500,
+      }),
+      this.prisma.calendar_entries.findMany({
+        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: dayEnd }, end_at: { gt: dayStart } },
+        select: { id: true, title: true, start_at: true, end_at: true, entry_type: true },
+      }),
+      this.prisma.task_execution_events.findMany({
+        where: { user_id: userId, kind: 'STARTED', occurred_at: { gte: dayStart, lte: dayEnd } },
+        select: { task_id: true },
+      }),
+      this.prisma.planning_rules.findFirst({
+        where: { rule_type: 'WORKING_HOURS', planning_profiles: { user_id: userId, is_active: true } },
+        select: { rule_value: true },
+      }),
+    ]);
+
+    const attached = new Map<string, string[]>();
+    for (const task of tasks) {
+      if (!task.scheduled_slot_id) continue;
+      const list = attached.get(task.scheduled_slot_id) ?? [];
+      list.push(task.id);
+      attached.set(task.scheduled_slot_id, list);
+    }
+
+    const parsed = parseWorkingHours(ruleRow?.rule_value);
+    const windows = (parsed?.days?.[parts.dayKey] ?? [])
+      .map((window) => {
+        const start = minutesOf(window.start);
+        const end = minutesOf(window.end);
+        if (start === null || end === null) return null;
+        return { start: new Date(wallClockToUtc(parts, start)), end: new Date(wallClockToUtc(parts, end)) };
+      })
+      .filter((window): window is { start: Date; end: Date } => !!window);
+
+    const busy = blocks
+      .filter((block) => block.entry_type === 'FIXED_COMMITMENT' || block.entry_type === 'SHARED_COMMITMENT')
+      .map((block) => ({ start: block.start_at, end: block.end_at }));
+
+    const free = windows.length ? freeWindows({ windows, busy, now }) : [];
+
+    const disruptions = detectDisruptions({
+      now,
+      tasks,
+      blocks: blocks.map((block) => ({ ...block, attached_task_ids: attached.get(block.id) ?? [] })),
+      started_task_ids: started.map((event) => event.task_id),
+      capacity: { time_minutes: built.meta.capacity.time_minutes, source: built.meta.capacity.source },
+      checkin: built.meta.checkin
+        ? { minutes_available: built.meta.checkin.minutes_available, energy: built.meta.checkin.energy }
+        : null,
+      free_windows: free,
+    });
+
+    return {
+      disruptions,
+      context: {
+        now: now.toISOString(),
+        timezone: built.timezone,
+        local_date: parts.dateKey,
+        capacity: built.meta.capacity,
+        free_windows: free.map((window) => ({ start: window.start.toISOString(), end: window.end.toISOString() })),
+      },
+    };
+  }
+
+  /**
+   * Rebuilds the rest of the day as a change set the user can inspect and
+   * approve. Nothing is applied here — the existing approval path (with its
+   * autonomy gating and optimistic concurrency) does that.
+   */
+  async proposeRecovery(userId: string, now: Date = new Date()) {
+    const detected = await this.detectDisruptions(userId, now);
+    if (!detected.disruptions.length) {
+      return { change_set: null, disruptions: [], reason: 'nothing_to_recover', context: detected.context };
+    }
+    if (!detected.context.free_windows.length) {
+      return { change_set: null, disruptions: detected.disruptions, reason: 'no_free_time', context: detected.context };
+    }
+
+    const ranked = await this.ranking.rank(userId, { now });
+    const titles = new Map(ranked.rows.map((row) => [row.id, row.title]));
+    const proposed = planRecovery({
+      candidates: ranked.ranked.ready.map((item) => ({
+        id: item.task_id,
+        title: titles.get(item.task_id) ?? '',
+        estimated_duration_minutes: ranked.rows.find((row) => row.id === item.task_id)?.estimated_duration_minutes ?? null,
+        score: item.score,
+      })),
+      windows: detected.context.free_windows.map((window) => ({ start: window.start, end: window.end })),
+    });
+
+    if (!proposed.length) {
+      return { change_set: null, disruptions: detected.disruptions, reason: 'nothing_fits', context: detected.context };
+    }
+
+    const byId = new Map(ranked.rows.map((row) => [row.id, row]));
+    const items = proposed.map((item) => {
+      const task = byId.get(item.task_id)!;
+      return {
+        change_type: 'RESCHEDULE' as const,
+        target_entity_type: 'TASK',
+        target_entity_id: item.task_id,
+        from_state: { scheduled_slot_id: task.scheduled_slot_id },
+        to_state: {
+          preferred_time_window_start: item.start_at,
+          preferred_time_window_end: item.end_at,
+        },
+        reason: 'recovery_fit',
+        confidence: item.confidence,
+        impact_level: 'LOW' as const,
+        autonomy: 'USER_APPROVAL' as const,
+      };
+    });
+
+    const changeSet = await this.prisma.change_sets.create({
+      data: {
+        user_id: userId,
+        trigger_type: 'CAPACITY_CHANGE',
+        // A rebuilt day always needs a human decision: the whole point is that
+        // the user keeps control of their own schedule.
+        status: 'PENDING_USER',
+        impact_analysis: {
+          disruptions: detected.disruptions,
+          free_windows: detected.context.free_windows,
+          proposed_count: items.length,
+        } as unknown as object,
+        change_set_items: {
+          create: items.map((item) => ({
+            change_type: item.change_type,
+            target_entity_type: item.target_entity_type,
+            target_entity_id: item.target_entity_id,
+            from_state: item.from_state,
+            to_state: item.to_state,
+            reason: item.reason,
+            confidence: item.confidence,
+            impact_level: item.impact_level,
+          })),
+        },
+      },
+      include: { change_set_items: true },
+    });
+
+    return { change_set: changeSet, disruptions: detected.disruptions, reason: 'proposed', context: detected.context };
+  }
+
   async dailyReview(userId: string, date?: string) {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
     const timeZone = user?.timezone || 'UTC';

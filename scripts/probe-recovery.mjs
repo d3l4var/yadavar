@@ -1,0 +1,143 @@
+/**
+ * P2.3 integration probes — disruption detection and recovery proposals over
+ * real HTTP.
+ *
+ * Run inside the container: node scripts/probe-recovery.mjs
+ */
+const BASE = process.env.API_BASE ?? 'http://127.0.0.1:3000/api/v1';
+
+let pass = 0;
+let fail = 0;
+const check = (name, ok, detail = '') => {
+  if (ok) {
+    pass += 1;
+    console.log(`PASS ${name}${detail ? ` — ${detail}` : ''}`);
+  } else {
+    fail += 1;
+    console.log(`FAIL ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+};
+
+const call = async (method, path, body, token) => {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    /* non-JSON */
+  }
+  return { status: res.status, json, text };
+};
+
+const register = async () => {
+  const email = `probe-rec-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
+  const res = await call('POST', '/auth/register', {
+    email,
+    password: 'Probe12345!',
+    display_name: 'Probe Recovery',
+    timezone: 'Asia/Tehran',
+  });
+  if (res.status !== 201) throw new Error(`register failed: ${res.status} ${res.text}`);
+  return res.json.data.access_token;
+};
+
+const ALL_DAYS = {
+  sun: [{ start: '00:00', end: '23:59' }],
+  mon: [{ start: '00:00', end: '23:59' }],
+  tue: [{ start: '00:00', end: '23:59' }],
+  wed: [{ start: '00:00', end: '23:59' }],
+  thu: [{ start: '00:00', end: '23:59' }],
+  fri: [{ start: '00:00', end: '23:59' }],
+  sat: [{ start: '00:00', end: '23:59' }],
+};
+
+async function main() {
+  const token = await register();
+
+  // A working-hours rule is what makes "free time" knowable at all.
+  const profile = await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe',
+      version: 1,
+      is_active: true,
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+    },
+    token,
+  );
+  check('a working-hours profile is created', profile.status === 201, `status ${profile.status}`);
+
+
+  // With no active rule the day has no known free time, so nothing is flagged.
+  const quiet = await call('GET', '/planning/disruptions', null, token);
+  check('a day with no known capacity reports no disruption', quiet.status === 200 && quiet.json.data.disruptions.length === 0, JSON.stringify(quiet.json?.data?.disruptions ?? []));
+  check('free time is unknown without a rule', (quiet.json?.data?.context?.free_windows ?? []).length === 0);
+
+
+  // A new profile is created inactive; activating it is what makes the rule
+  // the source of truth for capacity.
+  const activated = await call('PATCH', `/calendar/planning-profiles/${profile.json.data.id}`, { is_active: true }, token);
+  check('the profile can be activated', activated.status === 200 && activated.json.data.is_active === true, `status ${activated.status}`);
+
+  // An overdue task is the clearest disruption there is.
+  const overdue = await call(
+    'POST',
+    '/tasks',
+    { title: 'کار عقب‌افتاده', due_date: new Date(Date.now() - 30 * 3_600_000).toISOString(), estimated_duration_minutes: 30 },
+    token,
+  );
+  check('an overdue task is created', overdue.status === 201, `status ${overdue.status}`);
+
+  const detected = await call('GET', '/planning/disruptions', null, token);
+  const kinds = (detected.json?.data?.disruptions ?? []).map((item) => item.kind);
+  check('the overdue task is detected', kinds.includes('OVERDUE_TASKS'), kinds.join(','));
+  const overdueItem = (detected.json?.data?.disruptions ?? []).find((item) => item.kind === 'OVERDUE_TASKS');
+  check('the disruption carries a translated key, not a raw code', typeof overdueItem?.message_key === 'string' && overdueItem.message_key.startsWith('disruption.'));
+
+  const recovery = await call('POST', '/planning/recovery', {}, token);
+  const changeSet = recovery.json?.data?.change_set;
+  check('a recovery proposal is created', recovery.status === 201 && !!changeSet, `status ${recovery.status}`);
+  check('the proposal waits for the user', changeSet?.status === 'PENDING_USER', changeSet?.status);
+  check('the proposal contains at least one item', (changeSet?.change_set_items ?? []).length > 0);
+  check('the proposal targets tasks', (changeSet?.change_set_items ?? []).every((item) => item.target_entity_type === 'TASK'));
+  check(
+    'each item carries a window the user can inspect',
+    (changeSet?.change_set_items ?? []).every((item) => item.to_state?.preferred_time_window_start && item.to_state?.preferred_time_window_end),
+  );
+  check('the impact analysis explains itself', Array.isArray(changeSet?.impact_analysis?.disruptions));
+
+  // Approving applies the plan through the existing path.
+  const approved = await call('POST', `/planning/change-sets/${changeSet.id}/approve`, {}, token);
+  check('the proposal can be approved', approved.status === 201 || approved.status === 200, `status ${approved.status}`);
+
+  const tasks = await call('GET', '/tasks?limit=50', null, token);
+  const scheduled = (tasks.json?.data ?? []).find((task) => task.id === overdue.json.data.id);
+  check(
+    'approval sets the preferred window on the task',
+    !!scheduled?.preferred_time_window_start && !!scheduled?.preferred_time_window_end,
+    scheduled?.preferred_time_window_start ?? 'none',
+  );
+
+  // Approving twice must not apply twice.
+  const again = await call('POST', `/planning/change-sets/${changeSet.id}/approve`, {}, token);
+  check('a decided change set cannot be approved again', again.status === 409, `status ${again.status}`);
+
+  // A second user must not see or touch it.
+  const other = await register();
+  const foreign = await call('GET', `/planning/change-sets/${changeSet.id}`, null, other);
+  check('another user cannot read the change set', foreign.status === 404, `status ${foreign.status}`);
+
+  console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);
+  if (fail) process.exit(1);
+}
+
+main().catch((error) => {
+  console.error('probe crashed:', error.message);
+  process.exit(1);
+});

@@ -17,6 +17,7 @@
 - [AI Agent Architecture v1.0](./AI_Agent_Architecture_v1.0.md) — معماری عامل اجرایی، Tool Registry، دسترسی میان‌ماژولی، Context Builder، Privacy/Autonomy و فازبندی.
 - [AI Interaction, Floating Assistant & Actionable Notifications v1.0](./AI_Interaction_UX_Notifications_v1.0.md) — حباب شناور، دستیار زمینه‌ای، اعلان قابل پاسخ، PWA Push و UX ضد مزاحمت.
 - [AI Usage Scenarios v1.0](./AI_Usage_Scenarios_v1.0.md) — ۲۰ سناریوی عملیاتی با ابزارها، رفتار مورد انتظار، محدودیت‌ها و تست‌های پذیرش.
+- [AI Access, Entitlements & Interaction Academy Architecture v1.0](./AI_Access_Entitlements_Academy_Architecture_v1.0.md) — مدل Subscription/BYOK، entitlementهای inference و زیرساخت، امنیت API Key، Metering و آموزش استاندارد تعامل.
 
 ## مؤلفه‌های موتور برنامه‌ریزی
 
@@ -40,7 +41,11 @@
 ۱۵. Context Builder & Permission Resolver  
 ۱۶. Conversation / Interaction API  
 ۱۷. Proactive Event Coordinator  
-۱۸. Actionable Notification Adapter
+۱۸. Actionable Notification Adapter  
+۱۹. AI Access & Entitlement Manager  
+۲۰. Provider Gateway  
+۲۱. AI Usage Metering  
+۲۲. Yadavar AI Academy & Interaction Framework
 
 ## اصل دسترسی میان‌ماژولی
 
@@ -55,6 +60,16 @@ AI باید ابزارهای همه ماژول‌های مجاز را بشناس
 - تغییرات مهم، حذف، عملیات انبوه و تعهدات ثابت نیازمند تأیید صریح‌اند.
 - خروجی ابزار و محتوای خارجی داده نامطمئن هستند و نمی‌توانند دستورهای Agent را تغییر دهند.
 
+## اصل دسترسی Subscription و BYOK
+
+- Subscription و BYOK دو مسیر تأمین مدل‌اند، نه دو نسخه متفاوت از هوش محصول.
+- قابلیت‌های Product، سناریوها، Toolها و Policyهای مجاز در هر دو مسیر یکسان‌اند.
+- تفاوت در منبع پرداخت inference، سهمیه و entitlement خدمات زیرساختی است.
+- اجرای پس‌زمینه، پایش proactive و Push می‌توانند entitlement مستقل داشته باشند.
+- BYOK به معنی رایگان‌بودن Provider یا دسترسی نامحدود به زیرساخت یادآور نیست.
+- کلید API فقط در Backend و از طریق Provider Gateway قابل استفاده است؛ ورود آن به Prompt، Frontend Storage و Log ممنوع است.
+- رضایت ارسال داده به Provider خارجی، رضایت پردازش ماژول‌ها و رضایت proactive مستقل‌اند.
+
 ## اصول تجربه کاربری AI
 
 - حباب شناور همیشه قابل دسترسی، اما قابل بستن و غیرفعال‌سازی است.
@@ -62,6 +77,7 @@ AI باید ابزارهای همه ماژول‌های مجاز را بشناس
 - اعلان‌ها باید قابل Snooze، Dismiss و پاسخ باشند و به حباب/گفت‌وگو متصل شوند.
 - quiet hours، Protected Time، frequency cap و digest از الزامات پایه‌اند.
 - عدم پاسخ، رضایت محسوب نمی‌شود؛ عدم انجام وظیفه نیز نباید پیام سرزنش‌آمیز تولید کند.
+- آموزش تعامل باید کوتاه، مرحله‌ای، ADHD-friendly و در هر دو مسیر دسترسی یکسان باشد.
 
 ## فازبندی پیشنهادی AI Agent
 
@@ -83,4 +99,4 @@ AI باید ابزارهای همه ماژول‌های مجاز را بشناس
 - P2.6 AI Enhancement با Provider محلی و رضایت خاموش پیش‌فرض پیاده‌سازی شده است.
 - P3.1 زیرساخت Discovery، Integration، Privacy و Audit را به مخزن اضافه کرده است.
 - Agent مکالمه‌ای با Tool Registry اجرایی، حباب شناور و اعلان Push تعاملی هنوز پیاده‌سازی نشده است.
-- اسناد AI Agent، Interaction UX و Scenarios در شاخه مستقل برای بازبینی ایجاد شده‌اند؛ این اسناد هنوز نباید به‌عنوان قابلیت عملیاتی تلقی شوند.
+- اسناد AI Agent، Interaction UX، Scenarios و Access/Entitlements در شاخه‌های مستقل برای بازبینی ایجاد شده‌اند؛ این اسناد هنوز نباید به‌عنوان قابلیت عملیاتی تلقی شوند.

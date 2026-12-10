@@ -4,11 +4,24 @@ import {
   ForbiddenException,
   Injectable,
   UnauthorizedException,
+  SetMetadata,
+  Reflector,
 } from '@nestjs/common';
 import { ServiceTokenService, TOKEN_PREFIX } from './service-token.service';
 
 /**
+ * Metadata key for the required scope on a handler.
+ */
+export const SCOPES_KEY = 'scopes';
+
+/**
  * Service Token Guard — External Integration §3.2.
+ *
+ * BUG 7 FIX: the original @Scopes decorator stored the scope on
+ * `descriptor.value.__scope__` which is fragile — it breaks with AOT
+ * compilation, minification, and any middleware that wraps the handler.
+ * Now uses NestJS's standard SetMetadata + Reflector pattern, which is
+ * the idiomatic way to attach metadata to handlers in NestJS.
  *
  * Extracts the bearer token, validates it via ServiceTokenService, checks
  * the required scope (if @Scopes metadata is present), and checks the
@@ -16,7 +29,10 @@ import { ServiceTokenService, TOKEN_PREFIX } from './service-token.service';
  */
 @Injectable()
 export class ServiceTokenGuard implements CanActivate {
-  constructor(private tokenService: ServiceTokenService) {}
+  constructor(
+    private tokenService: ServiceTokenService,
+    private reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -34,10 +50,16 @@ export class ServiceTokenGuard implements CanActivate {
       throw new UnauthorizedException({ code: 'AUTH_INVALID_TOKEN' });
     }
 
-    // Scope check
-    const requiredScope = this.getRequiredScope(context);
+    // Scope check — uses Reflector (the NestJS-standard way)
+    const requiredScope = this.reflector.get<string>(
+      SCOPES_KEY,
+      context.getHandler(),
+    );
     if (requiredScope && !result.scopes?.includes(requiredScope)) {
-      throw new ForbiddenException({ code: 'INSUFFICIENT_SCOPE', required: requiredScope });
+      throw new ForbiddenException({
+        code: 'INSUFFICIENT_SCOPE',
+        required: requiredScope,
+      });
     }
 
     // IP allow-list
@@ -50,12 +72,6 @@ export class ServiceTokenGuard implements CanActivate {
 
     request.serviceToken = result;
     return true;
-  }
-
-  private getRequiredScope(context: ExecutionContext): string | undefined {
-    const handler = context.getHandler();
-    const metadata = (handler as any).__scope__;
-    return metadata;
   }
 }
 
@@ -71,9 +87,8 @@ function getClientIp(req: any): string {
 /**
  * Decorator to mark the required scope on a handler.
  * Usage: @Scopes('events.suggested.ingest')
+ *
+ * Uses NestJS SetMetadata — the standard, AOT-safe way to attach
+ * metadata that survives compilation and minification.
  */
-export const Scopes = (scope: string): MethodDecorator =>
-  (target, propertyKey, descriptor) => {
-    (descriptor.value as any).__scope__ = scope;
-    return descriptor;
-  };
+export const Scopes = (scope: string) => SetMetadata(SCOPES_KEY, scope);

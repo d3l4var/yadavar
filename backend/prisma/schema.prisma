@@ -432,23 +432,173 @@ model schema_migrations {
   applied_at DateTime @default(now()) @db.Timestamptz(6)
 }
 
+// =============================================================================
+// P3.1 — suggested_events (replaced with full P3 schema)
+// Old model had: source, category, location (varchar), url (varchar500)
+// New model has: source_id, source_event_id, event_type (enum), location_lat/lon,
+//                price, discount_percent, metadata, updated_at
+// =============================================================================
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model suggested_events {
-  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id            String             @db.Uuid
-  source             String             @db.VarChar(100)
-  title              String             @db.VarChar(200)
-  description        String?
-  category           String             @db.VarChar(50)
-  start_at           DateTime           @db.Timestamptz(6)
-  end_at             DateTime           @db.Timestamptz(6)
-  location           String?            @db.VarChar(200)
-  url                String?            @db.VarChar(500)
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String              @db.Uuid
+  source_id         String              @db.VarChar(100)
+  source_event_id   String              @db.VarChar(255)
+  title             String
+  description       String?
+  event_type        suggested_event_type
+  start_at          DateTime            @db.Timestamptz(6)
+  end_at            DateTime?           @db.Timestamptz(6)
+  all_day           Boolean             @default(false)
+  location_lat      Decimal?            @db.Decimal(10, 7)
+  location_lon      Decimal?            @db.Decimal(10, 7)
+  location_name     String?
+  location_address  String?
+  url               String?
+  price             Int?
+  discount_percent  Int?
+  metadata          Json?
   discovery_metadata Json?
-  user_decision      discovery_decision @default(PENDING)
-  decided_at         DateTime?          @db.Timestamptz(6)
-  created_at         DateTime           @default(now()) @db.Timestamptz(6)
-  users              users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_decision     discovery_decision @default(PENDING)
+  decided_at        DateTime?           @db.Timestamptz(6)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  users             users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([source_id, source_event_id], map: "suggested_events_source_id_source_event_id_key")
+  @@index([user_id, user_decision], map: "idx_suggested_user_decision")
+  @@index([user_id, start_at], map: "idx_suggested_user_start")
+  @@index([source_id, source_event_id], map: "idx_suggested_source")
+}
+
+// =============================================================================
+// P3.1 — discovery_sources
+// =============================================================================
+
+model discovery_sources {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String                @db.Uuid
+  source_id           String                @unique(map: "discovery_sources_source_id_key") @db.VarChar(100)
+  name                String
+  source_type         discovery_source_type
+  connector_type      String                @db.VarChar(50)
+  connector_config    Json?
+  is_enabled          Boolean               @default(true)
+  is_user_authorized  Boolean               @default(false)
+  rate_limit_per_hour Int                   @default(100)
+  last_fetched_at     DateTime?             @db.Timestamptz(6)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  users               users                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, is_enabled], map: "idx_discovery_sources_user")
+}
+
+// =============================================================================
+// P3.1 — discovery_ingestion_logs
+// =============================================================================
+
+model discovery_ingestion_logs {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_id          String   @db.VarChar(100)
+  ingested_at        DateTime @default(now()) @db.Timestamptz(6)
+  event_count        Int      @default(0)
+  rejected_count     Int      @default(0)
+  deduplicated_count Int      @default(0)
+  status             String   @default("SUCCESS") @db.VarChar(20)
+  error_detail       String?
+
+  @@index([source_id, ingested_at(sort: Desc)], map: "idx_ingestion_logs_source_time")
+}
+
+// =============================================================================
+// P3.1 — service_tokens
+// =============================================================================
+
+model service_tokens {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  source_id    String    @db.VarChar(100)
+  name         String
+  token_hash   String    @db.VarChar(64)
+  token_prefix String    @db.VarChar(10)
+  scopes       String[]  @default([])
+  allowed_ips  String[]
+  expires_at   DateTime? @db.Timestamptz(6)
+  last_used_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  revoked_at   DateTime? @db.Timestamptz(6)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([token_hash], map: "idx_service_tokens_hash", where: "revoked_at IS NULL")
+  @@index([user_id], map: "idx_service_tokens_user", where: "revoked_at IS NULL")
+}
+
+// =============================================================================
+// P3.1 — webhook_subscriptions
+// =============================================================================
+
+model webhook_subscriptions {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String    @db.Uuid
+  url              String
+  events           String[]
+  secret_hash      String    @db.VarChar(64)
+  is_active        Boolean   @default(true)
+  failure_count    Int       @default(0)
+  last_delivery_at DateTime? @db.Timestamptz(6)
+  last_status      Int?
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  webhook_deliveries webhook_deliveries[]
+  users            users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, is_active], map: "idx_webhook_subscriptions_user")
+}
+
+// =============================================================================
+// P3.1 — webhook_deliveries
+// =============================================================================
+
+model webhook_deliveries {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscription_id String                 @db.Uuid
+  event_type      String                 @db.VarChar(50)
+  payload         Json
+  attempt         Int                    @default(1)
+  status          webhook_delivery_status @default(PENDING)
+  response_status Int?
+  delivered_at    DateTime?              @db.Timestamptz(6)
+  next_retry_at   DateTime?              @db.Timestamptz(6)
+  created_at      DateTime               @default(now()) @db.Timestamptz(6)
+  webhook_subscriptions webhook_subscriptions @relation(fields: [subscription_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status, next_retry_at], map: "idx_webhook_deliveries_pending", where: "status = 'PENDING'")
+  @@index([subscription_id, created_at(sort: Desc)], map: "idx_webhook_deliveries_subscription")
+}
+
+// =============================================================================
+// P3.1 — ai_audit_log
+// =============================================================================
+
+model ai_audit_log {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  timestamp      DateTime          @default(now()) @db.Timestamptz(6)
+  actor_type     ai_actor_type
+  actor_id       String?           @db.VarChar(100)
+  user_id        String            @db.Uuid
+  action         ai_audit_action
+  target_entity  String?           @db.VarChar(50)
+  target_id      String?           @db.Uuid
+  privacy_level  ai_audit_privacy  @default(NA)
+  autonomy_level ai_audit_autonomy @default(NA)
+  reason         String?
+  metadata       Json?
+  users          users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, timestamp(sort: Desc)], map: "idx_ai_audit_user_time")
+  @@index([actor_type, timestamp(sort: Desc)], map: "idx_ai_audit_actor")
+  @@index([action, timestamp(sort: Desc)], map: "idx_ai_audit_action")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -551,6 +701,10 @@ model users {
   planning_profiles planning_profiles[]
   projects          projects[]
   suggested_events  suggested_events[]
+  // P3.1 — new relations
+  discovery_sources     discovery_sources[]
+  service_tokens        service_tokens[]
+  webhook_subscriptions webhook_subscriptions[]
   tasks             tasks[]
 }
 
@@ -836,35 +990,29 @@ enum feedback_reason {
   CONSCIOUS_CHOICE
 }
 
-model daily_checkins {
-  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id           String       @db.Uuid
-  local_date        DateTime     @db.Date
-  energy            energy_level?
-  focus             focus_level?
-  minutes_available Int?
-  skipped           Boolean      @default(false)
-  created_at        DateTime     @default(now()) @db.Timestamptz(6)
-  updated_at        DateTime     @default(now()) @db.Timestamptz(6)
-  users             users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+// =============================================================================
+// P3.1 — New enums
+// =============================================================================
 
-  @@unique([user_id, local_date], map: "uk_checkin_user_date")
-  @@index([user_id, local_date(sort: Desc)], map: "idx_checkins_user_date")
+enum suggested_event_type {
+  CINEMA
+  EXHIBITION
+  MEETING
+  CONCERT
+  CLASS
+  SOCIAL
+  OTHER
 }
 
-model task_execution_events {
-  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  task_id     String               @db.Uuid
-  user_id     String               @db.Uuid
-  kind        execution_event_kind
-  occurred_at DateTime             @default(now()) @db.Timestamptz(6)
-  minutes     Int?
-  note        String?              @db.VarChar(300)
-  tasks       tasks                @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users       users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+enum discovery_source_type {
+  ACTIVE_CONNECTOR
+  PASSIVE_INGESTION
+}
 
-  @@index([task_id, occurred_at(sort: Desc)], map: "idx_exec_events_task")
-  @@index([user_id, occurred_at(sort: Desc)], map: "idx_exec_events_user")
+enum webhook_delivery_status {
+  PENDING
+  DELIVERED
+  FAILED
 }
 
 enum ai_actor_type {
@@ -895,22 +1043,35 @@ enum ai_audit_autonomy {
   NA
 }
 
-model ai_audit_log {
-  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  timestamp      DateTime          @default(now()) @db.Timestamptz(6)
-  actor_type     ai_actor_type
-  actor_id       String?           @db.VarChar(100)
-  user_id        String            @db.Uuid
-  action         ai_audit_action
-  target_entity  String            @db.VarChar(50)
-  target_id      String?           @db.Uuid
-  privacy_level  ai_audit_privacy  @default(NA)
-  autonomy_level ai_audit_autonomy @default(NA)
-  reason         String?
-  metadata       Json?
-  users          users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+model daily_checkins {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String       @db.Uuid
+  local_date        DateTime     @db.Date
+  energy            energy_level?
+  focus             focus_level?
+  minutes_available Int?
+  skipped           Boolean      @default(false)
+  created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime     @default(now()) @db.Timestamptz(6)
+  users             users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([user_id, timestamp(sort: Desc)], map: "idx_ai_audit_user_time")
+  @@unique([user_id, local_date], map: "uk_checkin_user_date")
+  @@index([user_id, local_date(sort: Desc)], map: "idx_checkins_user_date")
+}
+
+model task_execution_events {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id     String               @db.Uuid
+  user_id     String               @db.Uuid
+  kind        execution_event_kind
+  occurred_at DateTime             @default(now()) @db.Timestamptz(6)
+  minutes     Int?
+  note        String?              @db.VarChar(300)
+  tasks       tasks                @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([task_id, occurred_at(sort: Desc)], map: "idx_exec_events_task")
+  @@index([user_id, occurred_at(sort: Desc)], map: "idx_exec_events_user")
 }
 
 model ranking_weights {

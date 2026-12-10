@@ -601,6 +601,141 @@ model ai_audit_log {
   @@index([action, timestamp(sort: Desc)], map: "idx_ai_audit_action")
 }
 
+// =============================================================================
+// PS1 — Model Registry & Resolution Layer (migration 0007_ps1_model_registry)
+// The registry is deliberately independent of every agent: routing is keyed by
+// (capability, data_class), never by the feature that asked.
+// =============================================================================
+
+/// A vendor/endpoint. `kind = LOCAL` is additionally constrained in SQL to carry
+/// no base_url, auth mode or credential (ck_ai_providers_local_no_network).
+model ai_providers {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String           @unique(map: "uk_ai_providers_code") @db.VarChar(50)
+  display_name   String           @db.VarChar(100)
+  kind           ai_provider_kind
+  base_url       String?          @db.VarChar(500)
+  auth_mode      ai_auth_mode     @default(NONE)
+  /// Name of the env var / secret-store key — never the secret itself.
+  credential_ref String?          @db.VarChar(100)
+  is_enabled     Boolean          @default(true)
+  metadata       Json?
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
+  ai_models      ai_models[]
+}
+
+model ai_models {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id        String                 @db.Uuid
+  code               String                 @db.VarChar(100)
+  display_name       String                 @db.VarChar(150)
+  context_window     Int
+  max_output_tokens  Int
+  cost_input_per_1k  Decimal                @default(0) @db.Decimal(12, 6)
+  cost_output_per_1k Decimal                @default(0) @db.Decimal(12, 6)
+  status             ai_model_status        @default(ACTIVE)
+  released_at        DateTime?              @db.Date
+  retired_at         DateTime?              @db.Timestamptz(6)
+  is_enabled         Boolean                @default(true)
+  created_at         DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime               @default(now()) @db.Timestamptz(6)
+  ai_providers       ai_providers           @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_capabilities ai_model_capabilities[]
+  ai_routing_rules_ai_routing_rules_preferred_model_idToai_models ai_routing_rules[] @relation("ai_routing_rules_preferred_model_idToai_models")
+  ai_routing_rules_ai_routing_rules_fallback_model_idToai_models  ai_routing_rules[] @relation("ai_routing_rules_fallback_model_idToai_models")
+  ai_model_invocations ai_model_invocations[]
+
+  @@unique([provider_id, code], map: "uk_ai_models_provider_code")
+  @@index([provider_id], map: "idx_ai_models_provider")
+}
+
+/// Normalised capability matrix: one row per (model, capability). A JSONB blob
+/// would be unqueryable and unconstrained.
+model ai_model_capabilities {
+  model_id         String               @db.Uuid
+  capability       ai_capability
+  support          ai_capability_support @default(NATIVE)
+  quality_tier     Int                  @default(3) @db.SmallInt
+  max_input_tokens Int?
+  notes            String?              @db.VarChar(300)
+  created_at       DateTime             @default(now()) @db.Timestamptz(6)
+  ai_models        ai_models            @relation(fields: [model_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([model_id, capability])
+  @@index([capability, quality_tier(sort: Desc)], map: "idx_ai_model_capabilities_capability")
+}
+
+/// (capability, data_class) → model. Exactly one active rule per pair is
+/// enforced by the partial unique index uk_ai_routing_rules_active in SQL.
+model ai_routing_rules {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability         ai_capability
+  data_class         ai_data_class
+  preferred_model_id String       @db.Uuid
+  fallback_model_id  String?      @db.Uuid
+  priority           Int          @default(100)
+  max_cost_per_call  Decimal?     @db.Decimal(12, 6)
+  is_active          Boolean      @default(true)
+  notes              String?      @db.VarChar(300)
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime     @default(now()) @db.Timestamptz(6)
+  ai_models_ai_routing_rules_preferred_model_idToai_models ai_models  @relation("ai_routing_rules_preferred_model_idToai_models", fields: [preferred_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ai_models_ai_routing_rules_fallback_model_idToai_models  ai_models? @relation("ai_routing_rules_fallback_model_idToai_models", fields: [fallback_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([preferred_model_id], map: "idx_ai_routing_rules_preferred")
+}
+
+model ai_plans {
+  code                 String         @id @db.VarChar(30)
+  display_name         String         @db.VarChar(100)
+  allows_external      Boolean        @default(false)
+  daily_call_quota     Int?
+  monthly_token_quota  BigInt?
+  allowed_capabilities ai_capability[] @default([])
+  created_at           DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime       @default(now()) @db.Timestamptz(6)
+  ai_entitlements      ai_entitlements[]
+}
+
+model ai_entitlements {
+  user_id                   String    @id @db.Uuid
+  plan_code                 String    @default("FREE") @db.VarChar(30)
+  allow_external_override   Boolean?
+  daily_call_quota_override Int?
+  effective_from            DateTime  @default(now()) @db.Timestamptz(6)
+  effective_to              DateTime? @db.Timestamptz(6)
+  created_at                DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime  @default(now()) @db.Timestamptz(6)
+  users                     users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_plans                  ai_plans  @relation(fields: [plan_code], references: [code], onDelete: Restrict, onUpdate: NoAction)
+}
+
+/// The ledger quotas are counted from. Separate from ai_audit_log on purpose:
+/// the audit trail answers "what did the AI see?", this answers "what did it
+/// cost and which model answered?".
+model ai_model_invocations {
+  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String               @db.Uuid
+  model_id   String?              @db.Uuid
+  capability ai_capability
+  data_class ai_data_class
+  outcome    ai_invocation_outcome
+  tokens_in  Int                  @default(0)
+  tokens_out Int                  @default(0)
+  cost_usd   Decimal              @default(0) @db.Decimal(12, 6)
+  latency_ms Int?
+  trace_id   String?              @db.VarChar(64)
+  error_code String?              @db.VarChar(50)
+  created_at DateTime             @default(now()) @db.Timestamptz(6)
+  users      users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_models  ai_models?           @relation(fields: [model_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_user_time")
+  @@index([model_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_model_time")
+  @@index([trace_id], map: "idx_ai_model_invocations_trace")
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model task_dependencies {
   id                                                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -696,6 +831,9 @@ model users {
   daily_checkins        daily_checkins[]
   task_execution_events task_execution_events[]
   ai_audit_log          ai_audit_log[]
+  // PS1 — model registry
+  ai_entitlements       ai_entitlements?
+  ai_model_invocations  ai_model_invocations[]
   ranking_snapshots     ranking_snapshots[]
   ranking_feedback      ranking_feedback[]
   planning_profiles planning_profiles[]
@@ -713,6 +851,55 @@ enum ai_analysis_type {
   SUGGESTED_LABELS
   SUGGESTED_ACTIONS
   SEMANTIC_INDEX
+}
+
+// PS1 — model registry enums (migration 0007_ps1_model_registry)
+enum ai_provider_kind {
+  LOCAL
+  EXTERNAL
+}
+
+enum ai_auth_mode {
+  NONE
+  API_KEY
+  OAUTH
+  MTLS
+}
+
+enum ai_model_status {
+  ACTIVE
+  DEPRECATED
+  RETIRED
+}
+
+enum ai_capability {
+  SUMMARY
+  SUGGESTED_LABELS
+  SUGGESTED_ACTIONS
+  SEMANTIC_INDEX
+  PLANNING
+  TOOL_CALLING
+  VISION
+  EMBEDDING
+}
+
+enum ai_capability_support {
+  NATIVE
+  PROMPTED
+  UNSUPPORTED
+}
+
+enum ai_data_class {
+  PUBLIC
+  STANDARD
+  PRIVATE_LOCAL_ONLY
+}
+
+enum ai_invocation_outcome {
+  OK
+  ERROR
+  DENIED
+  TIMEOUT
 }
 
 enum attachment_kind {

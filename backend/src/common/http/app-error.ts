@@ -35,4 +35,14 @@ export class AppError extends Error {
   static changeSetPending(message: string, details?: Record<string, unknown>) {
     return new AppError('CHANGE_SET_PENDING', message, 422, details);
   }
+
+  /** PS1 — an account has spent its AI allowance for the period. */
+  static quotaExceeded(message: string, details?: Record<string, unknown>) {
+    return new AppError('AI_QUOTA_EXHAUSTED', message, 429, details);
+  }
+
+  /** PS1 — the catalogue has no model that may serve this request. */
+  static serviceUnavailable(message: string, details?: Record<string, unknown>) {
+    return new AppError('MODEL_UNAVAILABLE', message, 503, details);
+  }
 }

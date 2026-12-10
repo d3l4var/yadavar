@@ -22,7 +22,10 @@ export interface AuditEntry {
  *
  * Every AI access (READ, WRITE, or DENIED) is recorded here so the user can
  * see exactly what the AI layer did. The user-facing endpoint is
- * GET /users/me/ai-audit-log (AuditController).
+ * GET /users/me/ai-audit-log, served by AiController (ai/ai.controller.ts).
+ * A second controller on that path used to live in this module; it was never
+ * registered, read `req.user.id` (the guard sets `userId`) and would have
+ * returned every user's rows had it ever been wired in. It is deleted.
  *
  * Writes are fire-and-forget (awaited but not in the critical path of user
  * requests) — a failed audit write logs a warning but never breaks the

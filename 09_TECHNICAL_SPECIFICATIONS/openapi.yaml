@@ -2093,6 +2093,10 @@ paths:
                 $ref: '#/components/schemas/AiAnalysis'
         '422':
           description: رد سیاست حریم خصوصی (NO_CONSENT / NOTE_PRIVATE / NOTE_OPT_OUT / NOTE_ARCHIVED)
+        '429':
+          description: سهمیهٔ روزانه یا ماهانهٔ هوش مصنوعی تمام شده است (`AI_QUOTA_EXHAUSTED`)
+        '503':
+          description: هیچ مدلی برای این قابلیت قابل استفاده نیست (`MODEL_UNAVAILABLE`)
   /notes/{id}/analysis:
     parameters:
       - $ref: '#/components/parameters/noteId'
@@ -3083,6 +3087,10 @@ components:
         provider:
           type: string
           example: local-extractive
+        # PS1 — the model the registry would pick for a summary.
+        model:
+          type: string
+          example: local-extractive-v1
         updated_at:
           type: string
           format: date-time
@@ -3103,6 +3111,10 @@ components:
           minimum: 0
           maximum: 1
         provider:
+          type: string
+        # PS1 — the registry's model code, so a client can tell which model
+        # answered without knowing the catalogue.
+        model:
           type: string
         created_at:
           type: string

@@ -1,0 +1,638 @@
+# P3.1 OpenAPI Supplement
+#
+# This file documents the new endpoints added in P3.1 that need to be merged
+# into the main openapi.yaml. Each section below should be inserted into the
+# corresponding section of openapi.yaml.
+#
+# BUG 15 FIX — these paths are missing from the main spec, which means
+# scripts/check-openapi-coverage.mjs will report them as gaps and CI will
+# fail. This file serves as the source of truth for the merge.
+#
+# To merge: copy the paths into the `paths:` section of openapi.yaml
+# (before `components:`), and copy the schemas into the `schemas:` section.
+
+# =============================================================================
+# NEW PATHS — insert before the NOTIFICATIONS section in openapi.yaml
+# =============================================================================
+
+paths:
+
+  # ============================================================
+  # P3.1 — DISCOVERY INBOUND (Service Token guarded)
+  # ============================================================
+
+  /events/suggested/ingest:
+    post:
+      tags: [Events]
+      summary: ثبت کاندید رویداد از منبع بیرونی (P3.1)
+      description: |
+        **Service Token احراز هویت** (نه JWT). منبع بیرونی کاندید رویداد
+        را می‌فرستد؛ سیستم آن را در `suggested_events` با `user_decision=PENDING`
+        ذخیره می‌کند. منبع هرگز به دادهٔ کاربر دسترسی ندارد.
+
+        Rate limit: 60/min per IP.
+        Scope موردنیاز: `events.suggested.ingest`
+      operationId: ingestSuggestedEvent
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuggestedEventIngest'
+      responses:
+        '201':
+          description: رویداد جدید ذخیره شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      suggested_event_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [stored]
+                      deduplicated:
+                        type: boolean
+                        example: false
+        '200':
+          description: رویداد از قبل وجود داشت (dedup)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      suggested_event_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [already_exists]
+                      deduplicated:
+                        type: boolean
+                        example: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: منبع مجاز نیست یا scope ناکافی
+        '422':
+          description: رویداد در گذشته است
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /events/suggested/ingest-batch:
+    post:
+      tags: [Events]
+      summary: ثبت دسته‌ای کاندید رویداد (P3.1)
+      description: |
+        حداکثر ۵۰ رویداد در هر درخواست. پاسخ شامل خلاصه‌ای از
+        stored/deduplicated/rejected و خطاهای هر آیتم است.
+
+        Rate limit: 30/min per IP.
+        Scope موردنیاز: `events.suggested.ingest`
+      operationId: ingestSuggestedEventBatch
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    $ref: '#/components/schemas/SuggestedEventIngest'
+      responses:
+        '200':
+          description: خلاصه batch
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/BatchIngestResult'
+
+  # ============================================================
+  # P3.1 — DISCOVERY SOURCE MANAGEMENT (JWT guarded)
+  # ============================================================
+
+  /events/suggested/sources:
+    get:
+      tags: [Events]
+      summary: لیست منابع کشف رویداد (P3.1)
+      operationId: listDiscoverySources
+      responses:
+        '200':
+          description: لیست منابع
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DiscoverySource'
+    post:
+      tags: [Events]
+      summary: افزودن منبع کشف (P3.1)
+      description: |
+        کاربر یک منبع جدید را تأیید می‌کند. نوع connector باید در
+        ConnectorRegistry ثبت شده باشد (custom_http، eventbrite).
+      operationId: createDiscoverySource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscoverySourceCreate'
+      responses:
+        '201':
+          description: منبع ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DiscoverySource'
+
+  /events/suggested/sources/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Events]
+      summary: قطع منبع (P3.1)
+      description: |
+        همهٔ SuggestedEventهای PENDING و SAVED_FOR_LATER این منبع حذف می‌شوند.
+        ACCEPTEDها حفظ می‌شوند (چون تبدیل به Event شده‌اند).
+      operationId: revokeDiscoverySource
+      responses:
+        '200':
+          description: قطع شد
+
+  /events/suggested/sources/{id}/test:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Events]
+      summary: تست اتصال منبع (P3.1)
+      description: بدون ذخیره‌سازی — فقط بررسی اینکه connector می‌تواند به منبع متصل شود.
+      operationId: testDiscoverySource
+      responses:
+        '200':
+          description: نتیجه تست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      success:
+                        type: boolean
+                      status_code:
+                        type: integer
+                        nullable: true
+                      error:
+                        type: string
+                        nullable: true
+
+  # ============================================================
+  # P3.1 — SERVICE TOKEN MANAGEMENT (JWT guarded)
+  # ============================================================
+
+  /integrations/tokens:
+    get:
+      tags: [Integrations]
+      summary: لیست توکن‌های سرویس (P3.1)
+      description: |
+        توکن‌های فعال کاربر. مقدار توکن هرگز برگردانده نمی‌شود —
+        فقط prefix، scope و آخرین استفاده.
+      operationId: listServiceTokens
+      responses:
+        '200':
+          description: لیست توکن‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceToken'
+    post:
+      tags: [Integrations]
+      summary: ایجاد توکن سرویس (P3.1)
+      description: |
+        توکن فقط یک‌بار در پاسخ نمایش داده می‌شود. afterwards فقط
+        SHA-256 hash ذخیره می‌شود.
+      operationId: createServiceToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceTokenCreate'
+      responses:
+        '201':
+          description: توکن ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/ServiceTokenCreated'
+
+  /integrations/tokens/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Integrations]
+      summary: ابطال توکن سرویس (P3.1)
+      description: ابطال فوری. همهٔ درخواست‌های بعدی با این توکن 401 می‌گیرند.
+      operationId: revokeServiceToken
+      responses:
+        '200':
+          description: ابطال شد
+
+  # ============================================================
+  # P3.1 — CALENDAR EXPORT (ICS + Feed Token)
+  # ============================================================
+
+  /calendar/export.ics:
+    get:
+      tags: [Calendar]
+      summary: صادرات تقویم به iCalendar (P3.1)
+      description: |
+        تقویم کاربر را به فرمت RFC 5545 (iCalendar) صادر می‌کند.
+        JWT-authenticated. خروجی `text/calendar` با Content-Disposition: attachment.
+      operationId: exportCalendarIcs
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: include_tentative
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: iCalendar feed
+          content:
+            text/calendar:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /calendar/feed.ics:
+    get:
+      tags: [Calendar]
+      summary: اشتراک تقویم با Feed Token (P3.1)
+      description: |
+        فقط‌خواندنی، طولانی‌مدت. برای اشتراک در تقویم گوگل/اپل/مایکروسافت.
+        نیازی به JWT نیست — از feed token در query param استفاده می‌کند.
+      operationId: feedCalendarIcs
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            description: Feed token (ydv_feed_...)
+      responses:
+        '200':
+          description: iCalendar feed
+          content:
+            text/calendar:
+              schema:
+                type: string
+        '401':
+          description: Feed token نامعتبر
+
+  /calendar/feed-token:
+    post:
+      tags: [Calendar]
+      summary: تولید یا بازتولید Feed Token (P3.1)
+      description: |
+        Feed token فقط یک‌بار در پاسخ نمایش داده می‌شود.
+        برای اشتراک تقویم در تقویم گوگل/اپل استفاده می‌شود.
+      operationId: generateFeedToken
+      responses:
+        '200':
+          description: توکن ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      token:
+                        type: string
+                        description: Feed token (ydv_feed_...)
+                      feed_url:
+                        type: string
+                        description: URL کامل برای اشتراک
+    delete:
+      tags: [Calendar]
+      summary: ابطال Feed Token (P3.1)
+      operationId: revokeFeedToken
+      responses:
+        '200':
+          description: ابطال شد
+
+# =============================================================================
+# NEW SCHEMAS — insert at the end of the schemas section in openapi.yaml
+# =============================================================================
+
+components:
+
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: Service Token
+      description: 'Authorization: Bearer ydv_sk_<...>'
+
+  schemas:
+
+    SuggestedEventIngest:
+      type: object
+      required: [source_event_id, title, event_type, start_at]
+      properties:
+        source_event_id:
+          type: string
+          maxLength: 255
+        title:
+          type: string
+          maxLength: 500
+        description:
+          type: string
+          maxLength: 5000
+        event_type:
+          type: string
+          enum: [CINEMA, EXHIBITION, MEETING, CONCERT, CLASS, SOCIAL, OTHER]
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        all_day:
+          type: boolean
+          default: false
+        location:
+          type: object
+          properties:
+            lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            lon:
+              type: number
+              minimum: -180
+              maximum: 180
+            name:
+              type: string
+            address:
+              type: string
+        url:
+          type: string
+          format: uri
+        price:
+          type: integer
+          minimum: 0
+        discount_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        metadata:
+          type: object
+          additionalProperties: true
+
+    BatchIngestResult:
+      type: object
+      properties:
+        total:
+          type: integer
+        stored:
+          type: integer
+        deduplicated:
+          type: integer
+        rejected:
+          type: integer
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              error_code:
+                type: string
+              message:
+                type: string
+
+    DiscoverySource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_id:
+          type: string
+        name:
+          type: string
+        source_type:
+          type: string
+          enum: [ACTIVE_CONNECTOR, PASSIVE_INGESTION]
+        connector_type:
+          type: string
+        connector_config:
+          type: object
+          description: config با api_key/secret/token redacted شده
+        is_enabled:
+          type: boolean
+        is_user_authorized:
+          type: boolean
+        rate_limit_per_hour:
+          type: integer
+        last_fetched_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    DiscoverySourceCreate:
+      type: object
+      required: [source_id, name, source_type, connector_type]
+      properties:
+        source_id:
+          type: string
+          maxLength: 100
+        name:
+          type: string
+        source_type:
+          type: string
+          enum: [ACTIVE_CONNECTOR, PASSIVE_INGESTION]
+        connector_type:
+          type: string
+          description: custom_http, eventbrite, evand, cinema_isman, telegram_channel
+        connector_config:
+          type: object
+          additionalProperties: true
+        rate_limit_per_hour:
+          type: integer
+          default: 100
+
+    ServiceToken:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_id:
+          type: string
+        name:
+          type: string
+        token_prefix:
+          type: string
+          description: 10 کاراکتر اول توکن (برای شناسایی)
+        scopes:
+          type: array
+          items:
+            type: string
+        allowed_ips:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ServiceTokenCreate:
+      type: object
+      required: [source_id, name, scopes]
+      properties:
+        source_id:
+          type: string
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+            enum:
+              - events.suggested.ingest
+              - capture.write
+              - tasks.read
+              - tasks.write
+              - calendar.read
+              - calendar.export
+              - notes.read
+              - planning.read
+              - webhooks.manage
+        allowed_ips:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    ServiceTokenCreated:
+      type: object
+      properties:
+        token_id:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: توکن کامل — فقط یک‌بار نمایش داده می‌شود
+        token_prefix:
+          type: string
+        source_id:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true

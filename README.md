@@ -26,7 +26,13 @@
 - **لایه لیبل‌ها و جریان‌ها (Labels & Workflows)** — لایه ارتباطی و کاتالیزور
 - **موتور برنامه‌ریزی هوشمند (Planning Engine)** — هسته هوشمند تطبیق
 
-## اسناد پروژه — چهار دوره تکمیل شد ✓
+لایهٔ هوش مصنوعی (فاز P3 — آمادهٔ پیاده‌سازی):
+
+- **کشف رویداد بیرونی (Discovery Service)** — سینما، نمایشگاه، همایش، تخفیف
+- **یکپارچگی خارجی (External Integration)** — Service Token، Webhook، ICS، Widgets
+- **نظارت میان‌ماژولی (Cross-Module Oversight)** — Privacy Service، Autonomy Gateway، Audit Trail
+
+## اسناد پروژه
 
 ### دوره ۱ — اسناد پایه محصول ✓
 
@@ -57,7 +63,7 @@
 | ۱۳ | [Testing & QA Strategy](./10_TESTING_QA/Testing_QA_Strategy_v1.0.md) | v1.0 | تثبیت شد |
 | ۱۴ | [Runbook & Deployment](./11_RUNBOOK/Runbook_Deployment_v1.0.md) | v1.0 | تثبیت شد |
 
-### دوره ۴ — اسناد قابل توسعه: قابلیت‌ها، جریان‌ها، شمای فیزیکی، قرارداد API و امنیت ✓
+### دوره ۴ — اسناد قابل توسعه ✓
 
 | # | سند | نسخه | وضعیت |
 |---|---|---|---|
@@ -66,6 +72,14 @@
 | ۱۷ | [Physical Schema — PostgreSQL DDL](./09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md) | v1.0 | تثبیت شد |
 | ۱۸ | [OpenAPI Specification](./09_TECHNICAL_SPECIFICATIONS/openapi.yaml) | 3.0.3 | تثبیت شد |
 | ۱۹ | [Security Architecture](./04_ARCHITECTURE/Security_Architecture_v1.0.md) | v1.0 | تثبیت شد |
+
+### دوره ۵ — لایهٔ هوش مصنوعی و یکپارچگی خارجی ✓ (P3)
+
+| # | سند | نسخه | وضعیت |
+|---|---|---|---|
+| ۲۰ | [Discovery Service Specification](./07_AI_PLANNING_ENGINE/Discovery_Service_Specification_v1.0.md) | v1.0 | تثبیت شد |
+| ۲۱ | [External Integration Architecture](./07_AI_PLANNING_ENGINE/External_Integration_Architecture_v1.0.md) | v1.0 | تثبیت شد |
+| ۲۲ | [Cross-Module Oversight & Access](./07_AI_PLANNING_ENGINE/Cross_Module_Oversight_v1.0.md) | v1.0 | تثبیت شد |
 
 ## ساختار اسناد
 
@@ -78,11 +92,12 @@ YADAVAR/
 ├── 04_ARCHITECTURE/             ✓ System Architecture + Security Architecture v1.0
 ├── 05_DATA_MODEL/               ✓ Data Model & Schema v1.0
 ├── 06_FEATURE_SPECIFICATIONS/   ✓ Feature Specifications v1.0 (۱۶ قابلیت)
-├── 07_AI_PLANNING_ENGINE/        موتور هوش مصنوعی (آینده)
+├── 07_AI_PLANNING_ENGINE/       ✓ ۳ سند P3 (Discovery، External Integration، Oversight)
 ├── 08_LABELS_WORKFLOWS/          سیستم لیبل (در ۰۲)
 ├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API Spec + Stack + Physical Schema DDL + OpenAPI
 ├── 10_TESTING_QA/               ✓ Testing & QA Strategy v1.0
-└── 11_RUNBOOK/                  ✓ Runbook & Deployment v1.0
+├── 11_RUNBOOK/                  ✓ Runbook & Deployment v1.0
+└── 12_IMPLEMENTATION/           ✓ نگاشت سند ↔ کد + P2.0–P2.7 + P3 آماده
 ```
 
 ## Stack تکنولوژی تثبیت‌شده
@@ -91,7 +106,7 @@ YADAVAR/
 - **Frontend:** React + React Native + Vite + TypeScript
 - **Database:** PostgreSQL 16 + Redis 7
 - **Storage:** S3-compatible (MinIO)
-- **DevOps:** Docker + GitHub Actions
+- **DevOps:** Incus Container + GitHub Actions
 - **Monitoring:** Prometheus + Grafana + Loki + Sentry
 - **Testing:** Jest + Playwright + k6 + axe-core
 
@@ -102,6 +117,9 @@ YADAVAR/
 ۳. یادآور باید هنگام به‌هم‌ریختن برنامه هم **مفید باقی بماند**.
 ۴. یادآور باید **حافظه خارجی**، **برنامه‌ریز** و **همراه اجرایی** باشد.
 ۵. در یادآور، کاربر با **داده‌هایش** سروکار دارد، نه با **ابزارها**.
+۶. **هیچ رویداد پیشنهادی بدون تأیید کاربر وارد تقویم نمی‌شود.** (P3)
+۷. **هیچ یادداشت خصوصی هرگز به هوش مصنوعی ارسال نمی‌شود.** (P3)
+۸. **هر دسترسی هوش مصنوعی سه gate عبور می‌کند:** Privacy → Autonomy → Audit. (P3)
 
 ## Golden Statements
 
@@ -114,57 +132,36 @@ YADAVAR/
 | Events | «یک Event باید همیشه به‌سادگی یک رویداد در تقویم سنتی قابل ثبت باشد» |
 | Labels & Workflows | «لیبل‌ها لایه ارتباطی و کاتالیزور هستند؛ نه صرفاً یک برچسب دسته‌بندی» |
 | Planning Engine | «موتور برنامه‌ریزی باید خودش را با کاربر تطبیق دهد، بدون گرفتن کنترل» |
+| Discovery Service | «کشف رویداد بدون تأیید کاربر، فقط یک پیشنهاد است — نه یک تعهد» |
+| External Integration | «منبع بیرونی هرگز نمی‌داند کاربر چه داده‌ای دارد» |
+| Cross-Module Oversight | «هوش مصنوعی بدون نظارت ساختاریافته، بار شناختی را افزایش می‌دهد» |
 
 ## آمار اسناد
 
-- **۱۹ سند تثبیت‌شده** در چهار دوره
-- **~۵۰۰KB محتوای ساختاریافته** (شامل OpenAPI و DDL اجرایی)
+- **۲۲ سند تثبیت‌شده** در پنج دوره
+- **۱۹ سند محصول + ۳ سند P3 (هوش مصنوعی و یکپارچگی خارجی)**
 - **۱۶ ADR:** ۷ معماری + ۴ فنی + ۵ امنیتی (S01-S05)
 - **۳۲ جدول دامنه + schema_migrations + ۳۳ ENUM + ۴۰ ایندکس** با DDL کامل PostgreSQL
-- **۱۱ سرویس API با قرارداد OpenAPI معتبر (۶۴ مسیر، ۸۷ operation، ۷۹ schema تایپ‌شده) — ممیزی همگام‌سازی سه‌طرفه (API Spec ↔ OpenAPI ↔ DDL)**
+- **۱۱ سرویس API با قرارداد OpenAPI معتبر (۶۴ مسیر، ۸۷ operation، ۷۹ schema تایپ‌شده)**
 - **۱۶ قابلیت مشخصات‌داده‌شده (F01-F16)** با ماتریس فازبندی و معیار موفقیت
 - **۱۳ سفر کاربری (UJ01-UJ13)** با ۸ اصل طراحی جریان (P1-P8)
 - **۸ اصول طراحی UX + Design System کامل**
-- **۴ پرسونا + ۵ سفر بحرانی برای انتشار MVP**
+- **ماتریس نظارت کامل:** دسترسی AI به ۱۱ ماژول با Privacy Service + Autonomy Gateway + Audit Trail
 - **۳ محیط** استقرار (Dev/Staging/Production)
 
 ## وضعیت پروژه
 
-- **مستندات:** ۱۹ سند در ۴ دوره — تثبیت‌شده ✓
-- **پیاده‌سازی:** MVP اجرایی است — ۸۷ عملیات OpenAPI در ۱۱ سرویس، رابط React
+- **مستندات:** ۲۲ سند در ۵ دوره — تثبیت‌شده ✓
+- **پیاده‌سازی:** MVP اجرازی است — ۸۷ عملیات OpenAPI در ۱۱ سرویس، رابط React
   سه‌زبانه (fa/en/ar) با پالت فصلی و دارک‌مود خودکار، نماهای تقویم
   روز/هفته/ماه/فصل/سال، و استقرار روی کانتینر Incus
+- **فاز تکاملی:** P2.1–P2.7 پیاده‌سازی‌شده ✓ — P3 (کشف رویداد + یکپارچگی خارجی + نظارت AI) آمادهٔ پیاده‌سازی
 - **نسخه فعلی:** `v0.2.0` — Engineering Hardening & Release Readiness
 - **وضعیت اجرایی و Gateهای پذیرش:** [`12_IMPLEMENTATION/README.md`](./12_IMPLEMENTATION/README.md)
 - **تاریخچه نسخه‌ها:** [`CHANGELOG.md`](./CHANGELOG.md)
 - **زبان اصلی اسناد:** فارسی با اصطلاحات فنی انگلیسی
 
-### شواهد اجرایی (آخرین اجرا)
-
-| بررسی | نتیجه |
-|---|---|
-| unit (Jest) | ۱۳۲ |
-| e2e (PostgreSQL + Redis واقعی) | ۳۷ |
-| smoke سرتاسری (هر ۸۷ عملیات) | ۱۰۱ بررسی |
-| probe لبه (امنیت/مالکیت/ورودی) | ۵۴ |
-| هم‌زمانی (رقابت واقعی) | ۴/۴ |
-| Playwright (سفرهای بحرانی + سیستم بصری) | ۱۸/۱۸ |
-
-## نقشه راه بعدی
-
-### اسناد قابل توسعه — تکمیل شد ✓
-
-- ~~Feature Specifications v1.0~~ ✓ — مشخصات ۱۶ قابلیت (F01-F16) با معیار موفقیت و فازبندی
-- ~~User Flows & Journeys v1.0~~ ✓ — ۱۳ سفر کاربری با اصول P1-P8
-- ~~Physical Schema DDL v1.0~~ ✓ — ۳۲ جدول دامنه PostgreSQL + schema_migrations با ایندکس، تریگر و View حریم خصوصی
-- ~~OpenAPI/Swagger Specification~~ ✓ — قرارداد اجرایی معتبر ۱۱ سرویس (۸۷ operation، ۷۹ schema) هم‌خوان با API Spec و DDL
-- ~~Security Architecture v1.0~~ ✓ — مدل تهدید STRIDE، رمزنگاری envelope، ۵ ADR امنیتی
-
-### اسناد آتی (اختیاری — پیش از MVP)
-
-- ADRهای تفصیلی — هر Architecture Decision Record به‌صورت جداگانه
-- Infrastructure as Code — تکمیل Runbook با IaC
-- Third-Party Integrations — یکپارچگی با تقویم ثالث و سرویس‌های Discovery
+## نقشه راه
 
 ### فازهای توسعه محصول
 
@@ -172,10 +169,15 @@ YADAVAR/
 ۲. ~~معماری و فنی~~ ✓
 ۳. ~~UX و تست~~ ✓
 ۴. ~~اسناد قابل توسعه~~ ✓
-۵. **توسعه MVP** (گام بعدی)
-۶. قابلیت‌های اختصاصی ADHD
-۷. آزمایش با کاربران واقعی
-۸. عرضه و توسعه
+۵. ~~توسعه MVP~~ ✓
+۶. ~~P2.1–P2.7: رتبه‌بندی تطبیقی، اختلال، تخمین، روش‌ها، AI layer، عملیاتی~~ ✓
+۷. **P3: کشف رویداد + یکپارچگی خارجی + نظارت AI** (آمادهٔ پیاده‌سازی)
+   - P3.1: Discovery Foundation + External Integration + Privacy/Audit
+   - P3.2: Connector Expansion + Webhooks
+   - P3.3: AI Enhancement + Widgets + Transparency
+   - P3.4: OAuth 2.0 + CalDAV + Hardening
+۸. آزمایش با کاربران واقعی
+۹. عرضه و توسعه
 
 ## لایسنس
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 export type AiActorType = 'DISCOVERY' | 'PLANNING' | 'AI_ENHANCEMENT' | 'EXTERNAL';
@@ -27,31 +27,38 @@ export interface AuditEntry {
  * Writes are fire-and-forget (awaited but not in the critical path of user
  * requests) — a failed audit write logs a warning but never breaks the
  * operation that triggered it.
+ *
+ * BUG 6,12 FIX: all Prisma model/field names corrected to snake_case,
+ * and console.error replaced with NestJS Logger for structured logging.
  */
 @Injectable()
 export class AuditService {
+  private readonly logger = new Logger(AuditService.name);
+
   constructor(private prisma: PrismaService) {}
 
   async log(entry: AuditEntry): Promise<void> {
     try {
-      await this.prisma.aiAuditLog.create({
+      await this.prisma.ai_audit_log.create({
         data: {
-          actorType: entry.actorType,
-          actorId: entry.actorId ?? null,
-          userId: entry.userId,
+          actor_type: entry.actorType,
+          actor_id: entry.actorId ?? null,
+          user_id: entry.userId,
           action: entry.action,
-          targetEntity: entry.targetEntity ?? null,
-          targetId: entry.targetId ?? null,
-          privacyLevel: entry.privacyLevel ?? null,
-          autonomyLevel: entry.autonomyLevel ?? null,
+          target_entity: entry.targetEntity ?? null,
+          target_id: entry.targetId ?? null,
+          privacy_level: entry.privacyLevel ?? null,
+          autonomy_level: entry.autonomyLevel ?? null,
           reason: entry.reason ?? null,
           metadata: entry.metadata ?? {},
         },
       });
     } catch (err) {
       // Audit must never break the operation it records.
-      // eslint-disable-next-line no-console
-      console.error('[audit] failed to write log', err);
+      // BUG 12: replaced console.error with structured Logger.warn
+      this.logger.warn(
+        `Failed to write audit log: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -67,9 +74,9 @@ export class AuditService {
     const to = params.to ?? new Date();
     const limit = Math.min(params.limit ?? 50, 100);
 
-    const rows = await this.prisma.aiAuditLog.findMany({
+    const rows = await this.prisma.ai_audit_log.findMany({
       where: {
-        userId,
+        user_id: userId,
         timestamp: { gte: from, lte: to },
       },
       orderBy: { timestamp: 'desc' },

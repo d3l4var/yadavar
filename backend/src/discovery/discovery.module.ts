@@ -6,7 +6,11 @@ import { PrivacyModule } from '../privacy/privacy.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { IngestionService } from './ingestion.service';
 import { DiscoveryInboundController } from './discovery-inbound.controller';
+import { DiscoveryUserController } from './discovery-user.controller';
+import { DiscoverySourceController } from './discovery-source.controller';
 import { DiscoverySchemas } from './discovery.schemas';
+import { DiscoveryService } from './discovery.service';
+import { DiscoverySourceService } from './discovery-source.service';
 import { ConnectorRegistry } from './connectors/connector.registry';
 import { CustomHttpConnector } from './connectors/custom-http.connector';
 import { EventbriteConnector } from './connectors/eventbrite.connector';
@@ -21,13 +25,19 @@ import { EventbriteConnector } from './connectors/eventbrite.connector';
   ],
   providers: [
     IngestionService,
+    DiscoveryService,
+    DiscoverySourceService,
     DiscoverySchemas,
     ConnectorRegistry,
     CustomHttpConnector,
     EventbriteConnector,
   ],
-  controllers: [DiscoveryInboundController],
-  exports: [IngestionService, ConnectorRegistry],
+  controllers: [
+    DiscoveryInboundController,
+    DiscoveryUserController,
+    DiscoverySourceController,
+  ],
+  exports: [IngestionService, DiscoveryService, ConnectorRegistry],
 })
 export class DiscoveryModule {
   constructor(

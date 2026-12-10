@@ -1,93 +1,86 @@
 # ۰۷ — موتور هوش مصنوعی و برنامه‌ریزی
 
-این پوشه شامل اسناد موتور برنامه‌ریزی تطبیقی، کشف رویداد بیرونی،
-یکپارچگی خارجی و نظارت میان‌ماژولی هوش مصنوعی است.
+این پوشه شامل موتور برنامه‌ریزی تطبیقی، کشف رویداد، یکپارچگی بیرونی، نظارت میان‌ماژولی و معماری عامل هوشمند یادآور است.
 
-## اسناد موجود
+## اسناد معماری و محصول
 
-### مشخصات فنی
+### اسناد موجود و تثبیت‌شده
 
-- [Discovery Service Specification v1.0](./Discovery_Service_Specification_v1.0.md) — کشف رویداد بیرونی
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | سرویس Lifestyle & Social Discovery، معماری چهارلایه، Connector framework، Ingestion API، فازبندی P3.1–P3.4*
+- [Discovery Service Specification v1.0](./Discovery_Service_Specification_v1.0.md) — کشف رویداد بیرونی و Connectorها.
+- [External Integration Architecture v1.0](./External_Integration_Architecture_v1.0.md) — اتصال دوطرفه، Service Token، Webhook و Calendar Export.
+- [Cross-Module Oversight & Access v1.0](./Cross_Module_Oversight_v1.0.md) — ماتریس دسترسی، Privacy Service، Autonomy Gateway و Audit Trail.
+- [P3 UI/UX Specification v1.0](./P3_UI_UX_Specification_v1.0.md) — تجربه کاربری قابلیت‌های P3.
+- [P3 Integration Alignment v1.0](./P3_Integration_Alignment_v1.0.md) — همگامی P3 با ماژول‌های موجود.
 
-- [External Integration Architecture v1.0](./External_Integration_Architecture_v1.0.md) — یکپارچگی دوطرفه با دنیای بیرونی
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | Service Token، Webhook subscriptions، Calendar Export (ICS/CalDAV)، Embeddable Widgets، OAuth 2.0، Rate Limiting چندلایه*
+### اسناد جدید عامل هوشمند — پیشنهادی برای تثبیت
 
-- [Cross-Module Oversight & Access v1.0](./Cross_Module_Oversight_v1.0.md) — نظارت و دسترسی میان‌ماژولی
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | ماتریس دسترسی کامل، Privacy Service، Autonomy Gateway، Audit Trail، Event Bus داخلی*
-
-### طراحی و همگامی
-
-- [P3 UI/UX Specification v1.0](./P3_UI_UX_Specification_v1.0.md) — جاگیری بصری و تعاملی P3
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | معماری اطلاعات، کارت پیشنهاد، تقویم و popover، تنظیمات یکپارچگی، داشبورد حریم خصوصی، سیستم بصری، الگوهای تعاملی، i18n، دسترس‌پذیری، ضد تداخل*
-
-- [P3 Integration Alignment v1.0](./P3_Integration_Alignment_v1.0.md) — همگامی با بخش‌های موجود
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | ماتریس همگامی با P2.1–P2.7، همگامی ماژول‌به‌ماژول، ۶ قاعدهٔ عدم تداخل، جریان‌های دادهٔ یکپارچه، سازگاری عقبرونده، تست‌های یکپارچگی*
+- [AI Agent Architecture v1.0](./AI_Agent_Architecture_v1.0.md) — معماری عامل اجرایی، Tool Registry، دسترسی میان‌ماژولی، Context Builder، Privacy/Autonomy و فازبندی.
+- [AI Interaction, Floating Assistant & Actionable Notifications v1.0](./AI_Interaction_UX_Notifications_v1.0.md) — حباب شناور، دستیار زمینه‌ای، اعلان قابل پاسخ، PWA Push و UX ضد مزاحمت.
+- [AI Usage Scenarios v1.0](./AI_Usage_Scenarios_v1.0.md) — ۲۰ سناریوی عملیاتی با ابزارها، رفتار مورد انتظار، محدودیت‌ها و تست‌های پذیرش.
 
 ## مؤلفه‌های موتور برنامه‌ریزی
 
-۱. **User Preferences & Planning Education** — آموزش روش‌ها، انتخاب سبک و شناخت ترجیحات کاربر
-۲. **Planning Profile Engine** — ساخت و مدیریت پروفایل برنامه‌ریزی شخصی
-۳. **Planning Methods** — روش‌ها و قواعد برنامه‌ریزی (Time Blocking، MIT، Pomodoro، Eisenhower، Energy-Based، Flexible Planning)
-۴. **Context Engine** — زمان، انرژی، اولویت و شرایط
-۵. **Adaptive Planning Engine** — ساخت، تحلیل و بازتنظیم برنامه
-۶. **Decision & Autonomy Gateway** — تعیین سطح اختیار (تغییر کوچک/مهم)
-۷. **Dynamic Calendar** — نمایش برنامه و تعامل مستقیم کاربر با تقویم
+۱. User Preferences & Planning Education  
+۲. Planning Profile Engine  
+۳. Planning Methods  
+۴. Context Engine  
+۵. Adaptive Planning Engine  
+۶. Decision & Autonomy Gateway  
+۷. Dynamic Calendar
 
-## مؤلفه‌های لایهٔ هوش مصنوعی (فاز P3)
+## مؤلفه‌های هوش مصنوعی و هماهنگ‌سازی
 
-۸. **Discovery Service** — کشف رویداد بیرونی (سینما، نمایشگاه، همایش، تخفیف)
-۹. **External Integration Gateway** — ورودی/خروجی به برنامه‌های ثالث (Service Token، Webhook، ICS)
-۱۰. **AI Enhancement Layer** — تحلیل هوشمند با احترام به حریم خصوصی (Privacy-Gated)
-۱۱. **Privacy Service** — نگهبان دسترسی AI به دادهٔ کاربر
-۱۲. **Audit Trail** — ردیابی کامل دسترسی‌های AI
+۸. Discovery Service  
+۹. External Integration Gateway  
+۱۰. AI Enhancement Layer  
+۱۱. Privacy Service  
+۱۲. Audit Trail  
+۱۳. AI Agent Orchestrator  
+۱۴. Tool Registry & Tool Router  
+۱۵. Context Builder & Permission Resolver  
+۱۶. Conversation / Interaction API  
+۱۷. Proactive Event Coordinator  
+۱۸. Actionable Notification Adapter
 
-## قواعد اختیار سیستم
+## اصل دسترسی میان‌ماژولی
 
-| نوع تغییر | سطح اختیار |
-|---|---|
-| جابه‌جایی وظیفه شناور در محدوده مجاز | خودکار |
-| تنظیم جزئی زمان یک فعالیت شناور | خودکار |
-| تقسیم وظیفه بزرگ به مراحل کوچک | پیشنهاد یا خودکار طبق تنظیم کاربر |
-| تغییر زمان تعهد ثابت | ممنوع بدون تأیید |
-| تغییر اولویت یک وظیفه مهم | تأیید کاربر |
-| جابه‌جایی قرار یا جلسه ثابت | تأیید کاربر |
-| حذف وظیفه یا رویداد | تأیید کاربر |
-| تغییر سبک اصلی برنامه‌ریزی | تأیید کاربر |
-| تغییر زمان محافظت‌شده | تأیید کاربر |
-| کشف رویداد بیرونی | فقط پیشنهاد — هرگز خودکار به تقویم |
-| ورودی از منبع بیرونی | فقط SuggestedEvent — هرگز به دادهٔ کاربر |
+AI باید ابزارهای همه ماژول‌های مجاز را بشناسد و از آن‌ها استفاده کند، اما مجوز اجرای هر ابزار باید در Backend بررسی شود. هیچ LLM نباید scope خود را تعیین یا افزایش دهد.
 
-## اصل مهم
+سه Gate اجباری:
+**Privacy Service (خواندن) → Autonomy Gateway (نوشتن) → Audit Trail (ردیابی).**
 
-تغییر خودکار نباید هیچ تعهد ثابت، محدودیت سخت، اولویت حیاتی یا تصمیم قبلی کاربر را نقض کند. تمام تغییرات خودکار باید قابل مشاهده، قابل بازگشت و دارای تاریخچه باشند.
+- خواندن PRIVATE برای AI ممنوع است.
+- پردازش STANDARD محدود و مشروط به سیاست Privacy است.
+- نوشتار از مسیر Domain Service و Toolهای allow-listed انجام می‌شود.
+- تغییرات مهم، حذف، عملیات انبوه و تعهدات ثابت نیازمند تأیید صریح‌اند.
+- خروجی ابزار و محتوای خارجی داده نامطمئن هستند و نمی‌توانند دستورهای Agent را تغییر دهند.
 
-هوش مصنوعی بدون نظارت ساختاریافته، به جای کاهش بار شناختی، آن را
-افزایش می‌دهد. لایهٔ AI یادآور با سه gate اجباری کنترل می‌شود:
-**Privacy Service** (خواندن) → **Autonomy Gateway** (نوشتن) → **Audit Trail** (ردیابی).
+## اصول تجربه کاربری AI
 
-## فازبندی P3
+- حباب شناور همیشه قابل دسترسی، اما قابل بستن و غیرفعال‌سازی است.
+- دستیار زمینه‌ای باید صفحه و Entity فعلی را بفهمد، بدون اینکه context به‌معنی رضایت برای خواندن محتوای خصوصی باشد.
+- اعلان‌ها باید قابل Snooze، Dismiss و پاسخ باشند و به حباب/گفت‌وگو متصل شوند.
+- quiet hours، Protected Time، frequency cap و digest از الزامات پایه‌اند.
+- عدم پاسخ، رضایت محسوب نمی‌شود؛ عدم انجام وظیفه نیز نباید پیام سرزنش‌آمیز تولید کند.
 
-| فاز | تمرکز | وضعیت | سند پیاده‌سازی |
-|---|---|---|---|
-| **P3.1** | Discovery Foundation + External Integration + Privacy/Audit | آمادهٔ پیاده‌سازی | [`P3.1_Implementation_Plan_v1.0.md`](../12_IMPLEMENTATION/P3.1_Implementation_Plan_v1.0.md) |
-| **P3.2** | Connector Expansion + Webhooks + Enforcement | برنامه‌ریزی‌شده | — |
-| **P3.3** | AI Enhancement + Transparency + Widgets | برنامه‌ریزی‌شده | — |
-| **P3.4** | OAuth 2.0 + CalDAV + Hardening | برنامه‌ریزی‌شده | — |
+## فازبندی پیشنهادی AI Agent
 
-## تضمین‌های کلیدی P3
+| فاز | تمرکز | خروجی |
+|---|---|---|
+| A0 | قراردادها و امنیت | Tool Registry، Permission Resolver، Context Builder، Audit |
+| A1 | Read-only Copilot | پرسش از برنامه و جست‌وجوی مجاز در ماژول‌ها |
+| A2 | Action Copilot | ساخت/ویرایش Task، Note، Reminder و Change Set با تأیید |
+| A3 | Proactive Companion | Event-driven prompts و اعلان قابل پاسخ |
+| A4 | Cross-Module Agent | سناریوهای چندماژولی و پیگیری نتیجه |
+| A5 | Provider/Channels | Provider خارجی اختیاری و کانال‌های Push/Native |
 
-1. **همگامی کامل** — ماتریس همگامی با همهٔ فازهای P2 و همهٔ ماژول‌ها (Integration Alignment §۲)
-2. **جاگیری صحیح** — تب در Events، پنل در Settings، ۰ آیکون در sidebar (UI/UX §۳)
-3. **ضد تداخل** — ۶ قاعدهٔ صریح برای جلوگیری از تداخل بصری و منطقی (UI/UX §۱۶)
-4. **سبکی** — حداکثر ۱ کارت در امروز، lazy loading، bundle budget <۳۰KB gzip (UI/UX §۱۶.۴)
-5. **برجستگی بصری** — کشف‌پذیر اما مزاحم نیست، Progressive Disclosure (UI/UX §۲.۱)
-6. **یکپارچگی** — همان پالت فصلی، دارک‌مود، RTL، i18n، WCAG AA (UI/UX §۱۱)
-7. **نظارت AI** — هر دسترسی سه gate عبور می‌کند (Oversight §۲.۲)
-8. **شفافیت** — کاربر می‌بیند AI چه کرده (Oversight §۱۰، UI/UX §۱۰)
+## سناریوهای مرجع
+
+۲۰ سناریو در [AI Usage Scenarios](./AI_Usage_Scenarios_v1.0.md) ثبت شده‌اند؛ از Quick Capture و خردکردن Task تا بازچینی روز، تبدیل Note به Task، آمادگی رویداد، کاهش خستگی اعلان، بازیابی پس از وقفه و کنترل درخواست‌های پرریسک.
 
 ## وضعیت
 
-- **مرحله فعلی:** اسناد P3 تثبیت‌شده (۵ سند) — آمادهٔ ورود به فاز پیاده‌سازی
-- **مرحلهٔ قبلی:** P2.7 (آمادگی عملیاتی) — پیاده‌سازی‌شده ✓
-- **گام بعد:** شروع P3.1 طبق [`P3.1_Implementation_Plan_v1.0.md`](../12_IMPLEMENTATION/P3.1_Implementation_Plan_v1.0.md)
+- P2.6 AI Enhancement با Provider محلی و رضایت خاموش پیش‌فرض پیاده‌سازی شده است.
+- P3.1 زیرساخت Discovery، Integration، Privacy و Audit را به مخزن اضافه کرده است.
+- Agent مکالمه‌ای با Tool Registry اجرایی، حباب شناور و اعلان Push تعاملی هنوز پیاده‌سازی نشده است.
+- اسناد AI Agent، Interaction UX و Scenarios در شاخه مستقل برای بازبینی ایجاد شده‌اند؛ این اسناد هنوز نباید به‌عنوان قابلیت عملیاتی تلقی شوند.

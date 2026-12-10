@@ -33,10 +33,14 @@ async function session(request: APIRequestContext): Promise<Session> {
   const body = (await registered.json()).data;
   const tokens = body.tokens ?? body;
 
-  // Capacity is only knowable when a working-hours rule is active. Creating it
-  // active is a single request: the create contract carries `is_active`.
+  return { token: tokens.access_token, refreshToken: tokens.refresh_token, user: body.user ?? null };
+}
+
+/** Capacity is only knowable when a working-hours rule is active. Creating it
+ *  active is a single request: the create contract carries `is_active`. */
+async function ensureWorkingHours(request: APIRequestContext, token: string) {
   const profile = await request.post(`${API}/calendar/planning-profiles`, {
-    headers: auth(tokens.access_token),
+    headers: auth(token),
     data: {
       name: 'e2e working hours',
       is_active: true,
@@ -45,8 +49,6 @@ async function session(request: APIRequestContext): Promise<Session> {
   });
   expect(profile.ok(), await profile.text()).toBeTruthy();
   expect((await profile.json()).data.is_active).toBe(true);
-
-  return { token: tokens.access_token, refreshToken: tokens.refresh_token, user: body.user ?? null };
 }
 
 async function overdueTask(request: APIRequestContext, token: string) {
@@ -70,14 +72,17 @@ async function signIn(page: Page, current: Session) {
 
 test.describe('recovery', () => {
   let current: Session;
+  let api: APIRequestContext;
 
   test.beforeEach(async ({ request, page }) => {
+    api = request;
     current = await session(request);
     await signIn(page, current);
     await overdueTask(request, current.token);
   });
 
   test('an off-plan day is reported and a rebuild is proposed before it applies', async ({ page }) => {
+    await ensureWorkingHours(api, current.token);
     await page.goto('/');
 
     const card = page.getByTestId('disruption-card');
@@ -108,6 +113,7 @@ test.describe('recovery', () => {
   });
 
   test('rejecting the rebuild changes nothing', async ({ page }) => {
+    await ensureWorkingHours(api, current.token);
     await page.goto('/');
     await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });
 
@@ -121,7 +127,26 @@ test.describe('recovery', () => {
     await expect(page.getByTestId('disruption-card')).toBeVisible();
   });
 
+  test('working hours can be created from Settings in one click', async ({ page }) => {
+    // A brand-new account has a default profile but no WORKING_HOURS rule, so
+    // capacity is unknown and the recovery card links to Settings. That link
+    // used to be a dead end: Settings could only activate an existing profile.
+    await page.goto('/settings');
+    const create = page.getByTestId('create-working-hours');
+    await expect(create).toBeVisible({ timeout: 20_000 });
+    await create.click();
+
+    await expect(page.getByText('ساعت کاری ساخته و فعال شد.')).toBeVisible({ timeout: 20_000 });
+    const row = page.getByRole('listitem').filter({ hasText: 'ساعت کاری' }).first();
+    await expect(row).toContainText('فعال');
+
+    // With the rule active the day has a known capacity, so the card appears.
+    await page.goto('/');
+    await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });
+  });
+
   test('the disruption card fits a phone', async ({ page }) => {
+    await ensureWorkingHours(api, current.token);
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/');
     await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });

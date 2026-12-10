@@ -369,5 +369,5 @@ ink-900 روشن‌ترین متن) تا همهٔ کلاس‌های موجود �
 ```
 typecheck (build + spec) OK · unit 259/259 (۲۰ suite) · e2e 37/37
 smoke OK · ۵۴ پروب لبه · ۴۴ رتبه‌بندی · ۲۴ بازسازی · concurrency OK
-i18n 637 کلید × ۳ زبان · Playwright 34/34
+i18n 637 کلید × ۳ زبان · openapi ۹۱ مسیر مستند · Playwright 35/35 (۵ سفر P2.3)
 ```

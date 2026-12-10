@@ -3,11 +3,12 @@ import {
   Controller,
   Post,
   Req,
+  Res,
   UseGuards,
-  HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { Response } from 'express';
 import { ServiceTokenGuard, Scopes } from '../integrations/service-token.guard';
 import { IngestionService } from './ingestion.service';
 
@@ -17,6 +18,11 @@ import { IngestionService } from './ingestion.service';
  * Both endpoints are Service Token guarded (not JWT). The token's user_id
  * becomes the owner of the SuggestedEvent — external sources only write
  * for the user who authorised them.
+ *
+ * BUG 10 FIX: the original code had @HttpCode(201) hardcoded, which meant
+ * dedup (already_exists) also returned 201 instead of 200. The spec says
+ * 201 for new, 200 for dedup (Discovery §6.1). Now uses @Res() to set the
+ * status code dynamically based on the ingestion result.
  */
 @Controller('events/suggested')
 export class DiscoveryInboundController {
@@ -27,20 +33,30 @@ export class DiscoveryInboundController {
    *
    * Rate: 60/min per IP (Discovery §10.3).
    * Scope: events.suggested.ingest
+   * Returns: 201 for new, 200 for dedup (Discovery §6.1)
    */
   @Post('ingest')
   @UseGuards(ServiceTokenGuard)
   @Scopes('events.suggested.ingest')
   @Throttle(60, 60)
-  @HttpCode(HttpStatus.CREATED)
-  async ingest(@Req() req: any, @Body() body: unknown) {
+  async ingest(
+    @Req() req: any,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.ingestion.ingest(
       req.serviceToken.source_id,
       body,
       req.serviceToken.user_id,
     );
-    const status =
-      result.status === 'stored' ? HttpStatus.CREATED : HttpStatus.OK;
+
+    // BUG 10: set status code dynamically — 201 for new, 200 for dedup
+    if (result.status === 'stored') {
+      res.status(HttpStatus.CREATED);
+    } else {
+      res.status(HttpStatus.OK);
+    }
+
     return {
       success: true,
       data: {
@@ -56,6 +72,7 @@ export class DiscoveryInboundController {
    *
    * Rate: 30/min per IP (Discovery §6.2).
    * Max 50 events per batch.
+   * Always returns 200 with a summary (207 Multi-Status semantics).
    */
   @Post('ingest-batch')
   @UseGuards(ServiceTokenGuard)

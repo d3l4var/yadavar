@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { CryptoModule } from './common/crypto/crypto.module';
+import { EventBusModule } from './common/event-bus/event-bus.module';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
 import { jwtSecret } from './common/config/security';
 import { AuthModule } from './auth/auth.module';
@@ -28,6 +29,9 @@ import { GeoModule } from './geo/geo.module';
 import { WeatherModule } from './weather/weather.module';
 import { RankingModule } from './ranking/ranking.module';
 import { AiModule } from './ai/ai.module';
+// P3.1 — Discovery Foundation + External Integration + Privacy/Audit
+import { PrivacyModule } from './privacy/privacy.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -52,9 +56,15 @@ import { AiModule } from './ai/ai.module';
         ],
       }),
     }),
+    // Common infrastructure
     PrismaModule,
     RedisModule,
     CryptoModule,
+    EventBusModule,
+    // P3.1 — cross-cutting AI gates (global, no module imports needed)
+    PrivacyModule,
+    AuditModule,
+    // Product modules
     AuthModule,
     UsersModule,
     CalendarModule,

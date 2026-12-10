@@ -9,6 +9,13 @@
  * has no data (e.g. user has no check-ins yet, or patterns say
  * not_enough_history), it returns the neutral 1.0 — never a fabricated
  * value.
+ *
+ * BUG 9 FIX: the original timeFitFromPatterns() used getUTCHours() which
+ * returns the hour in UTC. But user patterns (from P2.4) are stored in
+ * the user's timezone — a user in Tehran (UTC+3:30) who completes tasks
+ * at 21:00 local time has that count in the 21:00 bucket, not the 17:30
+ * UTC bucket. Now uses Intl.DateTimeFormat with the user's timezone to
+ * get the correct local hour before computing the bucket index.
  */
 
 export interface SuggestedEventForScoring {
@@ -156,16 +163,51 @@ export function calculateMatchScore(params: {
   };
 }
 
+/**
+ * BUG 9 FIX: get the hour in the user's timezone, not UTC.
+ *
+ * The user's patterns (from P2.4 GET /planning/patterns) are computed
+ * in the user's own timezone — "21:00-24:00 is my peak" means 21:00
+ * Tehran time, not 21:00 UTC. If we use getUTCHours(), a 21:00 Tehran
+ * event (17:30 UTC) would be placed in the 15:00-18:00 bucket instead
+ * of the 21:00-24:00 bucket, giving a wrong time_fit_score.
+ *
+ * Uses Intl.DateTimeFormat to get the hour in the user's timezone,
+ * which is the same method P2.4's patterns.ts uses (localParts).
+ */
 function timeFitFromPatterns(
   startAt: Date,
   patterns: UserPatterns,
 ): number {
-  // Determine the hour bucket (0-7, 3 hours each)
-  const hour = startAt.getUTCHours();
+  const hour = getHourInTimezone(startAt, patterns.timezone);
   const bucketIndex = Math.floor(hour / 3) % 8;
   const bucketCount = patterns.hour_buckets[bucketIndex] ?? 0;
   const maxCount = Math.max(...patterns.hour_buckets, 1);
   return bucketCount / maxCount;
+}
+
+/**
+ * Returns the hour (0-23) of `date` in the given IANA timezone.
+ * Falls back to UTC hour if the timezone is invalid.
+ */
+function getHourInTimezone(date: Date, timezone: string): number {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hour: 'numeric',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(date);
+    const hourStr = parts.find((p) => p.type === 'hour')?.value;
+    if (hourStr) {
+      const h = parseInt(hourStr, 10);
+      // Intl can return 24 for midnight in some environments; normalize to 0
+      return h === 24 ? 0 : h;
+    }
+  } catch {
+    // Invalid timezone — fall back to UTC
+  }
+  return date.getUTCHours();
 }
 
 function energyFit(

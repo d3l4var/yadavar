@@ -188,6 +188,120 @@ async function main() {
     `${actives.length} active`,
   );
 
+  // REST_INCLUDED used to be stored and ignored: the plan promised a break it
+  // never reserved. A long block must now leave a real gap behind it.
+  const restProfile = await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe-rest',
+      is_active: true,
+      rules: [
+        { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
+        { rule_type: 'REST_INCLUDED', rule_value: { minutes: 15 } },
+      ],
+    },
+    token,
+  );
+  check('a profile with a rest rule is created', restProfile.status === 201, `status ${restProfile.status}`);
+
+  const calendars = await call('GET', '/calendar/calendars', null, token);
+  const calendarId = calendars.json?.data?.[0]?.id;
+  const blockStart = new Date(Date.now() + 10 * 60_000);
+  const blockEnd = new Date(blockStart.getTime() + 120 * 60_000);
+  const block = await call(
+    'POST',
+    '/calendar/entries',
+    {
+      calendar_id: calendarId,
+      entry_type: 'FIXED_COMMITMENT',
+      title: 'بلوک طولانی',
+      start_at: blockStart.toISOString(),
+      end_at: blockEnd.toISOString(),
+    },
+    token,
+  );
+  check('a long fixed block is created', block.status === 201, `status ${block.status}`);
+
+  const afterRest = await call('GET', '/planning/disruptions', null, token);
+  const windows = afterRest.json?.data?.context?.free_windows ?? [];
+  const gap = windows
+    .map((window) => new Date(window.start).getTime() - blockEnd.getTime())
+    .filter((delta) => delta >= 0)
+    .sort((a, b) => a - b)[0];
+  check('the rest after a long block is reserved', gap >= 14 * 60_000, `gap ${Math.round((gap ?? -1) / 60_000)} min`);
+
+  // The estimate model must be honest about what it knows.
+  const fresh = await register();
+  const emptyModel = await call('GET', '/planning/estimates', null, fresh);
+  check(
+    'a new account has no estimate model yet',
+    emptyModel.status === 200 &&
+      emptyModel.json?.data?.model?.state === 'not_enough_history' &&
+      emptyModel.json?.data?.model?.multiplier === 1,
+    `${emptyModel.json?.data?.model?.state} ×${emptyModel.json?.data?.model?.multiplier}`,
+  );
+
+  // Five completed tasks that all took twice the estimate.
+  for (let index = 0; index < 5; index += 1) {
+    const created = await call(
+      'POST',
+      '/tasks',
+      { title: `تخمین ${index}`, estimated_duration_minutes: 20 },
+      fresh,
+    );
+    await call(
+      'POST',
+      `/tasks/${created.json.data.id}/execution-events`,
+      { kind: 'STARTED', minutes: 40 },
+      fresh,
+    );
+    await call(
+      'POST',
+      `/tasks/${created.json.data.id}/execution-events`,
+      { kind: 'COMPLETED', minutes: 40 },
+      fresh,
+    );
+  }
+  const learned = await call('GET', '/planning/estimates', null, fresh);
+  check(
+    'the model learns from completed work',
+    learned.status === 200 && learned.json?.data?.model?.state === 'learned' && learned.json?.data?.model?.multiplier === 2,
+    `${learned.json?.data?.model?.state} ×${learned.json?.data?.model?.multiplier} (${learned.json?.data?.model?.samples} samples)`,
+  );
+
+  // Patterns: counted, in the user's timezone, and honest about thin data.
+  const patternFresh = await register();
+  const emptyPatterns = await call('GET', '/planning/patterns', null, patternFresh);
+  check(
+    'a new account has no behavioural pattern yet',
+    emptyPatterns.status === 200 && emptyPatterns.json?.data?.state === 'not_enough_history',
+    `${emptyPatterns.json?.data?.state}`,
+  );
+  check(
+    'the pattern reports all eight buckets and seven days',
+    (emptyPatterns.json?.data?.hourly ?? []).length === 8 && (emptyPatterns.json?.data?.weekday ?? []).length === 7,
+    `${emptyPatterns.json?.data?.hourly?.length}/${emptyPatterns.json?.data?.weekday?.length}`,
+  );
+
+  for (let index = 0; index < 5; index += 1) {
+    const created = await call('POST', '/tasks', { title: `الگو ${index}`, estimated_duration_minutes: 15 }, patternFresh);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'STARTED', minutes: 5 }, patternFresh);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'COMPLETED', minutes: 15 }, patternFresh);
+  }
+  const learnedPatterns = await call('GET', '/planning/patterns', null, patternFresh);
+  const patternData = learnedPatterns.json?.data;
+  check(
+    'the pattern learns from five completions',
+    learnedPatterns.status === 200 && patternData?.state === 'learned' && patternData?.samples === 5,
+    `${patternData?.state} samples=${patternData?.samples}`,
+  );
+  check(
+    'every completion lands in exactly one bucket',
+    (patternData?.hourly ?? []).reduce((sum, bucket) => sum + bucket.count, 0) === 5,
+    `${(patternData?.hourly ?? []).reduce((sum, bucket) => sum + bucket.count, 0)}`,
+  );
+
   console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);
 }

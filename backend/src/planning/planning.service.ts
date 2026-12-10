@@ -4,6 +4,8 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { decideChangeSetStatus, effectiveAutonomy } from './autonomy';
 import { detectDisruptions, freeWindows, planRecovery } from './disruption';
+import { applyEstimate, estimateModel } from './estimates';
+import { buildPatterns } from './patterns';
 import { RankingService } from '../ranking/ranking.service';
 import { minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
 import { TasksService } from '../tasks/tasks.service';
@@ -330,6 +332,75 @@ export class PlanningService {
   // ---------- P2.3 Disruption & recovery ----------
 
   /**
+   * How long this user's work actually takes, relative to their estimates.
+   *
+   * Read-only and explainable: a single multiplier, the sample count behind it,
+   * and an explicit `not_enough_history` state instead of a silent guess.
+   */
+  async estimates(userId: string, now: Date = new Date()) {
+    const since = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+    const rows = await this.prisma.tasks.findMany({
+      where: {
+        user_id: userId,
+        deleted_at: null,
+        completed_at: { gte: since },
+        actual_duration_minutes: { not: null },
+        estimated_duration_minutes: { not: null },
+      },
+      select: { estimated_duration_minutes: true, actual_duration_minutes: true },
+      orderBy: { completed_at: 'desc' },
+      take: 500,
+    });
+    return { model: estimateModel(rows), window_days: 180 };
+  }
+
+  /**
+   * When this user actually gets things done — counted, never judged.
+   *
+   * Read-only. The distribution is reported in the user's own timezone, and
+   * with too few completions the answer is `not_enough_history`, not a chart
+   * built on noise.
+   */
+  async patterns(userId: string, now: Date = new Date()) {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    const since = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+
+    const tasks = await this.prisma.tasks.findMany({
+      where: {
+        user_id: userId,
+        deleted_at: null,
+        OR: [{ completed_at: { gte: since } }, { created_at: { gte: since } }],
+      },
+      select: { id: true, created_at: true, completed_at: true },
+      orderBy: { created_at: 'desc' },
+      take: 500,
+    });
+
+    const events = tasks.length
+      ? await this.prisma.task_execution_events.findMany({
+          where: { user_id: userId, kind: 'STARTED', task_id: { in: tasks.map((task) => task.id) } },
+          select: { task_id: true, occurred_at: true },
+          orderBy: { occurred_at: 'asc' },
+        })
+      : [];
+
+    const firstStart = new Map<string, Date>();
+    for (const event of events) {
+      if (!firstStart.has(event.task_id)) firstStart.set(event.task_id, event.occurred_at);
+    }
+
+    return {
+      timezone: timeZone,
+      window_days: 180,
+      ...buildPatterns(
+        tasks.map((task) => ({ ...task, started_at: firstStart.get(task.id) ?? null })),
+        timeZone,
+      ),
+    };
+  }
+
+  /**
    * What went off-plan today, and how much room is actually left.
    *
    * Detection only reports; it never changes anything. A disruption is
@@ -355,9 +426,12 @@ export class PlanningService {
         where: { user_id: userId, kind: 'STARTED', occurred_at: { gte: dayStart, lte: dayEnd } },
         select: { task_id: true },
       }),
-      this.prisma.planning_rules.findFirst({
-        where: { rule_type: 'WORKING_HOURS', planning_profiles: { user_id: userId, is_active: true } },
-        select: { rule_value: true },
+      this.prisma.planning_rules.findMany({
+        where: {
+          rule_type: { in: ['WORKING_HOURS', 'REST_INCLUDED', 'FREE_TIME_PROTECTED'] },
+          planning_profiles: { user_id: userId, is_active: true },
+        },
+        select: { rule_type: true, rule_value: true },
       }),
     ]);
 
@@ -369,7 +443,8 @@ export class PlanningService {
       attached.set(task.scheduled_slot_id, list);
     }
 
-    const parsed = parseWorkingHours(ruleRow?.rule_value);
+    const ruleValue = (type: string) => ruleRow.find((rule) => rule.rule_type === type)?.rule_value;
+    const parsed = parseWorkingHours(ruleValue('WORKING_HOURS'));
     const windows = (parsed?.days?.[parts.dayKey] ?? [])
       .map((window) => {
         const start = minutesOf(window.start);
@@ -383,7 +458,32 @@ export class PlanningService {
       .filter((block) => block.entry_type === 'FIXED_COMMITMENT' || block.entry_type === 'SHARED_COMMITMENT')
       .map((block) => ({ start: block.start_at, end: block.end_at }));
 
-    const free = windows.length ? freeWindows({ windows, busy, now }) : [];
+    // REST_INCLUDED and FREE_TIME_PROTECTED were stored and never applied, so
+    // the plan promised a break it never reserved. Both are read here.
+    const restRule = ruleValue('REST_INCLUDED') as { minutes?: number; after_minutes?: number } | undefined;
+    const restMinutes = typeof restRule?.minutes === 'number' ? restRule.minutes : 0;
+    const restAfter = typeof restRule?.after_minutes === 'number' ? restRule.after_minutes : undefined;
+
+    const protectedRule = parseWorkingHours(ruleValue('FREE_TIME_PROTECTED'));
+    const protectedWindows = (protectedRule?.days?.[parts.dayKey] ?? [])
+      .map((window) => {
+        const start = minutesOf(window.start);
+        const end = minutesOf(window.end);
+        if (start === null || end === null) return null;
+        return { start: new Date(wallClockToUtc(parts, start)), end: new Date(wallClockToUtc(parts, end)) };
+      })
+      .filter((window): window is { start: Date; end: Date } => !!window);
+
+    const free = windows.length
+      ? freeWindows({
+          windows,
+          busy,
+          now,
+          rest_minutes: restMinutes,
+          ...(restAfter !== undefined ? { rest_after_minutes: restAfter } : {}),
+          protected_windows: protectedWindows,
+        })
+      : [];
 
     const disruptions = detectDisruptions({
       now,
@@ -424,12 +524,16 @@ export class PlanningService {
     }
 
     const ranked = await this.ranking.rank(userId, { now });
+    const byId = new Map(ranked.rows.map((row) => [row.id, row]));
     const titles = new Map(ranked.rows.map((row) => [row.id, row.title]));
+    // Fit the day using how long this user's work actually takes, not the
+    // number they typed when they created the task.
+    const { model } = await this.estimates(userId, now);
     const proposed = planRecovery({
       candidates: ranked.ranked.ready.map((item) => ({
         id: item.task_id,
         title: titles.get(item.task_id) ?? '',
-        estimated_duration_minutes: ranked.rows.find((row) => row.id === item.task_id)?.estimated_duration_minutes ?? null,
+        estimated_duration_minutes: applyEstimate(byId.get(item.task_id)?.estimated_duration_minutes ?? null, model),
         score: item.score,
       })),
       windows: detected.context.free_windows.map((window) => ({ start: window.start, end: window.end })),
@@ -439,7 +543,6 @@ export class PlanningService {
       return { change_set: null, disruptions: detected.disruptions, reason: 'nothing_fits', context: detected.context };
     }
 
-    const byId = new Map(ranked.rows.map((row) => [row.id, row]));
     const items = proposed.map((item) => {
       const task = byId.get(item.task_id)!;
       return {

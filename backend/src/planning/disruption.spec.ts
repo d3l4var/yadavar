@@ -244,4 +244,63 @@ describe('freeWindows', () => {
   it('returns nothing when the day is already over', () => {
     expect(freeWindows({ windows: [{ start: hours(-4), end: hours(-1) }], busy: [], now: NOW })).toEqual([]);
   });
+
+  it('reserves the rest a long block earns (REST_INCLUDED)', () => {
+    // 90 minutes of work earns 15 minutes that the planner may not spend.
+    const windows = freeWindows({
+      windows: [{ start: hours(0), end: hours(3) }],
+      busy: [{ start: hours(0), end: hours(1.5) }],
+      now: NOW,
+      rest_minutes: 15,
+    });
+    expect(windows.map((w) => [w.start.toISOString(), w.end.toISOString()])).toEqual([
+      [hours(1.75).toISOString(), hours(3).toISOString()],
+    ]);
+  });
+
+  it('does not reserve a rest after a short block', () => {
+    const windows = freeWindows({
+      windows: [{ start: hours(0), end: hours(3) }],
+      busy: [{ start: hours(0), end: hours(0.5) }],
+      now: NOW,
+      rest_minutes: 15,
+    });
+    expect(windows.map((w) => [w.start.toISOString(), w.end.toISOString()])).toEqual([
+      [hours(0.5).toISOString(), hours(3).toISOString()],
+    ]);
+  });
+
+  it('honours a custom rest threshold', () => {
+    const windows = freeWindows({
+      windows: [{ start: hours(0), end: hours(3) }],
+      busy: [{ start: hours(0), end: hours(0.75) }],
+      now: NOW,
+      rest_minutes: 10,
+      rest_after_minutes: 30,
+    });
+    expect(windows[0].start.toISOString()).toBe(hours(0.75 + 10 / 60).toISOString());
+  });
+
+  it('keeps protected time free of planned work (FREE_TIME_PROTECTED)', () => {
+    const windows = freeWindows({
+      windows: [{ start: hours(0), end: hours(8) }],
+      busy: [],
+      now: NOW,
+      protected_windows: [{ start: hours(3), end: hours(4) }],
+    });
+    expect(windows.map((w) => [w.start.toISOString(), w.end.toISOString()])).toEqual([
+      [hours(0).toISOString(), hours(3).toISOString()],
+      [hours(4).toISOString(), hours(8).toISOString()],
+    ]);
+  });
+
+  it('does not invent a window when the rest runs past the end of the day', () => {
+    const windows = freeWindows({
+      windows: [{ start: hours(0), end: hours(2) }],
+      busy: [{ start: hours(0), end: hours(2) }],
+      now: NOW,
+      rest_minutes: 30,
+    });
+    expect(windows).toEqual([]);
+  });
 });

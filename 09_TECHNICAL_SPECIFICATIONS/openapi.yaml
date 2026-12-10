@@ -1898,6 +1898,45 @@ paths:
           description: بازگردانی شد
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /planning/patterns:
+    get:
+      tags: [Planning]
+      summary: الگوی رفتاری — چه وقتی کارها تمام می‌شوند
+      description: |
+        توزیع تکمیل‌ها در هشت سطل سه‌ساعته و هفت روز هفته، در **منطقهٔ زمانی
+        خود کاربر**، به‌همراه میانهٔ تأخیر بین ساخت و شروع کار. فقط می‌شمارد؛
+        تفسیر یا توصیه نمی‌کند. با کمتر از ۵ تکمیل، `state: not_enough_history`.
+      operationId: getBehaviouralPatterns
+      responses:
+        '200':
+          description: الگو و شاهدش
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patterns'
+  /planning/estimates:
+    get:
+      tags: [Planning]
+      summary: مدل تخمین زمان (یادگرفته از کارهای تکمیل‌شده)
+      description: |
+        میانهٔ نسبت `actual/estimated` روی کارهای تکمیل‌شدهٔ ۱۸۰ روز گذشته.
+        با کمتر از ۵ نمونه، `state: not_enough_history` و ضریب ۱ برمی‌گردد —
+        سیستم عدد ساختگی نمی‌سازد. ضریب به بازهٔ `[0.5, 2]` محدود می‌شود و
+        `clamped` صریح گزارش می‌شود.
+      operationId: getEstimateModel
+      responses:
+        '200':
+          description: مدل و شاهدش
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window_days:
+                    type: integer
+                    example: 180
+                  model:
+                    $ref: '#/components/schemas/EstimateModel'
   /planning/disruptions:
     get:
       tags: [Planning]
@@ -2294,6 +2333,77 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    Patterns:
+      type: object
+      required: [state, samples, minimum_samples, hourly, weekday, start_delay_minutes]
+      properties:
+        timezone:
+          type: string
+        window_days:
+          type: integer
+        state:
+          type: string
+          enum: [learned, not_enough_history]
+        samples:
+          type: integer
+        minimum_samples:
+          type: integer
+        hourly:
+          type: array
+          items:
+            type: object
+            properties:
+              from:
+                type: integer
+              to:
+                type: integer
+              count:
+                type: integer
+              share:
+                type: number
+        weekday:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              day:
+                type: string
+              count:
+                type: integer
+              share:
+                type: number
+        start_delay_minutes:
+          type: object
+          properties:
+            median:
+              type: integer
+              nullable: true
+            samples:
+              type: integer
+    EstimateModel:
+      type: object
+      required: [multiplier, samples, state, minimum_samples]
+      properties:
+        multiplier:
+          type: number
+          description: ضریبی که تخمین‌ها را واقعی می‌کند
+          example: 1.5
+        samples:
+          type: integer
+          description: تعداد کارهایی که هر دو عدد را داشتند
+        median_ratio:
+          type: number
+          nullable: true
+          description: میانهٔ خام پیش از clamp
+        clamped:
+          type: boolean
+        state:
+          type: string
+          enum: [learned, not_enough_history]
+        minimum_samples:
+          type: integer
     Disruption:
       type: object
       required: [kind, severity, message_key, detail]

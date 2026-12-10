@@ -50,6 +50,16 @@ export class PlanningController {
     return this.planning.detectDisruptions(user.userId);
   }
 
+  @Get('estimates')
+  estimates(@CurrentUser() user: AuthUser) {
+    return this.planning.estimates(user.userId);
+  }
+
+  @Get('patterns')
+  patterns(@CurrentUser() user: AuthUser) {
+    return this.planning.patterns(user.userId);
+  }
+
   @Post('recovery')
   recovery(@CurrentUser() user: AuthUser) {
     return this.planning.proposeRecovery(user.userId);

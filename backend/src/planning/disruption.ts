@@ -197,12 +197,34 @@ export function freeWindows(input: {
   busy: Array<{ start: Date | string; end: Date | string }>;
   now: Date;
   minimum_minutes?: number;
+  /** REST_INCLUDED — minutes of rest that must follow a long block. */
+  rest_minutes?: number;
+  /** A block at least this long earns a rest (default 90). */
+  rest_after_minutes?: number;
+  /** FREE_TIME_PROTECTED — time that must stay free of planned work. */
+  protected_windows?: Array<{ start: Date | string; end: Date | string }>;
 }): Array<{ start: Date; end: Date }> {
   const minimum = (input.minimum_minutes ?? 10) * 60_000;
   const now = input.now.getTime();
 
-  const busy = input.busy
-    .map((block) => ({ start: toDate(block.start).getTime(), end: toDate(block.end).getTime() }))
+  // A rest is not a suggestion: the time after a long block is not offered for
+  // planning at all. Modelling it as a longer block keeps one sweep honest.
+  const rest = Math.max(0, input.rest_minutes ?? 0) * 60_000;
+  const restAfter = Math.max(0, input.rest_after_minutes ?? 90) * 60_000;
+
+  const busy = [
+    ...input.busy.map((block) => {
+      const start = toDate(block.start).getTime();
+      const end = toDate(block.end).getTime();
+      const earned = rest > 0 && end - start >= restAfter ? rest : 0;
+      return { start, end: end + earned };
+    }),
+    // Protected time is busy time as far as the planner is concerned.
+    ...(input.protected_windows ?? []).map((block) => ({
+      start: toDate(block.start).getTime(),
+      end: toDate(block.end).getTime(),
+    })),
+  ]
     .filter((block) => block.end > block.start && !Number.isNaN(block.start) && !Number.isNaN(block.end))
     .sort((a, b) => a.start - b.start);
 

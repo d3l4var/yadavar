@@ -290,6 +290,12 @@ const REASONS: Record<string, string> = {
   working_hours_not_configured: 'working_hours_not_configured',
   day_full: 'day_full',
   in_fixed_block: 'in_fixed_block',
+  // Positive reasons — a fully-known task still has to explain itself.
+  high_priority: 'high_priority',
+  due_soon: 'due_soon',
+  energy_match: 'energy_match',
+  fits_capacity: 'fits_capacity',
+  good_history: 'good_history',
 };
 
 export function scoreTask(task: TaskInput, ctx: RankingContext, weights: RankingWeights): ScoredTask {
@@ -316,6 +322,14 @@ export function scoreTask(task: TaskInput, ctx: RankingContext, weights: Ranking
   if (components.h.state === 'unknown') reasons.push(REASONS.no_history);
   if (ctx.capacity?.source === 'DEFAULT_ASSUMPTION') reasons.push(REASONS.working_hours_not_configured);
   if (components.c.state !== 'unknown' && components.c.value === 0) reasons.push(REASONS.day_full);
+
+  // Why *this* task, not only what is uncertain about it. Without these, a
+  // task whose data is complete would be offered with no explanation at all.
+  if (components.p.state === 'known' && components.p.value >= 1) reasons.push(REASONS.high_priority);
+  if (task.due_date && components.d.value >= 0.5) reasons.push(REASONS.due_soon);
+  if (components.e.state === 'known' && components.e.value >= 1) reasons.push(REASONS.energy_match);
+  if (components.c.state === 'known' && components.c.value >= 1) reasons.push(REASONS.fits_capacity);
+  if (components.h.state === 'known' && components.h.value >= 0.667) reasons.push(REASONS.good_history);
 
   const flags: string[] = [];
   if (task.scheduled_slot_id && (ctx.inFixedBlock ?? []).includes(task.id)) flags.push(REASONS.in_fixed_block);

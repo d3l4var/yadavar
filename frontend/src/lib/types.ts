@@ -261,6 +261,10 @@ export interface ChangeSet {
     delay_minutes?: number;
     affected_entities?: { id: string; type: string }[];
     undone?: boolean;
+    // P2.3 recovery proposals carry the disruptions and the free windows
+    disruptions?: Disruption[];
+    free_windows?: Array<{ start: string; end: string }>;
+    proposed_count?: number;
   } | null;
   created_at: string;
   decided_at: string | null;
@@ -450,4 +454,32 @@ export interface ApiErrorBody {
   code: string;
   message: string;
   details?: unknown;
+}
+
+
+export type DisruptionKind = 'OVERDUE_TASKS' | 'MISSED_BLOCK' | 'CAPACITY_DROP' | 'UNPLANNED_TIME';
+
+export interface Disruption {
+  kind: DisruptionKind;
+  severity: 'low' | 'medium' | 'high';
+  message_key: string;
+  detail: Record<string, unknown>;
+}
+
+export interface DisruptionsResponse {
+  disruptions: Disruption[];
+  context: {
+    now: string;
+    timezone: string;
+    local_date: string;
+    capacity: CapacityInfo;
+    free_windows: Array<{ start: string; end: string }>;
+  };
+}
+
+export interface RecoveryResponse {
+  change_set: ChangeSet | null;
+  disruptions: Disruption[];
+  reason: 'proposed' | 'nothing_to_recover' | 'no_free_time' | 'nothing_fits';
+  context: DisruptionsResponse['context'];
 }

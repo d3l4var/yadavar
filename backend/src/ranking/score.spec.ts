@@ -334,6 +334,33 @@ describe('confidence', () => {
   });
 });
 
+describe('positive reasons', () => {
+  it('explains a fully-known task instead of staying silent', () => {
+    const task = baseTask({
+      user_priority: 'HIGH',
+      due_date: hoursFromNow(12),
+      energy_level: 'MEDIUM',
+      execution_events: [{ kind: 'STARTED', occurred_at: hoursFromNow(-3) }, { kind: 'COMPLETED', occurred_at: hoursFromNow(-2) }],
+    });
+    const scored = scoreTask(task, ctx(), WEIGHTS_V1);
+
+    expect(scored.reasons).toContain('high_priority');
+    expect(scored.reasons).toContain('due_soon');
+    expect(scored.reasons).toContain('energy_match');
+    expect(scored.reasons).toContain('fits_capacity');
+    expect(scored.reasons).toContain('good_history');
+    // and no caveat, because nothing is missing
+    expect(scored.reasons).not.toContain('importance_unset');
+    expect(scored.confidence).toBe(1);
+  });
+
+  it('does not claim a match when the data is missing', () => {
+    const scored = scoreTask(baseTask({ energy_level: null }), ctx({ checkin: null }), WEIGHTS_V1);
+    expect(scored.reasons).not.toContain('energy_match');
+    expect(scored.reasons).toContain('energy_unknown');
+  });
+});
+
 describe('replay (snapshot reproducibility)', () => {
   it('recomputes the exact score from the stored components', () => {
     const scored = scoreTask(baseTask(), ctx(), WEIGHTS_V1);

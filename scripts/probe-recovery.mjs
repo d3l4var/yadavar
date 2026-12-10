@@ -66,7 +66,9 @@ async function main() {
     {
       name: 'probe',
       version: 1,
-      is_active: true,
+      // Deliberately inactive: the quiet-day check below depends on there being
+      // no active rule yet.
+      is_active: false,
       rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
     token,
@@ -104,16 +106,16 @@ async function main() {
   const changeSet = recovery.json?.data?.change_set;
   check('a recovery proposal is created', recovery.status === 201 && !!changeSet, `status ${recovery.status}`);
   check('the proposal waits for the user', changeSet?.status === 'PENDING_USER', changeSet?.status);
-  check('the proposal contains at least one item', (changeSet?.change_set_items ?? []).length > 0);
-  check('the proposal targets tasks', (changeSet?.change_set_items ?? []).every((item) => item.target_entity_type === 'TASK'));
+  check('the proposal contains at least one item', (changeSet?.changes ?? []).length > 0);
+  check('the proposal targets tasks', (changeSet?.changes ?? []).every((item) => item.target_entity_type === 'TASK'));
   check(
     'each item carries a window the user can inspect',
-    (changeSet?.change_set_items ?? []).every((item) => item.to_state?.preferred_time_window_start && item.to_state?.preferred_time_window_end),
+    (changeSet?.changes ?? []).every((item) => item.to_state?.preferred_time_window_start && item.to_state?.preferred_time_window_end),
   );
   check('the impact analysis explains itself', Array.isArray(changeSet?.impact_analysis?.disruptions));
 
   // Approving applies the plan through the existing path.
-  const approved = await call('POST', `/planning/change-sets/${changeSet.id}/approve`, {}, token);
+  const approved = await call('POST', `/planning/change-sets/${changeSet.change_set_id}/approve`, {}, token);
   check('the proposal can be approved', approved.status === 201 || approved.status === 200, `status ${approved.status}`);
 
   const tasks = await call('GET', '/tasks?limit=50', null, token);
@@ -125,13 +127,66 @@ async function main() {
   );
 
   // Approving twice must not apply twice.
-  const again = await call('POST', `/planning/change-sets/${changeSet.id}/approve`, {}, token);
+  const again = await call('POST', `/planning/change-sets/${changeSet.change_set_id}/approve`, {}, token);
   check('a decided change set cannot be approved again', again.status === 409, `status ${again.status}`);
 
   // A second user must not see or touch it.
   const other = await register();
-  const foreign = await call('GET', `/planning/change-sets/${changeSet.id}`, null, other);
+  const foreign = await call('GET', `/planning/change-sets/${changeSet.change_set_id}`, null, other);
   check('another user cannot read the change set', foreign.status === 404, `status ${foreign.status}`);
+
+  // Rejecting is a decision too. It must never rewrite history: an applied
+  // plan that could be flipped to REJECTED loses its record and its applied_at
+  // stops meaning anything.
+  const rejectApplied = await call('POST', `/planning/change-sets/${changeSet.change_set_id}/reject`, {}, token);
+  check('an applied change set cannot be rejected', rejectApplied.status === 409, `status ${rejectApplied.status}`);
+
+  // A fresh proposal, so the reject path is exercised on a set that is still
+  // waiting for the user.
+  await call(
+    'POST',
+    '/tasks',
+    { title: 'کار عقب‌افتادهٔ دوم', due_date: new Date(Date.now() - 30 * 3_600_000).toISOString(), estimated_duration_minutes: 30 },
+    token,
+  );
+  const second = await call('POST', '/planning/recovery', {}, token);
+  const pending = second.json?.data?.change_set;
+  check('a second proposal is created', second.status === 201 && !!pending, `status ${second.status}`);
+
+  const rejectedOnce = await call('POST', `/planning/change-sets/${pending.change_set_id}/reject`, {}, token);
+  check('a pending proposal can be rejected', rejectedOnce.status === 200 || rejectedOnce.status === 201, `status ${rejectedOnce.status}`);
+
+  const rejectedTwice = await call('POST', `/planning/change-sets/${pending.change_set_id}/reject`, {}, token);
+  check('a rejected change set cannot be rejected twice', rejectedTwice.status === 409, `status ${rejectedTwice.status}`);
+
+  const foreignReject = await call('POST', `/planning/change-sets/${pending.change_set_id}/reject`, {}, other);
+  check('another user cannot reject the change set', foreignReject.status === 404, `status ${foreignReject.status}`);
+
+  // Creating the rule as active must actually activate it. The create DTO
+  // accepted `is_active` and the service silently dropped it, so every caller
+  // had to PATCH afterwards — and a UI that only creates never got a rule.
+  const activeAtCreate = await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe-active',
+      is_active: true,
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+    },
+    token,
+  );
+  check(
+    'a profile can be created already active',
+    activeAtCreate.status === 201 && activeAtCreate.json?.data?.is_active === true,
+    `status ${activeAtCreate.status} active=${activeAtCreate.json?.data?.is_active}`,
+  );
+  const profileList = await call('GET', '/calendar/planning-profiles', null, token);
+  const actives = (profileList.json?.data ?? []).filter((item) => item.is_active);
+  check(
+    'exactly one profile stays active',
+    actives.length === 1 && actives[0].id === activeAtCreate.json?.data?.id,
+    `${actives.length} active`,
+  );
 
   console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);

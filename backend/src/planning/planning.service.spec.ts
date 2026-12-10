@@ -22,7 +22,7 @@ describe('PlanningService', () => {
 
   beforeEach(() => {
     prisma = prismaMock();
-    service = new PlanningService(prisma as never, { breakdown: jest.fn() } as never);
+    service = new PlanningService(prisma as never, { breakdown: jest.fn() } as never, { rank: jest.fn() } as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));
@@ -164,6 +164,32 @@ describe('PlanningService', () => {
     it('404s for a change set of another user', async () => {
       prisma.change_sets.findFirst.mockResolvedValue(null);
       await expect(service.approve(USER, CS)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+  });
+
+  describe('reject', () => {
+    it('claims a pending change set exactly once', async () => {
+      prisma.change_sets.findFirst.mockResolvedValue({ id: CS, status: 'PENDING_USER' });
+      prisma.change_sets.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.reject(USER, CS)).resolves.toEqual({ id: CS, status: 'REJECTED' });
+      expect(prisma.change_sets.updateMany).toHaveBeenCalledWith({
+        where: { id: CS, user_id: USER, status: { in: ['PROPOSED', 'PENDING_USER', 'AUTO_APPROVED'] } },
+        data: expect.objectContaining({ status: 'REJECTED' }),
+      });
+    });
+
+    it('never rewrites a set that was already applied (409)', async () => {
+      prisma.change_sets.findFirst.mockResolvedValue({ id: CS, status: 'APPLIED' });
+      prisma.change_sets.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.reject(USER, CS)).rejects.toMatchObject({ code: 'CONFLICT_STATUS', status: 409 });
+      expect(prisma.change_sets.update).not.toHaveBeenCalled();
+    });
+
+    it('404s for a change set of another user', async () => {
+      prisma.change_sets.findFirst.mockResolvedValue(null);
+      await expect(service.reject(USER, CS)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

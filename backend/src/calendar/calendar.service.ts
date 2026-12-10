@@ -69,6 +69,10 @@ export const CalendarEntryUpdateSchema = z.object({
 
 export const PlanningProfileCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  // Creating the rule and activating it is one intent, not two. Without this
+  // field zod strips it, the service never sees it, and the caller has to PATCH
+  // afterwards — which no create-only UI does.
+  is_active: z.boolean().optional(),
   methods: z
     .array(
       z.object({
@@ -484,7 +488,15 @@ export class CalendarService {
 
   async createProfile(userId: string, dto: any) {
     return this.prisma.$transaction(async (tx) => {
-      const profile = await tx.planning_profiles.create({ data: { user_id: userId, name: dto.name, version: 1, is_active: false } });
+      // `is_active` is part of the create contract: a caller that creates the
+      // working-hours rule and asks for it to be active must not have to PATCH
+      // afterwards (the DTO accepted the field and silently dropped it).
+      if (dto.is_active === true) {
+        await tx.planning_profiles.updateMany({ where: { user_id: userId, is_active: true }, data: { is_active: false } });
+      }
+      const profile = await tx.planning_profiles.create({
+        data: { user_id: userId, name: dto.name, version: 1, is_active: dto.is_active === true },
+      });
       if (dto.methods?.length) {
         await tx.planning_methods.createMany({
           data: dto.methods.map((m: any) => ({

@@ -17,6 +17,13 @@ import type { FeedbackReason, NextAction, NextActionsResponse } from '../lib/typ
  */
 
 const REASON_KEYS = [
+  // positive: why this task
+  'high_priority',
+  'due_soon',
+  'energy_match',
+  'fits_capacity',
+  'good_history',
+  // caveats: what is uncertain
   'due_date_unset',
   'energy_unknown',
   'capacity_unknown',

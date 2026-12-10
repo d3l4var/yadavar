@@ -246,7 +246,16 @@ export class PlanningService {
   async reject(userId: string, id: string) {
     const cs = await this.prisma.change_sets.findFirst({ where: { id, user_id: userId } });
     if (!cs) throw AppError.notFound('ChangeSet', id);
-    await this.prisma.change_sets.update({ where: { id }, data: { status: 'REJECTED', decided_at: new Date() } });
+    // A conditional claim, like approve: rejecting an already applied or
+    // rejected set must not rewrite its history. Without the status predicate
+    // an APPLIED plan could be flipped to REJECTED and lose its record.
+    const claim = await this.prisma.change_sets.updateMany({
+      where: { id, user_id: userId, status: { in: ['PROPOSED', 'PENDING_USER', 'AUTO_APPROVED'] } },
+      data: { status: 'REJECTED', decided_at: new Date() },
+    });
+    if (claim.count === 0) {
+      throw new AppError('CONFLICT_STATUS', 'Change set was already decided', 409);
+    }
     return { id, status: 'REJECTED' };
   }
 
@@ -441,6 +450,9 @@ export class PlanningService {
         to_state: {
           preferred_time_window_start: item.start_at,
           preferred_time_window_end: item.end_at,
+          // Descriptive only: lets the UI show what is being moved without a
+          // second query. The apply path ignores it.
+          task_title: titles.get(item.task_id) ?? '',
         },
         reason: 'recovery_fit',
         confidence: item.confidence,
@@ -477,7 +489,8 @@ export class PlanningService {
       include: { change_set_items: true },
     });
 
-    return { change_set: changeSet, disruptions: detected.disruptions, reason: 'proposed', context: detected.context };
+    // Same shape as GET /planning/change-sets/:id — one contract, one parser.
+    return { change_set: this.serialize(changeSet), disruptions: detected.disruptions, reason: 'proposed', context: detected.context };
   }
 
   async dailyReview(userId: string, date?: string) {

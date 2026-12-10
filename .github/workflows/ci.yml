@@ -91,6 +91,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: i18n key contract (locales vs API message keys)
+        run: node ../scripts/check-i18n-keys.mjs
       - name: Build
         run: npm run build
 

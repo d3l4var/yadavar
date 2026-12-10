@@ -3,12 +3,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { API_BASE, errorMessage, get, patch } from '../lib/api';
+import { API_BASE, errorMessage, get, patch, post } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
 import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningProfile, User } from '../lib/types';
+
+// A brand-new account has no planning profile at all, so capacity is unknown
+// and every planning feature degrades to a guess. One click creates the rule
+// the rest of the product depends on.
+const WORKING_DAYS = Object.fromEntries(
+  ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((day) => [day, [{ start: '09:00', end: '17:00' }]]),
+);
 
 const TIMEZONES: string[] = (() => {
   const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
@@ -48,6 +55,26 @@ export default function Settings() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] });
       notify(t('settings.activatedToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const createWorkingHours = useMutation({
+    mutationFn: () =>
+      post<PlanningProfile>('/calendar/planning-profiles', {
+        name: t('settings.workingHoursName'),
+        is_active: true,
+        rules: [
+          {
+            rule_type: 'WORKING_HOURS',
+            rule_value: { timezone: form.timezone || 'Asia/Tehran', days: WORKING_DAYS, daily_max_minutes: 480 },
+          },
+        ],
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      notify(t('settings.createdToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -108,12 +135,28 @@ export default function Settings() {
         </section>
 
         <section className="card p-5">
-          <h2 className="mb-3 section-title">{t('settings.planningProfiles')}</h2>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="section-title">{t('settings.planningProfiles')}</h2>
+            <div className="flex-1" />
+            <button
+              className="btn-soft px-3 py-1 text-xs"
+              onClick={() => createWorkingHours.mutate()}
+              disabled={createWorkingHours.isPending}
+              type="button"
+              data-testid="create-working-hours"
+            >
+              {t('settings.createWorkingHours')}
+            </button>
+          </div>
           {profiles.isLoading ? (
             <LoadingBlock />
           ) : profiles.isError ? (
             <ErrorState message={errorMessage(profiles.error)} onRetry={() => void profiles.refetch()} />
           ) : (
+            <>
+            {(profiles.data ?? []).length === 0 && (
+              <p className="mb-2 text-xs text-ink-500">{t('settings.noProfiles')}</p>
+            )}
             <ul className="space-y-2">
               {(profiles.data ?? []).map((profile) => (
                 <li key={profile.id} className="rounded-xl border border-ink-100 p-3">
@@ -149,6 +192,7 @@ export default function Settings() {
                 </li>
               ))}
             </ul>
+            </>
           )}
         </section>
       </div>

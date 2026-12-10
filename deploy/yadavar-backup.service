@@ -1,0 +1,12 @@
+[Unit]
+Description=Yadavar PostgreSQL backup (host-side, pulls a dump out of the Incus container)
+Documentation=file://%h/Projects/yadavar/12_IMPLEMENTATION/P2.7_Operational_Readiness_Specification_v1.0.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/yadavar
+ExecStart=/usr/bin/bash %h/Projects/yadavar/scripts/backup-db.sh
+# A backup that fails must be visible in `systemctl --user status`, not silent.
+StandardOutput=journal
+StandardError=journal

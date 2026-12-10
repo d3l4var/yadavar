@@ -502,3 +502,31 @@ typecheck OK · unit 312/312 · e2e 37/37
 smoke OK (شامل گام ai) · 54 لبه · 44 رتبه‌بندی · 49 بازسازی · 17 AI · concurrency OK
 i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌شده) · Playwright 40/40
 ```
+
+---
+
+## P2.7 — آمادگی عملیاتی
+
+مشخصات: [`P2.7_Operational_Readiness_Specification_v1.0.md`](P2.7_Operational_Readiness_Specification_v1.0.md).
+
+| مورد | پیش از این | حالا |
+|---|---|---|
+| پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
+| بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
+| زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
+| سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
+
+اثبات سقف مشترک (روی دو نمونهٔ واقعی):
+
+```
+۳۴ درخواست متناوب روی :3000 و :3001 → ۳۰ پاسخ ۲۰۰ و ۴ پاسخ ۴۲۹
+```
+
+### تأیید
+
+```
+typecheck OK · unit 317/317 · e2e 37/37 · smoke OK
+54 لبه · 44 رتبه‌بندی · 49 بازسازی · 17 AI · concurrency OK
+i18n 685 کلید × ۳ · openapi سبز · Playwright 40/40
+drill OK — ۸ جدول کلیدی، live == restored
+```

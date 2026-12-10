@@ -19,6 +19,8 @@ import { LabelsModule } from './labels/labels.module';
 import { RelationsModule } from './relations/relations.module';
 import { PlanningModule } from './planning/planning.module';
 import { scaled } from './common/http/throttle';
+import { RedisThrottlerStorage } from './common/http/redis-throttler.storage';
+import { RedisService } from './common/redis/redis.service';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CaptureModule } from './capture/capture.module';
 import { MetricsModule } from './metrics/metrics.module';
@@ -39,10 +41,17 @@ import { AiModule } from './ai/ai.module';
     }),
     // Rate limits from API Specification §17 / Security Architecture §10.2.
     // Defaults apply to authenticated traffic; auth/capture/planning override them.
-    ThrottlerModule.forRoot([
-      { name: 'minute', ttl: 60_000, limit: scaled(100) },
-      { name: 'hour', ttl: 3_600_000, limit: scaled(5_000) },
-    ]),
+    // The counters live in Redis so every instance shares one ceiling (P2.7).
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        storage: new RedisThrottlerStorage(redis),
+        throttlers: [
+          { name: 'minute', ttl: 60_000, limit: scaled(100) },
+          { name: 'hour', ttl: 3_600_000, limit: scaled(5_000) },
+        ],
+      }),
+    }),
     PrismaModule,
     RedisModule,
     CryptoModule,

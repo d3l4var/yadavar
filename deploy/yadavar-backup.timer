@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily Yadavar backup
+
+[Timer]
+# Low-traffic hour; Persistent=true means a machine that was asleep still runs the
+# missed backup when it wakes instead of silently skipping a day.
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=yadavar-backup.service
+
+[Install]
+WantedBy=timers.target

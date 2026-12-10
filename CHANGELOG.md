@@ -5,6 +5,42 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [Unreleased] — P2.7 Operational readiness
+
+دو چیز که «کار می‌کرد» ولی در لحظهٔ بحران جواب نمی‌داد: پشتیبانی که هرگز
+بازگردانده نشده بود، و سقف نرخی که در حافظهٔ هر پروسه جدا شمرده می‌شد.
+
+### افزوده
+
+- **آزمون بازیابی (`scripts/backup-drill.sh`)** — پشتیبان تازه می‌گیرد، checksum
+  را بررسی می‌کند، در پایگاه دادهٔ موقت `yadavar_restore_check` بازمی‌گرداند،
+  تعداد ردیف‌های هشت جدول کلیدی را با زنده مقایسه می‌کند و پایگاه دادهٔ موقت را
+  پاک می‌کند. اختلاف = شکست.
+- **`scripts/restore-db.sh`** — بازیابی با تأیید checksum؛ بازنویسی پایگاه دادهٔ
+  زنده فقط با `--to-live` و `CONFIRM_RESTORE=yes`.
+- **`sha256` کنار هر دامپ** — تشخیص خرابی خاموش بدون باز کردن آرشیو.
+- **`yadavar-backup.timer`** (systemd کاربری، روزانه ۰۳:۳۰، `Persistent=true`) +
+  `scripts/install-backup-timer.sh` با `enable-linger` تا با بسته‌شدن نشست از کار نیفتد.
+- **`RedisThrottlerStorage`** — شمارندهٔ سقف نرخ در Redis، کلید
+  `throttle:<name>:<key>`؛ همهٔ نمونه‌های API یک سقف مشترک دارند.
+
+### تصمیم
+
+**Fail-open در قطع Redis:** درخواست‌ها مسدود نمی‌شوند و یک هشدار لاگ می‌شود؛
+قطع کش نباید API را از کار بیندازد (همان رفتار قبلی با storage حافظه‌ای).
+
+### تأیید
+
+```
+typecheck OK · unit 317/317 · e2e 37/37
+smoke OK · 54 لبه · 44 رتبه‌بندی · 49 بازسازی · 17 AI · concurrency OK
+i18n 685 کلید × ۳ · openapi سبز · Playwright 40/40
+drill OK — ۸ جدول، live == restored
+سقف مشترک: ۳۴ درخواست متناوب روی دو نمونه (3000/3001) → ۳۰ پاسخ ۲۰۰ و ۴ پاسخ ۴۲۹
+```
+
+---
+
 ## [Unreleased] — P2.6 AI layer with a privacy gate
 
 زیرساخت دادهٔ AI (جدول `note_ai_analysis`، تریگر محافظ، نمای `notes_ai_processable`)

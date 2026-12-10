@@ -15,6 +15,7 @@ import {
 } from '../components/ui';
 import { decisionLabel, eventStatusLabel, fmtDateTime, originLabel, toLocalInput } from '../lib/format';
 import LabelPicker from '../components/LabelPicker';
+import { SuggestionList } from '../components/discovery/SuggestionList';
 import { currentLang } from '../i18n';
 import type { Calendar, Event, EventStatus, SuggestedEvent } from '../lib/types';
 
@@ -54,7 +55,6 @@ export default function Events() {
     queryKey: ['events', statusFilter],
     queryFn: () => get<Event[]>(`/events${qs({ status: statusFilter, limit: 100 })}`),
   });
-  const suggested = useQuery({ queryKey: ['suggested'], queryFn: () => get<SuggestedEvent[]>('/events/suggested') });
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
 
   const invalidate = () => queryClient.invalidateQueries();
@@ -162,7 +162,6 @@ export default function Events() {
   };
 
   const eventList = events.data ?? [];
-  const suggestedList = suggested.data ?? [];
 
   return (
     <div>
@@ -176,48 +175,14 @@ export default function Events() {
         }
       />
 
-      {suggested.isLoading ? (
-        <LoadingBlock label={t('events.checking')} />
-      ) : suggestedList.length ? (
-        <section className="card mb-5 p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles size={17} className="text-primary-600" />
-            <h2 className="section-title">{t('events.discovery')}</h2>
-            <Badge tone="brand">{t('events.onlyFree')}</Badge>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {suggestedList.map((item) => (
-              <div key={item.id} className="rounded-xl border border-primary-100 bg-primary-50/50 p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium">{item.title}</p>
-                  <Badge tone={item.user_decision === 'ACCEPTED' ? 'green' : item.user_decision === 'REJECTED' ? 'red' : 'ink'}>
-                    {decisionLabel(item.user_decision)}
-                  </Badge>
-                </div>
-                <p className="text-[11px] text-ink-500">
-                  {item.category} · {fmtDateTime(item.start_at)} · {item.location ?? '—'}
-                </p>
-                {item.discovery_metadata?.reasons?.length ? (
-                  <p className="mt-1 text-[11px] text-ink-400">{t('events.why', { reasons: item.discovery_metadata.reasons.join(listSeparator()) })}</p>
-                ) : null}
-                {item.user_decision !== 'ACCEPTED' && item.user_decision !== 'REJECTED' && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button className="btn-primary px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'accept' })} type="button">
-                      <Check size={13} /> {t('events.going')}
-                    </button>
-                    <button className="btn-ghost px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'save-for-later' })} type="button">
-                      {t('events.later')}
-                    </button>
-                    <button className="btn-ghost px-2 py-1 text-xs" onClick={() => decide.mutate({ id: item.id, action: 'reject' })} type="button">
-                      <X size={13} /> {t('events.no')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <section className="card mb-5 p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Sparkles size={17} className="text-primary-600" />
+          <h2 className="section-title">{t('events.discovery')}</h2>
+          <Badge tone="brand">{t('events.onlyFree')}</Badge>
+        </div>
+        <SuggestionList />
+      </section>
 
       <div className="mb-4 flex flex-wrap gap-2">
         <select className="input max-w-[200px]" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t('events.filterStatus')}>

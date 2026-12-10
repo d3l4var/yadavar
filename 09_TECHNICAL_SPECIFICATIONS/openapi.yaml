@@ -1446,7 +1446,28 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Event'
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      event_id:
+                        type: string
+                        format: uuid
+                      calendar_entry_id:
+                        type: string
+                        format: uuid
+                      preparation_task_ids:
+                        type: array
+                        items:
+                          type: string
+                          format: uuid
+                      followup_note_id:
+                        type: string
+                        format: uuid
+                        nullable: true
   /events/suggested/{id}/reject:
     parameters:
       - $ref: '#/components/parameters/suggestedEventId'
@@ -1455,7 +1476,7 @@ paths:
       summary: رد پیشنهاد (بدون بازگشت مزاحم)
       operationId: rejectSuggestedEvent
       responses:
-        '200':
+        '201':
           description: رد شد
   /events/suggested/{id}/save-for-later:
     parameters:
@@ -1465,7 +1486,7 @@ paths:
       summary: ذخیره برای بعد
       operationId: saveSuggestedEventForLater
       responses:
-        '200':
+        '201':
           description: ذخیره شد
   /events/{id}/preparations:
     parameters:
@@ -4161,31 +4182,57 @@ components:
         id:
           type: string
           format: uuid
-        source:
+        source_id:
+          type: string
+        source_event_id:
           type: string
         title:
           type: string
         description:
           type: string
           nullable: true
-        category:
+        event_type:
           type: string
+          enum: [CINEMA, EXHIBITION, MEETING, CONCERT, CLASS, SOCIAL, OTHER]
         start_at:
           type: string
           format: date-time
         end_at:
           type: string
           format: date-time
-        location:
+          nullable: true
+        all_day:
+          type: boolean
+        location_name:
           type: string
+          nullable: true
+        location_lat:
+          type: number
+          nullable: true
+        location_lon:
+          type: number
+          nullable: true
+        price:
+          type: integer
+          nullable: true
+        discount_percent:
+          type: integer
           nullable: true
         url:
           type: string
           nullable: true
+        match_score:
+          type: number
+          description: امتیاز تطبیق محاسبه‌شده توسط Ranker (۰ تا ۱) — فقط در لیست رتبه‌بندی‌شده
+        match_reasons:
+          type: array
+          items:
+            type: string
+          description: دلایل خوانا برای امتیاز (مثلاً nearby، has_discount)
         discovery_metadata:
           type: object
           nullable: true
-          description: شامل matching score و دلایل پیشنهاد (اصل P5)
+          description: شامل matchScore، reasons و distance_km (اصل P5)
         user_decision:
           $ref: '#/components/schemas/DiscoveryDecision'
     # ---------- Labels ----------

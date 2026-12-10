@@ -5,6 +5,7 @@ import NextActionCard from '../components/NextActionCard';
 import BlockedList from '../components/BlockedList';
 import DisruptionCard from '../components/DisruptionCard';
 import InsightCard from '../components/InsightCard';
+import { SuggestionList } from '../components/discovery/SuggestionList';
 import { useTranslation } from 'react-i18next';
 import { BatteryLow, CheckCircle2, Clock, Plus, Sparkles, Sun } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
@@ -198,6 +199,14 @@ export default function Today() {
               <BlockedList items={nextActions.data.blocked} />
             </div>
           )}
+        </section>
+
+        <section className="card p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <Sparkles size={17} className="text-primary-600" />
+            <h2 className="section-title">{t('events.discovery')}</h2>
+          </div>
+          <SuggestionList />
         </section>
 
         <section className="card p-5">

@@ -1,188 +1,194 @@
-# Yadavar | یادآور
+# یادآور | YADAVAR
 
-## Your External Brain for Everyday Life
+**حافظهٔ بیرونی و سیستم برنامه‌ریزی تطبیقی برای زندگی روزمره**
 
-### Adaptive Life & Planning System
+یادآور یک برنامهٔ یکپارچه برای ثبت، سازمان‌دهی، زمان‌بندی و انجام کارهای روزمره است. این محصول تقویم، وظایف، یادداشت‌ها و رویدادها را در یک محیط مشترک به هم متصل می‌کند تا کاربر مجبور نباشد اطلاعات و برنامه‌هایش را میان چند ابزار پراکنده نگه دارد.
 
-یادآور یک سیستم هوشمند و یکپارچه مدیریت زندگی روزمره است که تقویم تطبیق‌پذیر را در مرکز خود قرار می‌دهد و با استفاده از یادداشت‌ها، وظایف، رویدادها و یک لایه ارتباطی مبتنی بر لیبل، اطلاعات پراکنده را به جریان‌های معنادار و قابل اجرا تبدیل می‌کند.
+یادآور با تمرکز ویژه بر بزرگسالان دارای ADHD طراحی شده است؛ به‌خصوص افرادی که در شروع کار، تخمین زمان، اولویت‌بندی، پیگیری تعهدات و برگشتن به برنامه پس از وقفه با دشواری روبه‌رو هستند. هدف محصول، کاهش بار شناختی و تبدیل «چیزی که باید انجام شود» به «اقدام بعدی روشن و قابل انجام» است. یادآور ابزار درمان یا تشخیص پزشکی نیست.
 
-این محصول با تمرکز ویژه بر نیازهای بزرگسالان دارای ADHD طراحی می‌شود و هدف آن کاهش بار شناختی، تسهیل شروع فعالیت‌ها، بهبود مدیریت زمان و ایجاد تجربه‌ای منعطف، قابل اعتماد و بدون سرزنش است.
+## یادآور چه کاری انجام می‌دهد؟
 
-## مخاطب هدف
+کاربر می‌تواند یک فکر، کار یا یادآوری را سریع ثبت کند و بعداً آن را به وظیفه، یادداشت، رویداد یا بخش مشخصی از برنامه تبدیل کند. سیستم این اطلاعات را به تقویم و جریان اجرای کار متصل می‌کند.
 
-بزرگسالان دارای ADHD که با دشواری‌های شناختی مشخص مواجه‌اند: شروع کار، تخمین زمان، حفظ تمرکز، اولویت‌بندی، پیگیری وظایف و بازگشت به مسیر پس از اختلال.
+جریان اصلی کار:
 
-## معماری محصول
+1. **ثبت سریع:** ثبت یک عنوان یا فکر بدون نیاز به تکمیل فرم‌های طولانی.
+2. **سازمان‌دهی:** تبدیل اطلاعات به وظیفه، یادداشت یا رویداد و اتصال آن‌ها با Label و Relation.
+3. **برنامه‌ریزی:** مشاهدهٔ ظرفیت روز، تعهدات و زمان آزاد و دریافت پیشنهاد برای چیدمان کارها.
+4. **اجرا:** روشن‌کردن اقدام بعدی، شروع کار، ثبت پیشرفت و تکمیل وظیفه.
+5. **بازیابی برنامه:** پس از وقفه یا تغییر شرایط، بررسی تغییرات پیشنهادی و بازچینی برنامه با حفظ کنترل کاربر.
 
-چهار ماژول اصلی یکپارچه:
+## قابلیت‌های اصلی
 
-- **تقویم هوشمند (Smart Adaptive Calendar)** — هسته مرکزی
-- **مدیریت وظایف (Task Management)** — واحدهای اجرایی فعالیت
-- **یادداشت‌ها (Notes)** — حافظه بیرونی و اطلاعات
-- **رویدادها (Events)** — تعهدات و اتفاقات زمان‌محور
-
-دو لایه Cross-cutting:
-
-- **لایه لیبل‌ها و جریان‌ها (Labels & Workflows)** — لایه ارتباطی و کاتالیزور
-- **موتور برنامه‌ریزی هوشمند (Planning Engine)** — هسته هوشمند تطبیق
-
-لایهٔ هوش مصنوعی (فاز P3 — آمادهٔ پیاده‌سازی):
-
-- **کشف رویداد بیرونی (Discovery Service)** — سینما، نمایشگاه، همایش، تخفیف
-- **یکپارچگی خارجی (External Integration)** — Service Token، Webhook، ICS، Widgets
-- **نظارت میان‌ماژولی (Cross-Module Oversight)** — Privacy Service، Autonomy Gateway، Audit Trail
-
-## اسناد پروژه
-
-### دوره ۱ — اسناد پایه محصول ✓
-
-| # | سند | نسخه | وضعیت |
-|---|---|---|---|
-| ۱ | [Product Vision & Scope](./00_PRODUCT/Product_Vision_Scope_v1.0.md) | v1.0 | تثبیت شد |
-| ۲ | [Smart Adaptive Calendar](./02_PRODUCT_DEFINITION/Smart_Adaptive_Calendar_Module_v1.0.md) | v1.0 | تثبیت شد |
-| ۳ | [Task Management](./02_PRODUCT_DEFINITION/Task_Management_Module_v1.0.md) | v1.0 | تثبیت شد |
-| ۴ | [Notes](./02_PRODUCT_DEFINITION/Notes_Module_v1.0.md) | v1.0 | تثبیت شد |
-| ۵ | [Events](./02_PRODUCT_DEFINITION/Events_Module_v1.0.md) | v1.0 | تثبیت شد |
-| ۶ | [Labels & Workflows](./02_PRODUCT_DEFINITION/Labels_Workflows_Module_v1.0.md) | v1.0 | تثبیت شد |
-| ۷ | [Planning Engine](./02_PRODUCT_DEFINITION/Planning_Engine_Module_v1.0.md) | v1.0 | تثبیت شد |
-
-### دوره ۲ — اسناد فنی و معماری ✓
-
-| # | سند | نسخه | وضعیت |
-|---|---|---|---|
-| ۸ | [System Architecture](./04_ARCHITECTURE/System_Architecture_v1.0.md) | v1.0 | تثبیت شد |
-| ۹ | [Data Model & Schema](./05_DATA_MODEL/Data_Model_Schema_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۰ | [API Specification](./09_TECHNICAL_SPECIFICATIONS/API_Specification_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۱ | [Technical Stack Selection](./09_TECHNICAL_SPECIFICATIONS/Technical_Stack_Selection_v1.0.md) | v1.0 | تثبیت شد |
-
-### دوره ۳ — اسناد تجربه کاربری، تست و بهره‌برداری ✓
-
-| # | سند | نسخه | وضعیت |
-|---|---|---|---|
-| ۱۲ | [UX Principles & Design System](./03_UX_UX_RESEARCH/UX_Principles_Design_System_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۳ | [Testing & QA Strategy](./10_TESTING_QA/Testing_QA_Strategy_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۴ | [Runbook & Deployment](./11_RUNBOOK/Runbook_Deployment_v1.0.md) | v1.0 | تثبیت شد |
-
-### دوره ۴ — اسناد قابل توسعه ✓
-
-| # | سند | نسخه | وضعیت |
-|---|---|---|---|
-| ۱۵ | [Feature Specifications](./06_FEATURE_SPECIFICATIONS/Feature_Specifications_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۶ | [User Flows & Journeys](./03_UX_UX_RESEARCH/User_Flows_Journeys_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۷ | [Physical Schema — PostgreSQL DDL](./09_TECHNICAL_SPECIFICATIONS/Physical_Schema_DDL_v1.0.md) | v1.0 | تثبیت شد |
-| ۱۸ | [OpenAPI Specification](./09_TECHNICAL_SPECIFICATIONS/openapi.yaml) | 3.0.3 | تثبیت شد |
-| ۱۹ | [Security Architecture](./04_ARCHITECTURE/Security_Architecture_v1.0.md) | v1.0 | تثبیت شد |
-
-### دوره ۵ — لایهٔ هوش مصنوعی و یکپارچگی خارجی ✓ (P3)
-
-| # | سند | نسخه | وضعیت |
-|---|---|---|---|
-| ۲۰ | [Discovery Service Specification](./07_AI_PLANNING_ENGINE/Discovery_Service_Specification_v1.0.md) | v1.0 | تثبیت شد |
-| ۲۱ | [External Integration Architecture](./07_AI_PLANNING_ENGINE/External_Integration_Architecture_v1.0.md) | v1.0 | تثبیت شد |
-| ۲۲ | [Cross-Module Oversight & Access](./07_AI_PLANNING_ENGINE/Cross_Module_Oversight_v1.0.md) | v1.0 | تثبیت شد |
-
-## ساختار اسناد
-
-```
-YADAVAR/
-├── 00_PRODUCT/                  ✓ Product Vision & Scope v1.0
-├── 01_RESEARCH/                 تحقیقات رقبا و شواهد علمی
-├── 02_PRODUCT_DEFINITION/       ✓ ۶ سند ماژول‌ها
-├── 03_UX_UX_RESEARCH/           ✓ UX Principles + User Flows & Journeys v1.0
-├── 04_ARCHITECTURE/             ✓ System Architecture + Security Architecture v1.0
-├── 05_DATA_MODEL/               ✓ Data Model & Schema v1.0
-├── 06_FEATURE_SPECIFICATIONS/   ✓ Feature Specifications v1.0 (۱۶ قابلیت)
-├── 07_AI_PLANNING_ENGINE/       ✓ ۳ سند P3 (Discovery، External Integration، Oversight)
-├── 08_LABELS_WORKFLOWS/          سیستم لیبل (در ۰۲)
-├── 09_TECHNICAL_SPECIFICATIONS/ ✓ API Spec + Stack + Physical Schema DDL + OpenAPI
-├── 10_TESTING_QA/               ✓ Testing & QA Strategy v1.0
-├── 11_RUNBOOK/                  ✓ Runbook & Deployment v1.0
-└── 12_IMPLEMENTATION/           ✓ نگاشت سند ↔ کد + P2.0–P2.7 + P3 آماده
-```
-
-## Stack تکنولوژی تثبیت‌شده
-
-- **Backend:** Node.js + NestJS + Prisma + TypeScript
-- **Frontend:** React + React Native + Vite + TypeScript
-- **Database:** PostgreSQL 16 + Redis 7
-- **Storage:** S3-compatible (MinIO)
-- **DevOps:** Incus Container + GitHub Actions
-- **Monitoring:** Prometheus + Grafana + Loki + Sentry
-- **Testing:** Jest + Playwright + k6 + axe-core
-
-## اصول غیرقابل‌مذاکره محصول
-
-۱. یادآور باید **حافظه خارجی کاربر** باشد، نه یک فهرست وظایف دیگر.
-۲. یادآور باید کاربر را به **اقدام** برساند، نه اینکه فقط برنامه تولید کند.
-۳. یادآور باید هنگام به‌هم‌ریختن برنامه هم **مفید باقی بماند**.
-۴. یادآور باید **حافظه خارجی**، **برنامه‌ریز** و **همراه اجرایی** باشد.
-۵. در یادآور، کاربر با **داده‌هایش** سروکار دارد، نه با **ابزارها**.
-۶. **هیچ رویداد پیشنهادی بدون تأیید کاربر وارد تقویم نمی‌شود.** (P3)
-۷. **هیچ یادداشت خصوصی هرگز به هوش مصنوعی ارسال نمی‌شود.** (P3)
-۸. **هر دسترسی هوش مصنوعی سه gate عبور می‌کند:** Privacy → Autonomy → Audit. (P3)
-
-## Golden Statements
-
-| ماژول | Golden Statement |
+| بخش | کاربرد |
 |---|---|
-| Product Vision | «حافظه خارجی، نه فهرست وظایف دیگر» |
-| Smart Adaptive Calendar | «تقویم با زندگی کاربر تطبیق پیدا می‌کند، نه برعکس» |
-| Task Management | «کاربر فقط وظیفه را ثبت می‌کند؛ سیستم آن را به اقدام تبدیل می‌کند» |
-| Notes | «کاربر نباید هنگام ثبت یک فکر بداند چه کاربردی خواهد داشت» |
-| Events | «یک Event باید همیشه به‌سادگی یک رویداد در تقویم سنتی قابل ثبت باشد» |
-| Labels & Workflows | «لیبل‌ها لایه ارتباطی و کاتالیزور هستند؛ نه صرفاً یک برچسب دسته‌بندی» |
-| Planning Engine | «موتور برنامه‌ریزی باید خودش را با کاربر تطبیق دهد، بدون گرفتن کنترل» |
-| Discovery Service | «کشف رویداد بدون تأیید کاربر، فقط یک پیشنهاد است — نه یک تعهد» |
-| External Integration | «منبع بیرونی هرگز نمی‌داند کاربر چه داده‌ای دارد» |
-| Cross-Module Oversight | «هوش مصنوعی بدون نظارت ساختاریافته، بار شناختی را افزایش می‌دهد» |
+| **تقویم تطبیقی** | نمایش تعهدات و بلوک‌های زمانی در نماهای روز، هفته، ماه، فصل و سال |
+| **مدیریت وظایف** | ثبت سریع، Inbox، زیر‌وظیفه، خردکردن کار، زمان‌بندی، شروع و تکمیل |
+| **یادداشت‌ها** | ثبت و جست‌وجوی یادداشت، یادداشت روزانه و تبدیل یادداشت به وظیفه |
+| **رویدادها** | ثبت تعهدات، مدیریت وضعیت و اتصال رویداد به تقویم |
+| **Labels و Relations** | اتصال موضوعی و زمینه‌ای میان وظایف، یادداشت‌ها، رویدادها و سایر داده‌ها |
+| **موتور برنامه‌ریزی** | تحلیل ظرفیت و پیشنهاد تغییر برنامه با Change Set، امکان بررسی، تأیید، رد و بازگشت |
+| **کشف رویداد و یکپارچگی** | دریافت پیشنهاد رویداد از منابع بیرونی، Service Token، خروجی و اشتراک تقویم ICS و گزارش دسترسی AI |
 
-## آمار اسناد
+## چه چیزی یادآور را متفاوت می‌کند؟
 
-- **۲۲ سند تثبیت‌شده** در پنج دوره
-- **۱۹ سند محصول + ۳ سند P3 (هوش مصنوعی و یکپارچگی خارجی)**
-- **۱۶ ADR:** ۷ معماری + ۴ فنی + ۵ امنیتی (S01-S05)
-- **۳۲ جدول دامنه + schema_migrations + ۳۳ ENUM + ۴۰ ایندکس** با DDL کامل PostgreSQL
-- **۱۱ سرویس API با قرارداد OpenAPI معتبر (۶۴ مسیر، ۸۷ operation، ۷۹ schema تایپ‌شده)**
-- **۱۶ قابلیت مشخصات‌داده‌شده (F01-F16)** با ماتریس فازبندی و معیار موفقیت
-- **۱۳ سفر کاربری (UJ01-UJ13)** با ۸ اصل طراحی جریان (P1-P8)
-- **۸ اصول طراحی UX + Design System کامل**
-- **ماتریس نظارت کامل:** دسترسی AI به ۱۱ ماژول با Privacy Service + Autonomy Gateway + Audit Trail
-- **۳ محیط** استقرار (Dev/Staging/Production)
+- **تقویم محور است:** تقویم فقط یک صفحهٔ نمایش نیست؛ نقطهٔ اتصال وظایف، یادداشت‌ها و رویدادهاست.
+- **ثبت را از سازمان‌دهی جدا می‌کند:** کاربر لازم نیست هنگام ثبت یک فکر، همهٔ جزئیات آن را بداند.
+- **به اجرا توجه دارد:** سیستم باید به روشن‌شدن قدم بعدی و شروع کار کمک کند، نه اینکه فقط فهرستی بلند از کارها بسازد.
+- **برنامه را قابل بازیابی نگه می‌دارد:** تغییر برنامه شکست کاربر محسوب نمی‌شود؛ سیستم باید برای شرایط جدید راه‌حل پیشنهاد دهد.
+- **اختیار کاربر حفظ می‌شود:** تغییرهای حساس برنامه باید برای بررسی و تأیید به کاربر ارائه شوند.
+- **حریم خصوصی اصل معماری است:** داده‌های خصوصی یادداشت نباید بدون مجوز وارد پردازش AI شوند و دسترسی‌های AI باید قابل ممیزی باشند.
 
-## وضعیت پروژه
+## وضعیت فعلی پروژه
 
-- **مستندات:** ۲۲ سند در ۵ دوره — تثبیت‌شده ✓
-- **پیاده‌سازی:** MVP اجرازی است — ۸۷ عملیات OpenAPI در ۱۱ سرویس، رابط React
-  سه‌زبانه (fa/en/ar) با پالت فصلی و دارک‌مود خودکار، نماهای تقویم
-  روز/هفته/ماه/فصل/سال، و استقرار روی کانتینر Incus
-- **فاز تکاملی:** P2.1–P2.7 پیاده‌سازی‌شده ✓ — P3 (کشف رویداد + یکپارچگی خارجی + نظارت AI) آمادهٔ پیاده‌سازی
-- **نسخه فعلی:** `v0.2.0` — Engineering Hardening & Release Readiness
-- **وضعیت اجرایی و Gateهای پذیرش:** [`12_IMPLEMENTATION/README.md`](./12_IMPLEMENTATION/README.md)
-- **تاریخچه نسخه‌ها:** [`CHANGELOG.md`](./CHANGELOG.md)
-- **زبان اصلی اسناد:** فارسی با اصطلاحات فنی انگلیسی
+یادآور از مرحلهٔ تعریف محصول عبور کرده و دارای Backend، رابط وب، مدل داده، API، اسناد معماری و مجموعهٔ تست خودکار است.
 
-## نقشه راه
+- **MVP:** تقویم، وظایف، یادداشت‌ها، رویدادها، Labels، برنامه‌ریزی و رابط وب پیاده‌سازی شده‌اند.
+- **P2.1 تا P2.7:** قابلیت‌های تکمیلی برنامه‌ریزی، رتبه‌بندی تطبیقی، مدیریت اختلال و سخت‌سازی هسته در مخزن موجودند.
+- **P3.1:** زیرساخت Discovery، منابع بیرونی، Service Token، Privacy/Audit، خروجی ICS و رابط پیشنهادها به کد اضافه شده‌اند.
+- **وضعیت انتشار:** CI فعلی سبز است؛ با این حال ممیزی پس از P3.1 چند نقص امنیتی و یکپارچگی را شناسایی کرده است. تا رفع و آزمون این موارد، سبز بودن CI به‌تنهایی به معنی آمادگی Production نیست.
 
-### فازهای توسعه محصول
+آخرین وضعیت بررسی‌شده:
+- شاخه: `main`
+- commit مبنا: `b07d828`
+- CI: [اجرای موفق](https://github.com/d3l4var/yadavar/actions/runs/48617489624)
+- آزمون‌های ثبت‌شده در CI: ۳۶۷ unit، ۳۷ e2e و ۴۰ Playwright
 
-۱. ~~تعریف محصول~~ ✓
-۲. ~~معماری و فنی~~ ✓
-۳. ~~UX و تست~~ ✓
-۴. ~~اسناد قابل توسعه~~ ✓
-۵. ~~توسعه MVP~~ ✓
-۶. ~~P2.1–P2.7: رتبه‌بندی تطبیقی، اختلال، تخمین، روش‌ها، AI layer، عملیاتی~~ ✓
-۷. **P3: کشف رویداد + یکپارچگی خارجی + نظارت AI** (آمادهٔ پیاده‌سازی)
-   - P3.1: Discovery Foundation + External Integration + Privacy/Audit
-   - P3.2: Connector Expansion + Webhooks
-   - P3.3: AI Enhancement + Widgets + Transparency
-   - P3.4: OAuth 2.0 + CalDAV + Hardening
-۸. آزمایش با کاربران واقعی
-۹. عرضه و توسعه
+گزارش ممیزی و اولویت‌های اصلاح در [گزارش ممیزی پس از P3.1](./12_IMPLEMENTATION/P3.1_POST_AUDIT_2026-12-10.md) آمده است. این آمار مربوط به اجرای CI در commit یادشده است و تضمین‌کنندهٔ نبود نقص در تمام مسیرهای محصول نیست.
 
-## لایسنس
+## معماری و فناوری
 
-این پروژه در مرحله تعریف است. حقوق انتشار و استفاده در مراحل بعدی مشخص خواهد شد.
+| لایه | فناوری |
+|---|---|
+| Backend API | Node.js 22، NestJS، TypeScript |
+| ORM و مدل داده | Prisma |
+| Database | PostgreSQL 16 |
+| Cache و نشست‌ها | Redis 7 |
+| Frontend | React 18، TypeScript، Vite، Tailwind CSS |
+| رابط و زبان | RTL، فارسی / انگلیسی / عربی، i18next |
+| تست | Jest، Supertest، Playwright |
+| CI | GitHub Actions |
+| استقرار فعلی مستندشده | Incus، systemd و nginx |
 
----
+در مخزن فعلی، کلاینت اجرایی اصلی **وب** است؛ React Native در این نسخه به‌عنوان اپلیکیشن موبایل پیاده‌سازی‌شده ارائه نمی‌شود.
 
-*یادآور فقط برنامه‌های موجود کاربر را مدیریت نمی‌کند، بلکه فرصت‌های جدیدی را در زندگی واقعی او کشف می‌کند.*
+## راه‌اندازی محیط توسعه
+
+### پیش‌نیازها
+
+- Node.js 22
+- PostgreSQL 16
+- Redis 7
+- Git
+
+### ۱. دریافت کد و آماده‌سازی Backend
+
+```bash
+git clone https://github.com/d3l4var/yadavar.git
+cd yadavar
+
+cd backend
+cp .env.example .env
+```
+
+مقادیر اتصال PostgreSQL و Redis و کلیدهای امنیتی را در `backend/.env` تنظیم کنید. برای محیط Production، مقدار مستقل و امن `NOTES_ENCRYPTION_KEY` الزامی است؛ از کلید نمونه یا مقدار توسعه استفاده نکنید.
+
+```bash
+npm ci
+npx prisma generate
+```
+
+### ۲. ساخت دیتابیس و دادهٔ نمونه
+
+از ریشهٔ مخزن، متغیر `DATABASE_URL` را در محیط Shell تنظیم کنید تا اسکریپت Migration به همان دیتابیس متصل شود:
+
+```bash
+export DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5432/yadavar?schema=public'
+bash scripts/migrate.sh
+```
+
+سپس Seed را اجرا کنید:
+
+```bash
+cd backend
+npm run db:seed
+npm run start:dev
+```
+
+Backend به‌صورت پیش‌فرض روی `http://localhost:3000` اجرا می‌شود و API در مسیر `/api/v1` قرار دارد.
+
+### ۳. اجرای Frontend
+
+در ترمینال دیگری:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+رابط توسعه به‌صورت پیش‌فرض در `http://localhost:5173` در دسترس است. Vite مسیرهای API را به Backend محلی پروکسی می‌کند. در صورت میزبانی API روی مبدأیی دیگر، `VITE_API_BASE_URL` را هنگام Build تنظیم کنید.
+
+## فرمان‌های بررسی کیفیت
+
+```bash
+# Backend
+cd backend
+npm run typecheck
+npm test
+npm run test:e2e
+npm run build
+
+# Frontend
+cd ../frontend
+npm run typecheck
+npm run build
+npx playwright test
+```
+
+برای اجرای کامل Gateهای پروژه، علاوه بر فرمان‌های بالا، اسکریپت‌های Smoke، بررسی Edge Case، هم‌زمانی و قرارداد OpenAPI را مطابق [راهنمای پیاده‌سازی](./12_IMPLEMENTATION/README.md) اجرا کنید.
+
+## ساختار مخزن
+
+```text
+00_PRODUCT/                  چشم‌انداز و محدودهٔ محصول
+01_RESEARCH/                 تحقیقات رقبا، شواهد علمی و بازار
+02_PRODUCT_DEFINITION/       تعریف ماژول‌ها و رفتار محصول
+03_UX_UX_RESEARCH/           اصول UX و سفرهای کاربری
+04_ARCHITECTURE/             معماری سیستم و امنیت
+05_DATA_MODEL/               مدل داده
+06_FEATURE_SPECIFICATIONS/   مشخصات قابلیت‌ها
+07_AI_PLANNING_ENGINE/       موتور برنامه‌ریزی و قابلیت‌های AI
+08_LABELS_WORKFLOWS/         اسناد Labels و Workflow
+09_TECHNICAL_SPECIFICATIONS/ API، OpenAPI و مشخصات فنی
+10_TESTING_QA/               راهبرد تست و تضمین کیفیت
+11_RUNBOOK/                  استقرار و بهره‌برداری
+12_IMPLEMENTATION/           وضعیت اجرا، برنامه‌ها و گزارش‌های فنی
+backend/                     کد NestJS و Migrationها
+frontend/                    برنامهٔ وب React
+deploy/                      فایل‌های سرویس و وب‌سرور
+scripts/                     ابزارهای توسعه، Migration و تست
+```
+
+## اسناد راهنما
+
+- [چشم‌انداز محصول](./00_PRODUCT/Product_Vision_Scope_v1.0.md)
+- [تعریف محصول و ماژول‌ها](./02_PRODUCT_DEFINITION/README.md)
+- [معماری سیستم](./04_ARCHITECTURE/README.md)
+- [مشخصات API و OpenAPI](./09_TECHNICAL_SPECIFICATIONS/README.md)
+- [راهبرد تست و QA](./10_TESTING_QA/README.md)
+- [راهنمای پیاده‌سازی](./12_IMPLEMENTATION/README.md)
+- [تاریخچه تغییرات](./CHANGELOG.md)
+
+## اصول توسعه
+
+1. تغییر رفتار محصول باید با اسناد Product Definition هم‌راستا باشد.
+2. هر تغییر API باید OpenAPI و تست‌های مرتبط را به‌روز کند.
+3. تغییرهای حساس برنامه باید از مسیر Change Set و قواعد Autonomy عبور کنند.
+4. منطق جدید باید تست واحد و جریان‌های کاربری مهم باید تست e2e داشته باشند.
+5. هر نقص امنیتی یا نقض جداسازی داده، پیش از توسعهٔ قابلیت جدید در اولویت اصلاح است.
+6. وضعیت «پیاده‌سازی‌شده»، «متصل به UI» و «آزموده‌شده در جریان واقعی» باید جداگانه گزارش شود.
+
+## وضعیت حقوقی
+
+پروژه در مرحلهٔ پیش‌انتشار است. شرایط مجوز استفاده و انتشار عمومی هنوز نهایی نشده است.

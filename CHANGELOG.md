@@ -5,6 +5,73 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [Unreleased] — P3 Specifications (آمادهٔ پیاده‌سازی)
+
+سه سند تثبیت‌شده در `07_AI_PLANNING_ENGINE/` فاز P3 را تعریف می‌کنند —
+بزرگ‌ترین گام تکاملی یادآور پس از MVP: کشف رویداد بیرونی، یکپارچگی خارجی
+دوطرفه، و نظارت میان‌ماژولی هوش مصنوعی.
+
+### افزوده (اسناد)
+
+- **[`Discovery_Service_Specification_v1.0.md`](./07_AI_PLANNING_ENGINE/Discovery_Service_Specification_v1.0.md)**
+  — سرویس Lifestyle & Social Discovery: کشف رویداد بیرونی (سینما، نمایشگاه،
+  همایش، تخفیف)، معماری چهارلایه، Connector framework (Eventbrite، Evand،
+  ایسمان، Telegram، custom HTTP)، Ingestion API با Service Token، رتبه‌بندی
+  ۶ مؤلفه‌ای (label_match، distance، time_fit، energy_fit، price، discount)،
+  Geofilter، Deduplication، Privacy-First Ingestion، فازبندی P3.1–P3.4.
+- **[`External_Integration_Architecture_v1.0.md`](./07_AI_PLANNING_ENGINE/External_Integration_Architecture_v1.0.md)**
+  — یکپارچگی دوطرفه با دنیای بیرونی: Service Token با scope و IP allow-list،
+  Webhook subscriptions با HMAC-SHA256 و retry policy (۵ تلاش)، Calendar
+  Export (iCalendar + CalDAV)، Embeddable Widgets (Quick Capture، Today،
+  Next Action)، OAuth 2.0 برای سرویس‌های ثالث، Rate Limiting چندلایه (IP /
+  user / token / source / endpoint)، Audit trail و Prometheus metrics.
+- **[`Cross_Module_Oversight_v1.0.md`](./07_AI_PLANNING_ENGINE/Cross_Module_Oversight_v1.0.md)**
+  — نظارت و دسترسی میان‌ماژولی هوش مصنوعی: ماتریس دسترسی کامل (READ / WRITE /
+  CONDITIONAL / DENY) در سراسر ۱۱ ماژول، Privacy Service به‌عنوان نگهبان
+  خواندن (PUBLIC/STANDARD/PRIVATE)، Autonomy Gateway به‌عنوان کنترل‌کنندهٔ
+  نوشتار (AUTO/USER_APPROVAL/PENDING/DENIED)، چهار جریان نظارتی (Discovery →
+  Calendar، Planning → Calendar، AI Enhancement → Notes، External Inbound →
+  SuggestedEvent)، Internal Event Bus، AI audit log با API کاربر، DB trigger
+  privacy_gate به‌عنوان لایهٔ دوم دفاعی.
+- **`07_AI_PLANNING_ENGINE/README.md`** به‌روزرسانی شد — فهرست سه سند جدید،
+  مؤلفه‌های لایهٔ AI (۵ مؤلفه)، فازبندی P3، قواعد اختیار جدید برای کشف و
+  ورودی بیرونی.
+
+### تصمیم‌های کلیدی
+
+| موضوع | تصمیم | سند مرجع |
+|---|---|---|
+| کشف رویداد همیشه پیشنهاد است | هیچ SuggestedEvent بدون `POST /accept` وارد تقویم نمی‌شود | Discovery §۲.۲ |
+| منبع بیرونی هرگز دادهٔ کاربر را نمی‌بیند | Privacy-First Ingestion — فقط کاندید می‌فرستد | Discovery §۱۰.۱ |
+| یادداشت PRIVATE هرگز به AI نمی‌رود | دو لایه: Privacy Service + DB trigger | Oversight §۴.۴، §۹.۲ |
+| هر دسترسی AI سه gate عبور می‌کند | Privacy Service → Autonomy Gateway → Audit Trail | Oversight §۲.۲ |
+| External Inbound فقط به `suggested_events` می‌نویسد | هیچ write به Calendar/Tasks/Notes | Oversight §۸.۲ |
+| Rate Limiting به Redis منتقل می‌شود | الزامی برای چند نمونهٔ API | Ext. Integration §۷.۲ |
+
+### قابلیت‌های جدید برای پیاده‌سازی (P3.1)
+
+| بخش | endpointهای جدید |
+|---|---|
+| Inbound | `POST /events/suggested/ingest`، `POST /ingest-batch` |
+| User-Facing | `GET /suggested`، `POST /accept`، `POST /reject`، `POST /save-for-later` |
+| Source Management | `GET/POST/DELETE /sources`، `POST /sources/:id/test` |
+| Service Token | `POST/GET/DELETE /integrations/tokens` |
+| Calendar Export | `GET /calendar/export.ics`، `GET /calendar/feed.ics` |
+| Webhooks | `POST/GET/DELETE /integrations/webhooks`، `POST /webhooks/:id/test` |
+| Audit | `GET /users/me/ai-audit-log` |
+| Health | `GET /integrations/health` |
+
+### فازبندی P3
+
+| فاز | تمرکز | وضعیت |
+|---|---|---|
+| **P3.1** | Discovery Foundation + External Integration + Privacy/Audit | آمادهٔ پیاده‌سازی |
+| **P3.2** | Connector Expansion + Webhooks + Enforcement | برنامه‌ریزی‌شده |
+| **P3.3** | AI Enhancement + Transparency + Widgets | برنامه‌ریزی‌شده |
+| **P3.4** | OAuth 2.0 + CalDAV + Hardening | برنامه‌ریزی‌شده |
+
+---
+
 ## [Unreleased] — P2.7 Operational readiness
 
 دو چیز که «کار می‌کرد» ولی در لحظهٔ بحران جواب نمی‌داد: پشتیبانی که هرگز

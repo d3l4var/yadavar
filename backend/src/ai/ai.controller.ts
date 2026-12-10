@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AiService } from './ai.service';
+import { AiAuditService, type AuditAction } from './audit.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Throttle } from '@nestjs/throttler';
@@ -16,7 +17,10 @@ const AnalyzeSchema = z.object({
 @Throttle({ minute: { limit: scaled(20), ttl: 60_000 }, hour: { limit: scaled(500), ttl: 3_600_000 } })
 @Controller()
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    private readonly audit: AiAuditService,
+  ) {}
 
   @Get('ai/settings')
   settings(@CurrentUser() user: AuthUser) {
@@ -45,5 +49,19 @@ export class AiController {
   @Delete('notes/:id/analysis')
   purge(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.ai.purge(user.userId, id);
+  }
+
+  /**
+   * P3.1 — the user's own trail: what the AI read, wrote and was refused.
+   * Scoped to the caller; there is no way to ask for someone else's log.
+   */
+  @Get('users/me/ai-audit-log')
+  auditLog(@CurrentUser() user: AuthUser, @Query() query: Record<string, string | undefined>) {
+    return this.audit.list(user.userId, {
+      from: query.from,
+      to: query.to,
+      action: query.action as AuditAction | undefined,
+      limit: query.limit ? Number(query.limit) : undefined,
+    });
   }
 }

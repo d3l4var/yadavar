@@ -530,3 +530,41 @@ typecheck OK · unit 317/317 · e2e 37/37 · smoke OK
 i18n 685 کلید × ۳ · openapi سبز · Playwright 40/40
 drill OK — ۸ جدول کلیدی، live == restored
 ```
+
+---
+
+## P3.1 — بنیاد نظارت (Audit Trail)
+
+سند مرجع: [`Cross_Module_Oversight_v1.0.md`](../07_AI_PLANNING_ENGINE/Cross_Module_Oversight_v1.0.md) §۱۰ و §۱۳.
+
+سه لایهٔ نظارت در سند: Privacy Service، Autonomy Gateway، Audit Trail. دو لایهٔ
+اول از قبل بودند؛ لایهٔ سوم نبود. حالا هر دسترسی AI ثبت می‌شود:
+
+| مسیر | چه چیزی ثبت می‌شود |
+|---|---|
+| `POST /notes/:id/analyze` (موفق) | `READ` با `privacy_level` یادداشت و نام provider |
+| `POST /notes/:id/analyze` (رد) | `DENIED` با `reason` و `metadata.reason_code` |
+| `POST /planning/change-sets/:id/approve` | `WRITE` برای هر موجودیت جابه‌جاشده، با `autonomy_level = USER_APPROVAL` |
+
+`GET /users/me/ai-audit-log?from&to&action&limit` ردپای خودِ کاربر را برمی‌گرداند
+(حداکثر ۲۰۰ ردیف، همیشه محدود به `user_id`).
+
+**دو قاعدهٔ طراحی:** نوشتن audit هرگز خطای درخواست را تولید نمی‌کند (لاگ می‌شود
+و رد می‌شود)، و Event Bus داخلی شنوندهٔ خطادار را می‌بلعد تا ناشر نشکند.
+bus توزیع‌شده (Redis Pub/Sub) و داشبورد شفافیت کار P3.3/P3.4 است.
+
+### دور بازبینی
+
+| نقص | اثر | رفع |
+|---|---|---|
+| یادداشت PRIVATE با `ai_analysis_enabled = true` قابل ذخیره بود | امروز نشتی نبود، ولی حالتی بود که اولین بازنویسی gate را به نشتی تبدیل می‌کرد | PRIVATE مطلق شد؛ پروب تازه |
+| بررسی checksum بازیابی به نام فایل داخل sidecar وابسته بود | پشتیبان تغییرنام‌داده‌شده به دلیل اشتباه رد/پذیرفته می‌شد | مقایسهٔ هش خودِ فایل؛ خروجی ۴ در عدم تطابق |
+| `planning.service.spec` با سازندهٔ سه‌آرگومانی | `npm test` سبز بود ولی `tsc -p tsconfig.spec.json` می‌شکست | آرگومان audit به تست اضافه شد |
+
+### تأیید
+
+```
+typecheck OK · unit 323/323 · e2e 37/37 · smoke OK
+54 لبه · 44 رتبه‌بندی · 50 بازسازی · 27 AI · concurrency OK
+i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 · drill OK
+```

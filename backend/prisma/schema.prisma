@@ -545,6 +545,7 @@ model users {
   notifications     notifications[]
   daily_checkins        daily_checkins[]
   task_execution_events task_execution_events[]
+  ai_audit_log          ai_audit_log[]
   ranking_snapshots     ranking_snapshots[]
   ranking_feedback      ranking_feedback[]
   planning_profiles planning_profiles[]
@@ -864,6 +865,52 @@ model task_execution_events {
 
   @@index([task_id, occurred_at(sort: Desc)], map: "idx_exec_events_task")
   @@index([user_id, occurred_at(sort: Desc)], map: "idx_exec_events_user")
+}
+
+enum ai_actor_type {
+  DISCOVERY
+  PLANNING
+  AI_ENHANCEMENT
+  EXTERNAL
+}
+
+enum ai_audit_action {
+  READ
+  WRITE
+  DENIED
+}
+
+enum ai_audit_privacy {
+  PUBLIC
+  STANDARD
+  PRIVATE
+  NA
+}
+
+enum ai_audit_autonomy {
+  AUTO
+  USER_APPROVAL
+  PENDING
+  DENIED
+  NA
+}
+
+model ai_audit_log {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  timestamp      DateTime          @default(now()) @db.Timestamptz(6)
+  actor_type     ai_actor_type
+  actor_id       String?           @db.VarChar(100)
+  user_id        String            @db.Uuid
+  action         ai_audit_action
+  target_entity  String            @db.VarChar(50)
+  target_id      String?           @db.Uuid
+  privacy_level  ai_audit_privacy  @default(NA)
+  autonomy_level ai_audit_autonomy @default(NA)
+  reason         String?
+  metadata       Json?
+  users          users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, timestamp(sort: Desc)], map: "idx_ai_audit_user_time")
 }
 
 model ranking_weights {

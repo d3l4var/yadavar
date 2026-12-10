@@ -163,6 +163,18 @@ export class NotesService {
     const plainContent = dto.content ?? (this.crypto.isEncrypted(current.content) ? this.crypto.decrypt(current.content) : current.content);
     const content = privacy === 'PRIVATE' ? this.crypto.encrypt(plainContent) : plainContent;
 
+    // PRIVATE is absolute: a note can never be private *and* AI-enabled, whatever
+    // the caller sends. The gate checks PRIVATE first today, but leaving a row in
+    // that state is a leak waiting for the next refactor.
+    const aiAnalysisEnabled =
+      privacy === 'PRIVATE'
+        ? false
+        : dto.ai_analysis_enabled !== undefined
+          ? dto.ai_analysis_enabled
+          : dto.privacy_level !== undefined
+            ? true
+            : undefined;
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const n = await tx.notes.update({
         where: { id },
@@ -172,9 +184,7 @@ export class NotesService {
           ...(dto.template_type !== undefined ? { template_type: dto.template_type } : {}),
           ...(dto.folder_id !== undefined ? { folder_id: dto.folder_id } : {}),
           ...(dto.privacy_level !== undefined ? { privacy_level: dto.privacy_level } : {}),
-          ...(dto.privacy_level !== undefined ? { ai_analysis_enabled: dto.privacy_level !== 'PRIVATE' } : {}),
-          // An explicit opt-out wins over the privacy-derived default.
-          ...(dto.ai_analysis_enabled !== undefined ? { ai_analysis_enabled: dto.ai_analysis_enabled } : {}),
+          ...(aiAnalysisEnabled !== undefined ? { ai_analysis_enabled: aiAnalysisEnabled } : {}),
           ...(dto.is_pinned !== undefined ? { is_pinned: dto.is_pinned } : {}),
         },
       });

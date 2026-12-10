@@ -138,6 +138,17 @@ async function main() {
     `${optOutAnalysis.status} ${optOutAnalysis.json?.error?.details?.reason}`,
   );
 
+  // PRIVATE is absolute: asking for AI on a private note must not enable it.
+  const privateNote = await call('POST', '/notes', { content: CONTENT, privacy_level: 'PRIVATE' }, token);
+  const privateId = privateNote.json.data.id;
+  await call('PATCH', `/notes/${privateId}`, { ai_analysis_enabled: true }, token);
+  const reread = await call('GET', `/notes/${privateId}`, null, token);
+  check(
+    'a private note can never be AI-enabled',
+    reread.json?.data?.ai_analysis_enabled === false,
+    `ai_analysis_enabled=${reread.json?.data?.ai_analysis_enabled}`,
+  );
+
   // Archived notes are out of scope too.
   const archived = await call('POST', '/notes', { content: CONTENT, privacy_level: 'PUBLIC' }, token);
   const archivedId = archived.json.data.id;
@@ -154,6 +165,49 @@ async function main() {
   const foreign = await call('POST', `/notes/${noteId}/analyze`, {}, stranger);
   check('another account cannot analyse the note', foreign.status === 404, `${foreign.status}`);
 
+  // The read and purge endpoints must be just as strict: a 404, never a policy
+  // answer that would confirm the id exists.
+  const foreignList = await call('GET', `/notes/${noteId}/analysis`, null, stranger);
+  const foreignPurge = await call('DELETE', `/notes/${noteId}/analysis`, null, stranger);
+  check(
+    'another account cannot read or purge the analyses',
+    foreignList.status === 404 && foreignPurge.status === 404,
+    `${foreignList.status}/${foreignPurge.status}`,
+  );
+
+  // Validation, not policy: a bad type or a non-boolean consent is a 400.
+  const badType = await call('POST', `/notes/${noteId}/analyze`, { analysis_type: 'NOPE' }, token);
+  const badConsent = await call('PATCH', '/ai/settings', { enabled: 'yes' }, token);
+  check(
+    'malformed input is rejected as validation',
+    badType.status === 400 && badConsent.status === 400,
+    `${badType.status}/${badConsent.status}`,
+  );
+
+  // Line two of the defence is the database trigger: even a direct insert must be
+  // refused for a private note, whatever the service layer does.
+  const trigger = await call('POST', '/notes', { content: 'یادداشت خصوصی برای تریگر', privacy_level: 'PRIVATE' }, token);
+  const triggerNoteId = trigger.json.data.id;
+  const { execFileSync } = await import('node:child_process');
+  let triggerBlocked = false;
+  let triggerMessage = '';
+  try {
+    execFileSync(
+      'psql',
+      ['-h', '127.0.0.1', '-U', 'yadavar', '-d', 'yadavar', '-c',
+        `INSERT INTO note_ai_analysis (note_id, analysis_type, result) VALUES ('${triggerNoteId}', 'SUMMARY', '{}'::jsonb)`],
+      { env: { ...process.env, PGPASSWORD: process.env.PGPASSWORD ?? 'yadavar_dev_pw' }, stdio: 'pipe' },
+    );
+  } catch (error) {
+    triggerBlocked = true;
+    triggerMessage = String(error.stderr ?? error.message).split('\n')[0];
+  }
+  check(
+    'the database trigger refuses analysis of a private note',
+    triggerBlocked && /AI analysis forbidden/i.test(triggerMessage),
+    triggerMessage.slice(0, 90),
+  );
+
   // Switching to PRIVATE drops what was stored, and analysis stays refused.
   await call('PATCH', `/notes/${noteId}`, { privacy_level: 'PRIVATE' }, token);
   const afterPrivate = await call('GET', `/notes/${noteId}/analysis`, null, token);
@@ -169,6 +223,58 @@ async function main() {
     'analysis can be purged on demand',
     purged.status === 200 && purged.json?.data?.deleted >= 1 && (afterPurge.json?.data ?? []).length === 0,
     `deleted=${purged.json?.data?.deleted}`,
+  );
+
+  // ---------- P3.1: the audit trail ----------
+
+  // Every access above — allowed or refused — must be on the record, and the
+  // user must be able to read their own trail.
+  const trail = await call('GET', '/users/me/ai-audit-log?limit=200', null, token);
+  const rows = trail.json?.data ?? [];
+  const reads = rows.filter((row) => row.action === 'READ' && row.target_entity === 'notes');
+  const denials = rows.filter((row) => row.action === 'DENIED');
+  check(
+    'the trail records reads and refusals',
+    trail.status === 200 && reads.length >= 1 && denials.length >= 3,
+    `status ${trail.status} reads=${reads.length} denials=${denials.length}`,
+  );
+  check(
+    'a refusal carries its reason',
+    denials.some((row) => (row.metadata?.reason_code ?? '') === 'NOTE_PRIVATE') &&
+      denials.every((row) => typeof row.reason === 'string' && row.reason.length > 0),
+    `${JSON.stringify(denials.map((row) => row.metadata?.reason_code))}`,
+  );
+  check(
+    'a read carries the privacy level it was allowed under',
+    reads.some((row) => ['PUBLIC', 'STANDARD'].includes(row.privacy_level)),
+    `${JSON.stringify([...new Set(reads.map((row) => row.privacy_level))])}`,
+  );
+
+  const deniedOnly = await call('GET', '/users/me/ai-audit-log?action=DENIED', null, token);
+  check(
+    'the trail can be filtered by action',
+    deniedOnly.status === 200 && (deniedOnly.json?.data ?? []).every((row) => row.action === 'DENIED'),
+    `${(deniedOnly.json?.data ?? []).length} rows`,
+  );
+
+  const window = await call(
+    'GET',
+    `/users/me/ai-audit-log?from=${encodeURIComponent(new Date(Date.now() - 3_600_000).toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 60_000).toISOString())}`,
+    null,
+    token,
+  );
+  const future = await call('GET', '/users/me/ai-audit-log?from=2030-01-01T00:00:00.000Z', null, token);
+  check(
+    'the trail honours the date range',
+    window.status === 200 && (window.json?.data ?? []).length >= 1 && (future.json?.data ?? []).length === 0,
+    `window=${(window.json?.data ?? []).length} future=${(future.json?.data ?? []).length}`,
+  );
+
+  const foreignTrail = await call('GET', '/users/me/ai-audit-log', null, stranger);
+  check(
+    'another account sees only its own trail',
+    foreignTrail.status === 200 && (foreignTrail.json?.data ?? []).every((row) => row.action !== 'READ' || row.target_entity !== 'notes'),
+    `${(foreignTrail.json?.data ?? []).length} rows`,
   );
 
   console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);

@@ -1961,6 +1961,55 @@ paths:
                       $ref: '#/components/schemas/Disruption'
                   context:
                     $ref: '#/components/schemas/DisruptionContext'
+  /users/me/ai-audit-log:
+    get:
+      tags: [AI]
+      summary: ردپای دسترسی هوش مصنوعی به دادهٔ کاربر
+      description: |
+        هر دسترسی AI — خواندن، نوشتن و رد شدن — در `ai_audit_log` ثبت می‌شود
+        (Cross-Module Oversight §۱۰). این مسیر فقط ردپای خودِ کاربر را برمی‌گرداند.
+      operationId: listAiAuditLog
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [READ, WRITE, DENIED]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: ردپا، جدیدترین اول
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AiAuditEntry'
   /ai/settings:
     get:
       tags: [AI]
@@ -2548,6 +2597,42 @@ components:
               end:
                 type: string
                 format: date-time
+    AiAuditEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        actor_type:
+          type: string
+          enum: [DISCOVERY, PLANNING, AI_ENHANCEMENT, EXTERNAL]
+        actor_id:
+          type: string
+          nullable: true
+        action:
+          type: string
+          enum: [READ, WRITE, DENIED]
+        target_entity:
+          type: string
+        target_id:
+          type: string
+          format: uuid
+          nullable: true
+        privacy_level:
+          type: string
+          enum: [PUBLIC, STANDARD, PRIVATE, NA]
+        autonomy_level:
+          type: string
+          enum: [AUTO, USER_APPROVAL, PENDING, DENIED, NA]
+        reason:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          nullable: true
     AiSettings:
       type: object
       properties:

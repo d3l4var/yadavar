@@ -22,7 +22,13 @@ describe('PlanningService', () => {
 
   beforeEach(() => {
     prisma = prismaMock();
-    service = new PlanningService(prisma as never, { breakdown: jest.fn() } as never, { rank: jest.fn() } as never);
+    service = new PlanningService(
+      prisma as never,
+      { breakdown: jest.fn() } as never,
+      { rank: jest.fn() } as never,
+      // P3.1: the audit trail is a dependency of the apply path now.
+      { record: jest.fn(async () => undefined) } as never,
+    );
   });
 
   afterEach(() => resetPrismaMock(prisma));

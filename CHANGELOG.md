@@ -72,6 +72,46 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [Unreleased] — P3.1 Oversight foundation (audit trail)
+
+سند Cross-Module Oversight سه لایهٔ نظارت تعریف می‌کند: Privacy Service، Autonomy
+Gateway و Audit Trail. دو لایهٔ اول از قبل بودند (P2.6 و v0.2.0)؛ لایهٔ سوم اصلاً
+وجود نداشت — هیچ‌جا ثبت نمی‌شد که AI چه چیزی را خوانده، نوشته یا رد کرده است.
+
+### افزوده
+
+- **جدول `ai_audit_log`** (migration `0006`) با enumهای `ai_actor_type`،
+  `ai_audit_action`، `ai_audit_privacy`، `ai_audit_autonomy` و دو ایندکس
+  (ردپای کاربر به‌ترتیب زمان، و رد شدن‌ها).
+- **`ai/audit.service.ts`** — `record()` هرگز خطا را به فراخوان نمی‌دهد (از دست
+  دادن یک خط لاگ بهتر از از کار انداختن endpoint است) و `list()` همیشه با
+  `user_id` محدود می‌شود.
+- **`ai/events.ts`** — Event Bus داخلی (EventEmitter) با شنوندهٔ محافظت‌شده؛
+  شنوندهٔ خطادار نمی‌تواند ناشر را بشکند. bus توزیع‌شده (Redis Pub/Sub) کار P3.4 است.
+- **`GET /users/me/ai-audit-log`** — ردپای خودِ کاربر با `from`/`to`/`action`/`limit`.
+- **اتصال به دو مسیر واقعی:** تحلیل یادداشت (READ و DENIED با دلیل) و اعمال
+  تغییرمجموعهٔ برنامه‌ریزی (WRITE با `autonomy_level = USER_APPROVAL`).
+
+### اصلاح‌شده (دور بازبینی همین افزایش)
+
+- **یادداشت PRIVATE می‌توانست `ai_analysis_enabled = true` داشته باشد** اگر
+  همان درخواست صریحاً `true` می‌فرستاد؛ امروز نشتی نبود (gate اول PRIVATE را
+  می‌بیند) ولی حالتی بود که با اولین بازنویسی gate به نشتی تبدیل می‌شد. حالا
+  PRIVATE مطلق است.
+- **بررسی checksum در `restore-db.sh` به نام فایل داخل sidecar وابسته بود** —
+  یک پشتیبان کپی/تغییرنام‌داده‌شده به دلیل اشتباه رد یا پذیرفته می‌شد. حالا هش
+  خودِ فایل با هش ثبت‌شده مقایسه می‌شود (خروجی ۴ در عدم تطابق).
+
+### تأیید
+
+```
+typecheck OK · unit 323/323 · e2e 37/37 · smoke OK (شامل audit-log)
+54 لبه · 44 رتبه‌بندی · 50 بازسازی · 27 AI · concurrency OK
+i18n 685 کلید × ۳ · openapi سبز · Playwright 40/40 · drill OK
+```
+
+---
+
 ## [Unreleased] — P2.7 Operational readiness
 
 دو چیز که «کار می‌کرد» ولی در لحظهٔ بحران جواب نمی‌داد: پشتیبانی که هرگز

@@ -10,6 +10,7 @@ import { buildPatterns } from './patterns';
 import { RankingService } from '../ranking/ranking.service';
 import { localParts, minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
 import { TasksService } from '../tasks/tasks.service';
+import { AiAuditService } from '../ai/audit.service';
 
 export const GenerateChangeSetSchema = z.object({
   trigger_type: z.enum(['DELAY', 'CANCEL', 'RESCHEDULE', 'CAPACITY_CHANGE', 'USER_REQUEST']),
@@ -43,6 +44,7 @@ export class PlanningService {
     private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
     private readonly ranking: RankingService,
+    private readonly audit: AiAuditService,
   ) {}
 
   // ---------- Change Set generation ----------
@@ -243,6 +245,23 @@ export class PlanningService {
         void updated;
       }
     });
+
+    // Layer three: the plan wrote to the user's calendar, so the write is on the
+    // record — one row per entity that actually moved, with the autonomy level
+    // that allowed it.
+    for (const item of selected) {
+      await this.audit.record({
+        user_id: userId,
+        actor_type: 'PLANNING',
+        action: 'WRITE',
+        target_entity: item.target_entity_type.toLowerCase(),
+        target_id: item.target_entity_id,
+        autonomy_level: 'USER_APPROVAL',
+        reason: `Change Set ${id} approved by user`,
+        metadata: { change_set_id: id, change_type: item.change_type },
+      });
+    }
+
     return this.getChangeSet(userId, id);
   }
 

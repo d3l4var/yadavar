@@ -29,9 +29,16 @@ else
 fi
 
 # Verify the archive before it is used: a truncated dump restores partially and
-# looks like success until a query fails.
+# looks like success until a query fails. Compare hashes directly instead of
+# `sha256sum -c`, which looks for the *recorded* filename — a renamed or copied
+# backup would then fail (or pass) for the wrong reason.
 if [ -f "${DUMP}.sha256" ]; then
-  ( cd "$(dirname "$DUMP")" && sha256sum -c "$(basename "${DUMP}").sha256" >/dev/null )
+  expected="$(cut -d' ' -f1 "${DUMP}.sha256")"
+  actual="$(sha256sum "$DUMP" | cut -d' ' -f1)"
+  if [ "$expected" != "$actual" ]; then
+    echo "checksum mismatch — refusing to restore $DUMP" >&2
+    exit 4
+  fi
   echo "checksum: ok"
 else
   echo "checksum: no sidecar for $DUMP (continuing)" >&2

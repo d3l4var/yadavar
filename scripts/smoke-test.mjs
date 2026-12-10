@@ -380,6 +380,8 @@ async function main() {
     await call('GET', `/notes/${S.noteId}/analysis`, { expect: [200] });
     // The right to be forgotten, and back to the default consent.
     await call('DELETE', `/notes/${S.noteId}/analysis`, { expect: [200] });
+    // P3.1 — the user can read what the AI did with their data.
+    await call('GET', '/users/me/ai-audit-log?limit=10', { expect: [200] });
     await call('PATCH', '/ai/settings', { body: { enabled: false }, expect: [200] });
   });
 

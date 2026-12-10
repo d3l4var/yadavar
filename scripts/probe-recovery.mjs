@@ -130,6 +130,18 @@ async function main() {
   const approved = await call('POST', `/planning/change-sets/${changeSet.change_set_id}/approve`, {}, token);
   check('the proposal can be approved', approved.status === 201 || approved.status === 200, `status ${approved.status}`);
 
+  // P3.1 — the plan wrote to the calendar, so the write is on the record with the
+  // autonomy level that allowed it.
+  const trail = await call('GET', '/users/me/ai-audit-log?action=WRITE', null, token);
+  const writes = trail.json?.data ?? [];
+  check(
+    'applying a plan is recorded as an AI write',
+    trail.status === 200 &&
+      writes.length >= 1 &&
+      writes.every((row) => row.actor_type === 'PLANNING' && row.autonomy_level === 'USER_APPROVAL'),
+    `${writes.length} writes, actors=${JSON.stringify([...new Set(writes.map((row) => row.actor_type))])}`,
+  );
+
   const tasks = await call('GET', '/tasks?limit=50', null, token);
   const scheduled = (tasks.json?.data ?? []).find((task) => task.id === overdue.json.data.id);
   check(

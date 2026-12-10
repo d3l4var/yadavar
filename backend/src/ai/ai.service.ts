@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CryptoService } from '../common/crypto/crypto.service';
 import { AppError } from '../common/http/app-error';
 import { canProcess, denyMessage } from './privacy';
+import { AiAuditService } from './audit.service';
 import { LocalExtractiveProvider, type AiProvider, type AnalysisType } from './provider';
 
 /**
@@ -20,6 +21,7 @@ export class AiService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    private readonly audit: AiAuditService,
   ) {}
 
   /** Consent lives in `users.preferences.ai`; absent means off. */
@@ -60,6 +62,18 @@ export class AiService {
 
     const decision = canProcess(note, { enabled: consent.enabled });
     if (!decision.allowed) {
+      // A refusal is the most important thing to record: it is the proof that the
+      // gate ran, and the user can see it in their own trail.
+      await this.audit.record({
+        user_id: userId,
+        actor_type: 'AI_ENHANCEMENT',
+        action: 'DENIED',
+        target_entity: 'notes',
+        target_id: noteId,
+        privacy_level: note.privacy_level as 'PUBLIC' | 'STANDARD' | 'PRIVATE',
+        reason: denyMessage(decision.reason),
+        metadata: { reason_code: decision.reason, analysis_type: type },
+      });
       throw AppError.privacy(denyMessage(decision.reason), { reason: decision.reason, note_id: noteId });
     }
 
@@ -74,6 +88,18 @@ export class AiService {
     if (!row || this.crypto.isEncrypted(row.content)) {
       throw AppError.privacy(denyMessage('NOTE_PRIVATE'), { reason: 'NOTE_PRIVATE', note_id: noteId });
     }
+
+    await this.audit.record({
+      user_id: userId,
+      actor_type: 'AI_ENHANCEMENT',
+      action: 'READ',
+      target_entity: 'notes',
+      target_id: noteId,
+      privacy_level: note.privacy_level as 'PUBLIC' | 'STANDARD' | 'PRIVATE',
+      autonomy_level: 'NA',
+      reason: `analysis ${type} by ${this.provider.name}`,
+      metadata: { analysis_type: type, provider: this.provider.name },
+    });
 
     const output = this.provider.analyze({ text: row.content, title: row.title, type });
     const saved = await this.prisma.note_ai_analysis.create({

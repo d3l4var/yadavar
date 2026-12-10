@@ -1,17 +1,18 @@
 # ۰۷ — موتور هوش مصنوعی و برنامه‌ریزی
 
-این پوشه شامل اسناد موتور برنامه‌ریزی تطبیقی، الگوریتم‌های زمان‌بندی و رفتار هوش مصنوعی.
+این پوشه شامل اسناد موتور برنامه‌ریزی تطبیقی، کشف رویداد بیرونی،
+یکپارچگی خارجی و نظارت میان‌ماژولی هوش مصنوعی است.
 
-## اسناد برنامه‌ریزی‌شده
+## اسناد موجود
 
-- Planning Engine Architecture
-- Adaptive Scheduling Algorithm
-- Change Set Generation Logic
-- Autonomy Gateway Rules
-- Priority Calculation Logic
-- Time Estimation Model
-- Behavioral Pattern Analysis
-- AI Ethics & Boundaries
+- [Discovery Service Specification v1.0](./Discovery_Service_Specification_v1.0.md) — کشف رویداد بیرونی
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | سرویس Lifestyle & Social Discovery، معماری چهارلایه، Connector framework، Ingestion API، فازبندی P3.1–P3.4*
+
+- [External Integration Architecture v1.0](./External_Integration_Architecture_v1.0.md) — یکپارچگی دوطرفه با دنیای بیرونی
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | Service Token، Webhook subscriptions، Calendar Export (ICS/CalDAV)، Embeddable Widgets، OAuth 2.0، Rate Limiting چندلایه*
+
+- [Cross-Module Oversight & Access v1.0](./Cross_Module_Oversight_v1.0.md) — نظارت و دسترسی میان‌ماژولی
+  *تثبیت‌شده | ۲۰۲۶-۱۲-۱۰ | ماتریس دسترسی کامل، Privacy Service، Autonomy Gateway، Audit Trail، Event Bus داخلی*
 
 ## مؤلفه‌های موتور برنامه‌ریزی
 
@@ -22,6 +23,14 @@
 ۵. **Adaptive Planning Engine** — ساخت، تحلیل و بازتنظیم برنامه
 ۶. **Decision & Autonomy Gateway** — تعیین سطح اختیار (تغییر کوچک/مهم)
 ۷. **Dynamic Calendar** — نمایش برنامه و تعامل مستقیم کاربر با تقویم
+
+## مؤلفه‌های لایهٔ هوش مصنوعی (فاز P3)
+
+۸. **Discovery Service** — کشف رویداد بیرونی (سینما، نمایشگاه، همایش، تخفیف)
+۹. **External Integration Gateway** — ورودی/خروجی به برنامه‌های ثالث (Service Token، Webhook، ICS)
+۱۰. **AI Enhancement Layer** — تحلیل هوشمند با احترام به حریم خصوصی (Privacy-Gated)
+۱۱. **Privacy Service** — نگهبان دسترسی AI به دادهٔ کاربر
+۱۲. **Audit Trail** — ردیابی کامل دسترسی‌های AI
 
 ## قواعد اختیار سیستم
 
@@ -36,12 +45,28 @@
 | حذف وظیفه یا رویداد | تأیید کاربر |
 | تغییر سبک اصلی برنامه‌ریزی | تأیید کاربر |
 | تغییر زمان محافظت‌شده | تأیید کاربر |
+| کشف رویداد بیرونی | فقط پیشنهاد — هرگز خودکار به تقویم |
+| ورودی از منبع بیرونی | فقط SuggestedEvent — هرگز به دادهٔ کاربر |
 
 ## اصل مهم
 
 تغییر خودکار نباید هیچ تعهد ثابت، محدودیت سخت، اولویت حیاتی یا تصمیم قبلی کاربر را نقض کند. تمام تغییرات خودکار باید قابل مشاهده، قابل بازگشت و دارای تاریخچه باشند.
 
+هوش مصنوعی بدون نظارت ساختاریافته، به جای کاهش بار شناختی، آن را
+افزایش می‌دهد. لایهٔ AI یادآور با سه gate اجباری کنترل می‌شود:
+**Privacy Service** (خواندن) → **Autonomy Gateway** (نوشتن) → **Audit Trail** (ردیابی).
+
+## فازبندی P3
+
+| فاز | تمرکز | وضعیت |
+|---|---|---|
+| **P3.1** | Discovery Foundation + External Integration + Privacy/Audit | آمادهٔ پیاده‌سازی |
+| **P3.2** | Connector Expansion + Webhooks + Enforcement | برنامه‌ریزی‌شده |
+| **P3.3** | AI Enhancement + Transparency + Widgets | برنامه‌ریزی‌شده |
+| **P3.4** | OAuth 2.0 + CalDAV + Hardening | برنامه‌ریزی‌شده |
+
 ## وضعیت
 
-- **مرحله فعلی:** تعریف مفهومی — تدوین مشخصات فنی در مرحله بعدی
-- **وضعیت:** در انتظار
+- **مرحله فعلی:** اسناد P3 تثبیت‌شده — آمادهٔ ورود به فاز پیاده‌سازی
+- **مرحلهٔ قبلی:** P2.5 (روش‌های برنامه‌ریزی) — پیاده‌سازی‌شده ✓
+- **گام بعد:** شروع P3.1 طبق [`12_IMPLEMENTATION/README.md`](../12_IMPLEMENTATION/README.md)

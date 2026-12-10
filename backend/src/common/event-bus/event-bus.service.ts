@@ -28,11 +28,20 @@ export interface InternalEvent {
  *   token.created               — ServiceTokenService after create
  *   token.revoked               — ServiceTokenService after revoke
  *   webhook.delivery_failed     — WebhookDispatcher after 5th failure
+ *
+ * BUG 20 FIX: setMaxListeners(100) to avoid the Node.js default limit
+ * of 10, which would emit a MaxListenersExceededWarning once more than
+ * 10 subscribers register on a single event type.
  */
 @Injectable()
 export class EventBusService {
   private readonly logger = new Logger(EventBusService.name);
   private readonly emitter = new EventEmitter();
+
+  constructor() {
+    // Node's default is 10 — too low for a growing app with many subscribers
+    this.emitter.setMaxListeners(100);
+  }
 
   emit(event: InternalEvent): void {
     this.logger.debug(

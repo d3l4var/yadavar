@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { LogOut } from 'lucide-react';
@@ -10,6 +10,9 @@ import AiSettingsCard from '../components/AiSettingsCard';
 import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
+
+// P3.1 — lazy-loaded audit panel keeps the main bundle small
+const AuditLogPanel = lazy(() => import('../components/audit/AuditLogPanel'));
 
 const METHOD_TYPES: PlanningMethodType[] = ['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE'];
 
@@ -329,6 +332,13 @@ export default function Settings() {
       <div className="mt-4">
         <AiSettingsCard />
       </div>
+
+      {/* P3.1 — AI Audit Log panel (lazy-loaded per P3 UI/UX §13.5) */}
+      <section className="card mt-4 p-5" data-testid="audit-log-panel">
+        <Suspense fallback={<LoadingBlock />}>
+          <AuditLogPanel />
+        </Suspense>
+      </section>
 
       <section className="card mt-4 p-5">
         <h2 className="mb-2 section-title">{t('settings.apiConnection')}</h2>

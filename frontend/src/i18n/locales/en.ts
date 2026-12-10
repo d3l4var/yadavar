@@ -402,6 +402,7 @@ const en = {
     workingHoursName: 'Working hours',
     createWorkingHours: 'Add working hours',
     createdToast: 'Working hours created and activated.',
+    workingHoursSet: 'Working hours are set.',
     noProfiles: 'No profile yet — add working hours so the day has a known capacity.',
     languageTitle: 'Language',
     languageHint: 'Choose the interface language; RTL and LTR are set automatically.',
@@ -694,6 +695,15 @@ const en = {
     capacityDrop: 'Today you really have {{minutes}} minutes.',
     lowEnergy: 'Your energy is low today.',
     unplannedTime: '{{minutes}} minutes are still unplanned.',
+  },
+  insight: {
+    title: 'Your pattern',
+    estimate: 'Your work usually takes about {{factor}}× your estimate.',
+    clamped: 'That figure is capped for planning.',
+    peak: 'You finish most work between {{from}} and {{to}}.',
+    weekday: 'Your busiest day is {{day}}.',
+    progress: '{{samples}} of {{needed}} tasks — not enough to see a pattern yet.',
+    days: { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' },
   },
   recovery: {
     title: 'Did the day go off-plan?',

@@ -94,6 +94,15 @@ describe('localParts', () => {
     // 09:00 local on the 7th is 05:30 UTC.
     expect(new Date(wallClockToUtc(parts, 9 * 60)).toISOString()).toBe('2026-12-07T05:30:00.000Z');
   });
+
+  it('aligns derived boundaries to the minute, not to the current second', () => {
+    // The wall clock is truncated to the minute; a 37.512s remainder used to
+    // shift every working window, protected stretch and rest boundary forward
+    // by that much — enough for free time to overlap protected time.
+    const parts = localParts(at('2026-12-07T08:00:37.512Z'), TZ);
+    expect(new Date(wallClockToUtc(parts, 9 * 60)).toISOString()).toBe('2026-12-07T05:30:00.000Z');
+    expect(new Date(wallClockToUtc(parts, parts.minutesOfDay)).toISOString()).toBe('2026-12-07T08:00:00.000Z');
+  });
 });
 
 describe('timeCapacity', () => {

@@ -145,6 +145,38 @@ test.describe('recovery', () => {
     await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });
   });
 
+  test('the insight card reports what the engine has learned', async ({ page }) => {
+    // Five completions that all took twice the estimate: the model is learned.
+    for (let index = 0; index < 5; index += 1) {
+      const created = await api.post(`${API}/tasks`, {
+        headers: auth(current.token),
+        data: { title: `تخمین ${Date.now()}-${index}`, estimated_duration_minutes: 20 },
+      });
+      const id = (await created.json()).data.id;
+      await api.post(`${API}/tasks/${id}/execution-events`, {
+        headers: auth(current.token),
+        data: { kind: 'STARTED', minutes: 40 },
+      });
+      await api.post(`${API}/tasks/${id}/execution-events`, {
+        headers: auth(current.token),
+        data: { kind: 'COMPLETED', minutes: 40 },
+      });
+    }
+
+    await page.goto('/');
+    const card = page.getByTestId('insight-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card).toContainText('2 برابر');
+    await expect(card).toContainText('بیشتر کارها را بین');
+  });
+
+  test('the insight card stays quiet without history', async ({ page }) => {
+    // One overdue task is not a pattern: an empty card is better than a guess.
+    await page.goto('/');
+    await expect(page.getByTestId('disruption-card')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('insight-card')).toHaveCount(0);
+  });
+
   test('the disruption card fits a phone', async ({ page }) => {
     await ensureWorkingHours(api, current.token);
     await page.setViewportSize({ width: 375, height: 800 });

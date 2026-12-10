@@ -402,6 +402,7 @@ const ar = {
     workingHoursName: 'ساعات العمل',
     createWorkingHours: 'إضافة ساعات العمل',
     createdToast: 'تم إنشاء ساعات العمل وتفعيلها.',
+    workingHoursSet: 'ساعات العمل مسجّلة.',
     noProfiles: 'لا يوجد ملف بعد — أضف ساعات العمل ليعرف النظام سعة يومك.',
     languageTitle: 'اللغة',
     languageHint: 'اختر لغة الواجهة؛ يُضبط اتجاه RTL وLTR تلقائيًا.',
@@ -694,6 +695,15 @@ const ar = {
     capacityDrop: 'لديك اليوم {{minutes}} دقيقة فعلية.',
     lowEnergy: 'طاقتك منخفضة اليوم.',
     unplannedTime: 'بقي {{minutes}} دقيقة دون خطة.',
+  },
+  insight: {
+    title: 'نمطك',
+    estimate: 'تستغرق أعمالك عادةً نحو {{factor}} أضعاف تقديرك.',
+    clamped: 'تم تحديد هذا الرقم للتخطيط.',
+    peak: 'تُنهي معظم أعمالك بين {{from}} و{{to}}.',
+    weekday: 'أكثر أيامك انشغالاً {{day}}.',
+    progress: '{{samples}} من {{needed}} مهمة — لا يكفي بعد لرؤية نمط.',
+    days: { sun: 'الأحد', mon: 'الاثنين', tue: 'الثلاثاء', wed: 'الأربعاء', thu: 'الخميس', fri: 'الجمعة', sat: 'السبت' },
   },
   recovery: {
     title: 'هل خرج اليوم عن الخطة؟',

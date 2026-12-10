@@ -79,6 +79,13 @@ export default function Settings() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  // One working-hours rule is enough: the button used to stay visible after the
+  // first click, so every extra click deactivated the previous profile and left
+  // another dead one behind.
+  const hasWorkingHours = (profiles.data ?? []).some((profile) =>
+    (profile.rules ?? []).some((rule) => rule.rule_type === 'WORKING_HOURS'),
+  );
+
   const logout = () => {
     clear();
     navigate('/login');
@@ -138,15 +145,19 @@ export default function Settings() {
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="section-title">{t('settings.planningProfiles')}</h2>
             <div className="flex-1" />
-            <button
-              className="btn-soft px-3 py-1 text-xs"
-              onClick={() => createWorkingHours.mutate()}
-              disabled={createWorkingHours.isPending}
-              type="button"
-              data-testid="create-working-hours"
-            >
-              {t('settings.createWorkingHours')}
-            </button>
+            {hasWorkingHours ? (
+              <span className="text-[11px] text-ink-500">{t('settings.workingHoursSet')}</span>
+            ) : (
+              <button
+                className="btn-soft px-3 py-1 text-xs"
+                onClick={() => createWorkingHours.mutate()}
+                disabled={createWorkingHours.isPending}
+                type="button"
+                data-testid="create-working-hours"
+              >
+                {t('settings.createWorkingHours')}
+              </button>
+            )}
           </div>
           {profiles.isLoading ? (
             <LoadingBlock />

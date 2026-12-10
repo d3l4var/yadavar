@@ -34,14 +34,26 @@ const call = async (method, path, body, token) => {
   return { status: res.status, json, text };
 };
 
-const register = async () => {
+const register = async (timezone = 'Asia/Tehran') => {
   const email = `probe-rec-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
-  const res = await call('POST', '/auth/register', {
+  let res = await call('POST', '/auth/register', {
     email,
     password: 'Probe12345!',
     display_name: 'Probe Recovery',
-    timezone: 'Asia/Tehran',
+    timezone,
   });
+  // /auth/* allows 10 requests a minute. Nine accounts is normally fine, but a
+  // probe run started right after another one shares the window — wait it out
+  // instead of reporting a false failure.
+  if (res.status === 429) {
+    await new Promise((resolve) => setTimeout(resolve, 61_000));
+    res = await call('POST', '/auth/register', {
+      email,
+      password: 'Probe12345!',
+      display_name: 'Probe Recovery',
+      timezone,
+    });
+  }
   if (res.status !== 201) throw new Error(`register failed: ${res.status} ${res.text}`);
   return res.json.data.access_token;
 };
@@ -301,6 +313,204 @@ async function main() {
     (patternData?.hourly ?? []).reduce((sum, bucket) => sum + bucket.count, 0) === 5,
     `${(patternData?.hourly ?? []).reduce((sum, bucket) => sum + bucket.count, 0)}`,
   );
+
+  // The learned estimate has to change what actually fits. With a 60-minute
+  // window, a task estimated at 40 fits on paper; once the model knows this user
+  // takes twice as long, it no longer does and recovery must say so.
+  const fit = await register();
+  await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe-fit',
+      is_active: true,
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+    },
+    fit,
+  );
+  const fitCalendars = await call('GET', '/calendar/calendars', null, fit);
+  const fitCalendarId = fitCalendars.json?.data?.[0]?.id;
+  await call(
+    'POST',
+    '/calendar/entries',
+    {
+      calendar_id: fitCalendarId,
+      entry_type: 'FIXED_COMMITMENT',
+      title: 'بلوک بلند',
+      start_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+      end_at: new Date(Date.now() + 50 * 3_600_000).toISOString(),
+    },
+    fit,
+  );
+  for (let index = 0; index < 5; index += 1) {
+    const done = await call('POST', '/tasks', { title: `یادگیری ${index}`, estimated_duration_minutes: 20 }, fit);
+    await call('POST', `/tasks/${done.json.data.id}/execution-events`, { kind: 'STARTED', minutes: 40 }, fit);
+    await call('POST', `/tasks/${done.json.data.id}/execution-events`, { kind: 'COMPLETED', minutes: 40 }, fit);
+  }
+  const learnedFit = await call('GET', '/planning/estimates', null, fit);
+  check(
+    'the model is learned before the fit is tested',
+    learnedFit.json?.data?.model?.multiplier === 2,
+    `×${learnedFit.json?.data?.model?.multiplier}`,
+  );
+
+  const forty = await call('POST', '/tasks', { title: 'چهل دقیقه‌ای', estimated_duration_minutes: 40 }, fit);
+  check('a 40-minute task is created', forty.status === 201, `status ${forty.status}`);
+
+  const doesNotFit = await call('POST', '/planning/recovery', {}, fit);
+  check(
+    'a task that no longer fits is refused, not squeezed',
+    doesNotFit.status === 201 && doesNotFit.json?.data?.reason === 'nothing_fits',
+    `${doesNotFit.json?.data?.reason} (${(doesNotFit.json?.data?.change_set?.changes ?? []).length} items)`,
+  );
+
+  // ---------- review round 2: what the P2.4 suites never touched ----------
+
+  // FREE_TIME_PROTECTED was stored and ignored exactly like REST_INCLUDED. A day
+  // that is protected end to end must offer no window at all.
+  const guard = await register();
+  await call(
+    'POST',
+    '/calendar/planning-profiles',
+    {
+      name: 'probe-protected',
+      is_active: true,
+      rules: [
+        { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
+        { rule_type: 'FREE_TIME_PROTECTED', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS } },
+      ],
+    },
+    guard,
+  );
+  const guardedDay = await call('GET', '/planning/disruptions', null, guard);
+  check(
+    'a fully protected day offers no free window',
+    guardedDay.status === 200 && (guardedDay.json?.data?.context?.free_windows ?? []).length === 0,
+    `${(guardedDay.json?.data?.context?.free_windows ?? []).length} windows`,
+  );
+
+  // A protected stretch in the middle of the day is removed, not shortened: no
+  // free window may overlap it. A second active profile on the same account
+  // replaces the first (one active profile per user), which keeps the run under
+  // the registration ceiling.
+  const partial = guard;
+  const localMinutes = (date, timeZone) => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const hour = Number(parts.find((part) => part.type === 'hour').value);
+    const minute = Number(parts.find((part) => part.type === 'minute').value);
+    return hour * 60 + minute;
+  };
+  const hhmm = (minutes) =>
+    `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const nowLocal = localMinutes(new Date(Date.now() + 5 * 60_000), 'Asia/Tehran');
+  // A rule is written in whole minutes, so the instants it encodes are minute
+  // boundaries — compare against those, not against "now + 65 minutes".
+  const floorMinute = (date) => new Date(Math.floor(date.getTime() / 60_000) * 60_000);
+  const protectStart = floorMinute(new Date(Date.now() + 65 * 60_000));
+  const protectEnd = floorMinute(new Date(Date.now() + 155 * 60_000));
+  const protectFrom = localMinutes(protectStart, 'Asia/Tehran');
+  const protectTo = localMinutes(protectEnd, 'Asia/Tehran');
+  if (protectTo > protectFrom) {
+    const day = (start, end) => ({ sun: [{ start, end }], mon: [{ start, end }], tue: [{ start, end }], wed: [{ start, end }], thu: [{ start, end }], fri: [{ start, end }], sat: [{ start, end }] });
+    await call(
+      'POST',
+      '/calendar/planning-profiles',
+      {
+        name: 'probe-protected-partial',
+        is_active: true,
+        rules: [
+          { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
+          {
+            rule_type: 'FREE_TIME_PROTECTED',
+            rule_value: { timezone: 'Asia/Tehran', days: day(hhmm(protectFrom), hhmm(protectTo)) },
+          },
+        ],
+      },
+      partial,
+    );
+    const partialDay = await call('GET', '/planning/disruptions', null, partial);
+    const overlapping = (partialDay.json?.data?.context?.free_windows ?? []).filter(
+      (window) =>
+        new Date(window.start).getTime() < protectEnd.getTime() &&
+        new Date(window.end).getTime() > protectStart.getTime(),
+    );
+    check(
+      'protected time is cut out of the free windows',
+      partialDay.status === 200 && overlapping.length === 0,
+      `${overlapping.length} overlapping windows (${hhmm(protectFrom)}–${hhmm(protectTo)}, ${nowLocal} now)`,
+    );
+  }
+
+  // One user's history must never leak into another user's model. `guard` has a
+  // profile but no completed work, so it is a valid stranger — and reusing it
+  // keeps the run under the 10-per-minute ceiling on /auth/*.
+  const stranger = guard;
+  const strangerEstimates = await call('GET', '/planning/estimates', null, stranger);
+  const strangerPatterns = await call('GET', '/planning/patterns', null, stranger);
+  check(
+    'a learned model is not visible to another account',
+    strangerEstimates.json?.data?.model?.state === 'not_enough_history' &&
+      strangerEstimates.json?.data?.model?.samples === 0,
+    `${strangerEstimates.json?.data?.model?.state} samples=${strangerEstimates.json?.data?.model?.samples}`,
+  );
+  check(
+    'another account sees no behavioural pattern',
+    strangerPatterns.json?.data?.state === 'not_enough_history' && strangerPatterns.json?.data?.samples === 0,
+    `${strangerPatterns.json?.data?.state} samples=${strangerPatterns.json?.data?.samples}`,
+  );
+
+  // The clamp is part of the contract: a 5× user is planned at 2×, and the API
+  // has to say so instead of silently capping.
+  const wild = await register();
+  for (let index = 0; index < 5; index += 1) {
+    const created = await call('POST', '/tasks', { title: `کند ${index}`, estimated_duration_minutes: 10 }, wild);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'STARTED', minutes: 50 }, wild);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'COMPLETED', minutes: 50 }, wild);
+  }
+  const clamped = await call('GET', '/planning/estimates', null, wild);
+  check(
+    'an extreme multiplier is clamped and reported as clamped',
+    clamped.json?.data?.model?.multiplier === 2 &&
+      clamped.json?.data?.model?.clamped === true &&
+      clamped.json?.data?.model?.median_ratio === 5,
+    `×${clamped.json?.data?.model?.multiplier} raw=${clamped.json?.data?.model?.median_ratio} clamped=${clamped.json?.data?.model?.clamped}`,
+  );
+
+  // Completions are bucketed in the user's own timezone, not the server's. A
+  // +14 zone is far enough from UTC that a server-side bucket would be wrong.
+  const farEast = await register('Pacific/Kiritimati');
+  for (let index = 0; index < 5; index += 1) {
+    const created = await call('POST', '/tasks', { title: `دور ${index}`, estimated_duration_minutes: 15 }, farEast);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'STARTED', minutes: 5 }, farEast);
+    await call('POST', `/tasks/${created.json.data.id}/execution-events`, { kind: 'COMPLETED', minutes: 15 }, farEast);
+  }
+  const farPatterns = await call('GET', '/planning/patterns', null, farEast);
+  const expectedBucket = Math.floor(localMinutes(new Date(), 'Pacific/Kiritimati') / 180);
+  const farBucket = farPatterns.json?.data?.hourly?.[expectedBucket];
+  check(
+    'completions are bucketed in the profile timezone',
+    farPatterns.status === 200 && farPatterns.json?.data?.timezone === 'Pacific/Kiritimati' && farBucket?.count === 5,
+    `bucket ${expectedBucket} (${farBucket?.from}–${farBucket?.to}) count=${farBucket?.count}`,
+  );
+
+  // Read-only endpoints still require a session.
+  const anonymousEstimates = await call('GET', '/planning/estimates', null, null);
+  const anonymousPatterns = await call('GET', '/planning/patterns', null, null);
+  check(
+    'the new planning endpoints refuse anonymous reads',
+    anonymousEstimates.status === 401 && anonymousPatterns.status === 401,
+    `${anonymousEstimates.status}/${anonymousPatterns.status}`,
+  );
+
+  // A bogus timezone is rejected on write, so the formatter guard is never the
+  // thing that saves the endpoint.
+  const bogus = await call('PATCH', '/users/me', { timezone: 'Mars/Olympus' }, stranger);
+  check('an invalid timezone is rejected on write', bogus.status === 400, `status ${bogus.status}`);
 
   console.log(`\n${pass + fail} probes, ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);

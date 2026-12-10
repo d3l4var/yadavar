@@ -420,6 +420,7 @@ export interface PlanningProfile {
   version?: number;
   is_active: boolean;
   methods?: { method_type: string; is_enabled: boolean; configuration?: Record<string, unknown> }[];
+  rules?: { rule_type: string; rule_value: Record<string, unknown> }[];
   autonomy_policies?: { change_type: string; autonomy_level: string }[];
 }
 
@@ -482,4 +483,43 @@ export interface RecoveryResponse {
   disruptions: Disruption[];
   reason: 'proposed' | 'nothing_to_recover' | 'no_free_time' | 'nothing_fits';
   context: DisruptionsResponse['context'];
+}
+
+export interface EstimateModel {
+  multiplier: number;
+  samples: number;
+  median_ratio: number | null;
+  clamped: boolean;
+  state: 'learned' | 'not_enough_history';
+  minimum_samples: number;
+}
+
+export interface EstimateResponse {
+  model: EstimateModel;
+  window_days: number;
+}
+
+export interface PatternBucket {
+  from: number;
+  to: number;
+  count: number;
+  share: number;
+}
+
+export interface WeekdayBucket {
+  index: number;
+  day: string;
+  count: number;
+  share: number;
+}
+
+export interface Patterns {
+  timezone?: string;
+  window_days?: number;
+  state: 'learned' | 'not_enough_history';
+  samples: number;
+  minimum_samples: number;
+  hourly: PatternBucket[];
+  weekday: WeekdayBucket[];
+  start_delay_minutes: { median: number | null; samples: number };
 }

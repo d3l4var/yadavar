@@ -364,6 +364,11 @@ async function main() {
     await call('POST', `/planning/change-sets/${S.changeSetId}/undo`, { body: {}, expect: [200, 201] });
     await call('GET', '/planning/change-sets', { expect: [200] });
     await call('GET', `/planning/change-sets/${S.changeSetId}`, { expect: [200] });
+    // P2.3/P2.4 read-only surfaces: detection, the learned estimate model and
+    // the behavioural pattern are all documented operations now.
+    await call('GET', '/planning/disruptions', { expect: [200] });
+    await call('GET', '/planning/estimates', { expect: [200] });
+    await call('GET', '/planning/patterns', { expect: [200] });
   });
 
   // ---------- Notifications ----------

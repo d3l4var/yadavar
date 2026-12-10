@@ -57,22 +57,38 @@ const toDate = (value: Date | string | null | undefined): Date | null => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-/** Local hour and weekday for a moment, in the user's timezone. */
+/**
+ * Local hour and weekday for a moment, in the user's timezone.
+ *
+ * The formatter is cached per timezone: constructing one per task turned a
+ * 500-row report into 500 `Intl` instantiations for no reason.
+ */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat | null>();
+
 export function localParts(date: Date, timeZone: string): { hour: number; weekday: number } | null {
+  if (!FORMATTERS.has(timeZone)) {
+    try {
+      FORMATTERS.set(
+        timeZone,
+        new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23', weekday: 'short' }),
+      );
+    } catch {
+      // An invalid timezone must not take the endpoint down; remember the failure
+      // so a bad profile does not retry the throw for every row.
+      FORMATTERS.set(timeZone, null);
+    }
+  }
+  const formatter = FORMATTERS.get(timeZone);
+  if (!formatter) return null;
+
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hour: '2-digit',
-      hourCycle: 'h23',
-      weekday: 'short',
-    }).formatToParts(date);
+    const parts = formatter.formatToParts(date);
     const hour = Number(parts.find((part) => part.type === 'hour')?.value);
     const day = parts.find((part) => part.type === 'weekday')?.value?.toLowerCase().slice(0, 3) ?? '';
     const weekday = DAYS.indexOf(day);
     if (!Number.isFinite(hour) || weekday < 0) return null;
     return { hour, weekday };
   } catch {
-    // An invalid timezone must not take the endpoint down.
     return null;
   }
 }

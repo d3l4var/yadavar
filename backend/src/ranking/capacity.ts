@@ -89,6 +89,8 @@ export interface LocalParts {
   minutesOfDay: number;
   /** ms to add to a UTC timestamp to obtain the wall clock of that zone. */
   offsetMs: number;
+  /** Seconds + milliseconds of the instant this was derived from. */
+  subMinuteMs: number;
 }
 
 export function safeTimezone(timezone: string | null | undefined): string {
@@ -132,13 +134,20 @@ export function localParts(now: Date, timezone: string): LocalParts {
     dayKey,
     minutesOfDay: hour * 60 + minute,
     offsetMs: wallAsUtc - now.getTime(),
+    // The wall clock above is truncated to the minute, so the current instant
+    // carries a sub-minute remainder that must not leak into every boundary
+    // derived from it (see `wallClockToUtc`).
+    subMinuteMs: now.getTime() % 60_000,
   };
 }
 
 /** Absolute UTC ms for a wall-clock time on the user's current local day. */
 export function wallClockToUtc(parts: LocalParts, minutes: number): number {
   const [year, month, day] = parts.dateKey.split('-').map(Number);
-  return Date.UTC(year, month - 1, day, 0, 0) + minutes * 60_000 - parts.offsetMs;
+  // Without dropping the sub-minute remainder, a working window, a protected
+  // stretch or a rest boundary landed up to 59.999s late — enough for a free
+  // window to overlap protected time by a fraction of a second.
+  return Date.UTC(year, month - 1, day, 0, 0) + minutes * 60_000 - parts.offsetMs - parts.subMinuteMs;
 }
 
 const overlap = (aStart: number, aEnd: number, bStart: number, bEnd: number) =>

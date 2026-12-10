@@ -4,6 +4,7 @@ import CheckinCard from '../components/CheckinCard';
 import NextActionCard from '../components/NextActionCard';
 import BlockedList from '../components/BlockedList';
 import DisruptionCard from '../components/DisruptionCard';
+import InsightCard from '../components/InsightCard';
 import { useTranslation } from 'react-i18next';
 import { BatteryLow, CheckCircle2, Clock, Plus, Sparkles, Sun } from 'lucide-react';
 import { errorMessage, get, post, qs } from '../lib/api';
@@ -110,6 +111,7 @@ export default function Today() {
       <div className="mb-5 space-y-4">
         <CheckinCard />
         <DisruptionCard />
+        <InsightCard />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 [&>section]:min-w-0">

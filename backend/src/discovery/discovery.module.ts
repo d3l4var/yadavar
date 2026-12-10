@@ -7,6 +7,9 @@ import { IntegrationsModule } from '../integrations/integrations.module';
 import { IngestionService } from './ingestion.service';
 import { DiscoveryInboundController } from './discovery-inbound.controller';
 import { DiscoverySchemas } from './discovery.schemas';
+import { ConnectorRegistry } from './connectors/connector.registry';
+import { CustomHttpConnector } from './connectors/custom-http.connector';
+import { EventbriteConnector } from './connectors/eventbrite.connector';
 
 @Module({
   imports: [
@@ -16,8 +19,25 @@ import { DiscoverySchemas } from './discovery.schemas';
     PrivacyModule,
     IntegrationsModule,
   ],
-  providers: [IngestionService, DiscoverySchemas],
+  providers: [
+    IngestionService,
+    DiscoverySchemas,
+    ConnectorRegistry,
+    CustomHttpConnector,
+    EventbriteConnector,
+  ],
   controllers: [DiscoveryInboundController],
-  exports: [IngestionService],
+  exports: [IngestionService, ConnectorRegistry],
 })
-export class DiscoveryModule {}
+export class DiscoveryModule {
+  constructor(
+    private registry: ConnectorRegistry,
+    customHttp: CustomHttpConnector,
+    eventbrite: EventbriteConnector,
+  ) {
+    // Register the two P3.1 connectors. P3.2 will add evand, cinema_isman,
+    // telegram_channel here.
+    this.registry.register(customHttp);
+    this.registry.register(eventbrite);
+  }
+}

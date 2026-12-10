@@ -27,15 +27,67 @@ test('view switcher is ordered week → day → month → season → year, each 
   await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('every calendar view shows concrete times', async ({ page }) => {
-  await page.goto('/calendar');
-  const timePattern = /\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/;
+/** The instant of local noon *today* in `tz`, as a UTC Date. */
+function localNoonUtc(tz: string): Date {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)!.value);
+  const asIfUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+  const offsetMs = asIfUtc - now.getTime();
+  return new Date(Date.UTC(get('year'), get('month') - 1, get('day'), 12, 0, 0) - offsetMs);
+}
 
-  for (const view of ['week', 'day', 'month', 'season', 'year']) {
-    await page.getByTestId(`cal-view-${view}`).click();
-    await page.waitForTimeout(1200);
-    const text = await page.locator('main').innerText();
-    expect(text, `view ${view} should show a time range`).toMatch(timePattern);
+test('every calendar view shows concrete times', async ({ page, request }) => {
+  // Self-contained: the seeded blocks are created relative to the moment the
+  // seed ran, so after local midnight the day view is empty and this test has
+  // nothing to assert on. Create one block for *today* and remove it after.
+  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
+  const token = (await login.json()).data.access_token;
+  const auth = { authorization: `Bearer ${token}` };
+  const calendars = await (await request.get('/api/v1/calendar/calendars', { headers: auth })).json();
+  const calendarId = calendars.data[0].id;
+
+  // "Today" is the *user's* local day (the day view keys on it), so a block
+  // built from the browser's UTC clock can land on yesterday in Tehran — which
+  // is exactly how this test failed after 20:30 UTC. Ask the API for the
+  // timezone and put the block at local noon.
+  const me = await (await request.get('/api/v1/users/me', { headers: auth })).json();
+  const start = localNoonUtc(me.data.timezone);
+  const end = new Date(start.getTime() + 3600 * 1000);
+  const created = await (
+    await request.post('/api/v1/calendar/entries', {
+      headers: auth,
+      data: {
+        calendar_id: calendarId,
+        entry_type: 'FLEXIBLE_ACTIVITY',
+        title: 'بلوک آزمون نمایش زمان',
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+      },
+    })
+  ).json();
+
+  try {
+    await page.goto('/calendar');
+    const timePattern = /\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/;
+
+    for (const view of ['week', 'day', 'month', 'season', 'year']) {
+      await page.getByTestId(`cal-view-${view}`).click();
+      await page.waitForTimeout(1200);
+      const text = await page.locator('main').innerText();
+      expect(text, `view ${view} should show a time range`).toMatch(timePattern);
+    }
+  } finally {
+    await request.delete(`/api/v1/calendar/entries/${created.data.id}`, { headers: auth });
   }
 });
 

@@ -58,7 +58,7 @@ export function AuditLogPanel() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-ink-700 dark:text-ink-200">
+        <h3 className="text-sm font-semibold text-ink-700 dark:text-ink-600">
           {t('title')}
         </h3>
         <p className="text-xs text-ink-400 mt-0.5">{t('subtitle')}</p>
@@ -99,7 +99,7 @@ export function AuditLogPanel() {
               <li key={e.id} className="text-xs flex items-start gap-2">
                 <span aria-hidden="true">{ACTOR_ICONS[e.actor_type] ?? '•'}</span>
                 <div className="flex-1 min-w-0">
-                  <span className="text-ink-600 dark:text-ink-300">
+                  <span className="text-ink-600 dark:text-ink-600">
                     {t(`actor${e.actor_type.charAt(0)}${e.actor_type.slice(1).toLowerCase()}`)}
                   </span>
                   <span className="text-ink-400 mx-1">·</span>
@@ -109,7 +109,7 @@ export function AuditLogPanel() {
                   {e.reason && (
                     <p className="text-ink-400 text-[11px] mt-0.5 truncate">{e.reason}</p>
                   )}
-                  <p className="text-ink-300 text-[10px] mt-0.5">
+                  <p className="text-ink-500 text-[10px] mt-0.5">
                     {new Date(e.timestamp).toLocaleString('fa-IR')}
                   </p>
                 </div>

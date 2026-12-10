@@ -13,6 +13,9 @@ tar -czf "$TAR" -C "$SRC" \
   --exclude='./frontend/node_modules' \
   --exclude='./backend/dist' \
   --exclude='./frontend/dist' \
+  --exclude='./frontend/test-results' \
+  --exclude='./frontend/playwright-report' \
+  --exclude='./frontend/.playwright' \
   --exclude='./backend/coverage' \
   --exclude='./backend/.env' \
   --exclude='./var' \

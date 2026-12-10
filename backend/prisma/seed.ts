@@ -283,6 +283,16 @@ async function main() {
 
   // Suggested events (Discovery, F11 level 1) — always refreshed so the
   // accept / reject / save-for-later flow stays demoable and testable.
+  // The P3 enum has seven values; the seed's categories are free-form.
+  const SEED_EVENT_TYPE: Record<string, 'CINEMA' | 'EXHIBITION' | 'MEETING' | 'CONCERT' | 'CLASS' | 'SOCIAL' | 'OTHER'> = {
+    exhibition: 'EXHIBITION',
+    workshop: 'CLASS',
+    social: 'SOCIAL',
+    cinema: 'CINEMA',
+    concert: 'CONCERT',
+    meeting: 'MEETING',
+  };
+
   const suggested: Array<{ title: string; description: string; category: string; day: number; hour: number; location: string }> = [
     { title: 'نمایشگاه کتاب تهران', description: 'فرصت مناسب برای عصر پنجشنبه', category: 'exhibition', day: 2, hour: 16, location: 'مصلای تهران' },
     { title: 'کارگاه آنلاین مدیریت زمان', description: 'دو ساعت، رایگان، مناسب ADHD', category: 'workshop', day: 3, hour: 19, location: 'آنلاین' },
@@ -294,15 +304,18 @@ async function main() {
     start.setHours(s.hour, 0, 0, 0);
     const end = new Date(start.getTime() + 2 * 36e5);
     const existing = await prisma.suggested_events.findFirst({ where: { user_id: user.id, title: s.title } });
+    // P3 renamed the columns: source -> source_id, category -> event_type,
+    // location -> location_name (migration 0006_p3_discovery).
     const data = {
       user_id: user.id,
-      source: 'discovery',
+      source_id: 'discovery',
+      source_event_id: `seed-${s.title}`,
       title: s.title,
       description: s.description,
-      category: s.category,
+      event_type: SEED_EVENT_TYPE[s.category] ?? 'OTHER',
       start_at: start,
       end_at: end,
-      location: s.location,
+      location_name: s.location,
       discovery_metadata: { match_score: 0.8, reasons: ['زمان آزاد', 'علاقه‌مندی ثبت‌شده'] },
       user_decision: 'PENDING' as const,
       decided_at: null,

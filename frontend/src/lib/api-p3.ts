@@ -1,4 +1,4 @@
-import { get, post, del } from './api';
+import { API_BASE, get, post, del } from './api';
 
 // ---------- Types ----------
 

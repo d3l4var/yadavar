@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SuggestedEvent } from '../../lib/api-p3';
 import { acceptSuggested, rejectSuggested, saveSuggestedForLater } from '../../lib/api-p3';
-import { Button, Badge } from '../ui';
+import { Badge } from '../ui';
 
 interface Props {
   suggestion: SuggestedEvent;
@@ -139,9 +139,9 @@ export function SuggestionCard({ suggestion, onAction }: Props) {
             {price && <> · {price}</>}
           </p>
           {suggestion.discount_percent && suggestion.discount_percent > 0 && (
-            <Badge variant="success" className="mt-1">
-              {t('suggested:discount', { percent: suggestion.discount_percent })}
-            </Badge>
+            <span className="mt-1 inline-block">
+              <Badge tone="green">{t('suggested:discount', { percent: suggestion.discount_percent })}</Badge>
+            </span>
           )}
         </div>
       </div>
@@ -176,33 +176,30 @@ export function SuggestionCard({ suggestion, onAction }: Props) {
       )}
 
       <div className="flex gap-2 mt-3">
-        <Button
-          variant="primary"
-          size="sm"
+        <button
+          className="btn-primary px-3 py-1 text-xs"
           onClick={handleAccept}
           disabled={loading !== null}
           aria-label={t('suggested:accept')}
         >
           {loading === 'accept' ? '…' : t('suggested:accept')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
+        </button>
+        <button
+          className="btn-ghost px-3 py-1 text-xs"
           onClick={handleSave}
           disabled={loading !== null}
           aria-label={t('suggested:later')}
         >
           {loading === 'save' ? '…' : t('suggested:later')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
+        </button>
+        <button
+          className="btn-ghost px-3 py-1 text-xs"
           onClick={handleReject}
           disabled={loading !== null}
           aria-label={t('suggested:reject')}
         >
           {loading === 'reject' ? '…' : t('suggested:reject')}
-        </Button>
+        </button>
       </div>
     </article>
   );

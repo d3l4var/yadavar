@@ -6,6 +6,15 @@
  */
 const BASE = process.env.API_BASE ?? 'http://127.0.0.1:3000/api/v1';
 
+// These probes build a working day around "now": a two-hour block starting in ten
+// minutes, plus the rest it earns. Run at 21:45 local, that no longer fits before
+// midnight and the checks fail for a reason unrelated to the code. Pick a zone
+// where the day has just started instead of assuming one.
+const ZONES = ['Asia/Tehran', 'Pacific/Kiritimati', 'Pacific/Auckland', 'Asia/Tokyo', 'Europe/London', 'America/Los_Angeles'];
+const localHourOf = (zone) =>
+  Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+const TZ = ZONES.map((zone) => ({ zone, hour: localHourOf(zone) })).sort((a, b) => Math.abs(a.hour - 8) - Math.abs(b.hour - 8))[0].zone;
+
 let pass = 0;
 let fail = 0;
 const check = (name, ok, detail = '') => {
@@ -34,7 +43,7 @@ const call = async (method, path, body, token) => {
   return { status: res.status, json, text };
 };
 
-const register = async (timezone = 'Asia/Tehran') => {
+const register = async (timezone = TZ) => {
   const email = `probe-rec-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
   let res = await call('POST', '/auth/register', {
     email,
@@ -81,7 +90,7 @@ async function main() {
       // Deliberately inactive: the quiet-day check below depends on there being
       // no active rule yet.
       is_active: false,
-      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
     token,
   );
@@ -195,7 +204,7 @@ async function main() {
     {
       name: 'probe-active',
       is_active: true,
-      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
     token,
   );
@@ -221,7 +230,7 @@ async function main() {
       name: 'probe-rest',
       is_active: true,
       rules: [
-        { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
+        { rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } },
         { rule_type: 'REST_INCLUDED', rule_value: { minutes: 15 } },
       ],
     },
@@ -336,7 +345,7 @@ async function main() {
     {
       name: 'probe-fit',
       is_active: true,
-      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
     fit,
   );
@@ -388,8 +397,8 @@ async function main() {
       name: 'probe-protected',
       is_active: true,
       rules: [
-        { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
-        { rule_type: 'FREE_TIME_PROTECTED', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS } },
+        { rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } },
+        { rule_type: 'FREE_TIME_PROTECTED', rule_value: { timezone: TZ, days: ALL_DAYS } },
       ],
     },
     guard,
@@ -419,14 +428,14 @@ async function main() {
   };
   const hhmm = (minutes) =>
     `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-  const nowLocal = localMinutes(new Date(Date.now() + 5 * 60_000), 'Asia/Tehran');
+  const nowLocal = localMinutes(new Date(Date.now() + 5 * 60_000), TZ);
   // A rule is written in whole minutes, so the instants it encodes are minute
   // boundaries — compare against those, not against "now + 65 minutes".
   const floorMinute = (date) => new Date(Math.floor(date.getTime() / 60_000) * 60_000);
   const protectStart = floorMinute(new Date(Date.now() + 65 * 60_000));
   const protectEnd = floorMinute(new Date(Date.now() + 155 * 60_000));
-  const protectFrom = localMinutes(protectStart, 'Asia/Tehran');
-  const protectTo = localMinutes(protectEnd, 'Asia/Tehran');
+  const protectFrom = localMinutes(protectStart, TZ);
+  const protectTo = localMinutes(protectEnd, TZ);
   if (protectTo > protectFrom) {
     const day = (start, end) => ({ sun: [{ start, end }], mon: [{ start, end }], tue: [{ start, end }], wed: [{ start, end }], thu: [{ start, end }], fri: [{ start, end }], sat: [{ start, end }] });
     await call(
@@ -436,10 +445,10 @@ async function main() {
         name: 'probe-protected-partial',
         is_active: true,
         rules: [
-          { rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } },
+          { rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } },
           {
             rule_type: 'FREE_TIME_PROTECTED',
-            rule_value: { timezone: 'Asia/Tehran', days: day(hhmm(protectFrom), hhmm(protectTo)) },
+            rule_value: { timezone: TZ, days: day(hhmm(protectFrom), hhmm(protectTo)) },
           },
         ],
       },
@@ -567,7 +576,7 @@ async function main() {
     {
       name: 'probe-inherit',
       is_active: true,
-      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
     partial,
   );

@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import type { SuggestedEvent } from '../../lib/api-p3';
 import { listSuggested } from '../../lib/api-p3';
 import { SuggestionCard } from './SuggestionCard';
-import { Button } from '../ui';
 
 export function SuggestionList() {
   const { t } = useTranslation(['discovery', 'suggestedEventTypes']);

@@ -12,7 +12,9 @@ import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
 
 // P3.1 — lazy-loaded audit panel keeps the main bundle small
-const AuditLogPanel = lazy(() => import('../components/audit/AuditLogPanel'));
+const AuditLogPanel = lazy(() =>
+  import('../components/audit/AuditLogPanel').then((module) => ({ default: module.AuditLogPanel })),
+);
 
 const METHOD_TYPES: PlanningMethodType[] = ['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE'];
 

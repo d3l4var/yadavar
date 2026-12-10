@@ -18,7 +18,7 @@
 - [AI Interaction, Floating Assistant & Actionable Notifications v1.0](./AI_Interaction_UX_Notifications_v1.0.md) — حباب شناور، دستیار زمینه‌ای، اعلان قابل پاسخ، PWA Push و UX ضد مزاحمت.
 - [AI Usage Scenarios v1.0](./AI_Usage_Scenarios_v1.0.md) — ۲۰ سناریوی عملیاتی با ابزارها، رفتار مورد انتظار، محدودیت‌ها و تست‌های پذیرش.
 - [AI Access, Entitlements & Interaction Academy Architecture v1.0](./AI_Access_Entitlements_Academy_Architecture_v1.0.md) — مدل Subscription/BYOK، entitlementهای inference و زیرساخت، امنیت API Key، Metering و آموزش استاندارد تعامل.
-- [AI Provider Strategy & Cost Model v1.0](./AI_Provider_Strategy_Cost_Model_v1.0.md) — معماری مستقل از Provider، رجیستری قابلیت مدل، Adapter، انتخاب مدل، Metering، کنترل هزینه و سیاست Fallback.
+- [AI Provider Strategy & Cost Model v1.0](./AI_Provider_Strategy_Cost_Model_v1.0.md) — معماری مستقل از Provider، انتخاب مدل، Metering، کنترل هزینه و سیاست Fallback.\n- [Provider Adapter Contract v1.0](./AI_Provider_Adapter_Contract_v1.0.md) — قرارداد نرمال‌شده generate/stream، خطاها، usage، timeout، retry، cancellation و آزمون انطباق.\n- [Model Capability Registry Specification v1.0](./Model_Capability_Registry_Specification_v1.0.md) — مدل داده رجیستری، شواهد قابلیت، چرخه تأیید، resolver و محدودیت‌های سیاستی.
 
 ## مؤلفه‌های موتور برنامه‌ریزی
 
@@ -49,7 +49,7 @@
 ۲۲. Yadavar AI Academy & Interaction Framework  
 ۲۳. Model Capability Registry  
 ۲۴. Provider Adapter Contract  
-۲۵. AI Cost Ledger & Budget Controls
+۲۵. AI Cost Ledger & Budget Controls  \n۲۶. Provider Adapter Conformance Suite  \n۲۷. Model Capability Verification Pipeline
 
 ## اصل دسترسی میان‌ماژولی
 

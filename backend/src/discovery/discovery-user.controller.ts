@@ -2,18 +2,16 @@ import {
   Controller,
   Get,
   Post,
-  Delete,
   Body,
   Param,
   Query,
   Req,
   UseGuards,
   NotFoundException,
-  ForbiddenException,
-  BadRequestException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { DiscoveryService } from './discovery.service';
 
 /**
@@ -34,6 +32,7 @@ export class DiscoveryUserController {
    */
   @Get()
   async list(
+    @CurrentUser() user: AuthUser,
     @Req() req: any,
     @Query('event_type') eventType?: string,
     @Query('max_distance_km') maxDistanceKm?: string,
@@ -45,25 +44,29 @@ export class DiscoveryUserController {
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
   ) {
-    return this.discovery.listForUser(req.user.id, {
-      eventType,
-      maxDistanceKm: maxDistanceKm ? parseFloat(maxDistanceKm) : undefined,
-      maxPrice: maxPrice ? parseInt(maxPrice, 10) : undefined,
-      hasDiscount: hasDiscount === 'true',
-      dateFrom: dateFrom ? new Date(dateFrom) : undefined,
-      dateTo: dateTo ? new Date(dateTo) : undefined,
-      sort: (sort as any) ?? 'match_score',
-      limit: limit ? parseInt(limit, 10) : 10,
-      cursor,
-    });
+    return this.discovery.listForUser(
+      user.userId,
+      {
+        eventType,
+        maxDistanceKm: maxDistanceKm ? parseFloat(maxDistanceKm) : undefined,
+        maxPrice: maxPrice ? parseInt(maxPrice, 10) : undefined,
+        hasDiscount: hasDiscount === 'true',
+        dateFrom: dateFrom ? new Date(dateFrom) : undefined,
+        dateTo: dateTo ? new Date(dateTo) : undefined,
+        sort: (sort as any) ?? 'match_score',
+        limit: limit ? parseInt(limit, 10) : 10,
+        cursor,
+      },
+      req.ip ?? null,
+    );
   }
 
   /**
    * GET /api/v1/events/suggested/:id
    */
   @Get(':id')
-  async get(@Req() req: any, @Param('id') id: string) {
-    const event = await this.discovery.getForUser(id, req.user.id);
+  async get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const event = await this.discovery.getForUser(id, user.userId);
     if (!event) throw new NotFoundException();
     return { success: true, data: event };
   }
@@ -74,7 +77,7 @@ export class DiscoveryUserController {
    */
   @Post(':id/accept')
   async accept(
-    @Req() req: any,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() body: {
       create_preparation_tasks?: boolean;
@@ -83,7 +86,7 @@ export class DiscoveryUserController {
     },
   ) {
     try {
-      const result = await this.discovery.accept(id, req.user.id, body);
+      const result = await this.discovery.accept(id, user.userId, body);
       return { success: true, data: result };
     } catch (err: any) {
       if (err.status === 404) throw new NotFoundException();
@@ -96,11 +99,11 @@ export class DiscoveryUserController {
    */
   @Post(':id/reject')
   async reject(
-    @Req() req: any,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() body: { reason?: string; feedback?: string } = {},
   ) {
-    await this.discovery.reject(id, req.user.id, body);
+    await this.discovery.reject(id, user.userId, body);
     return { success: true, data: null };
   }
 
@@ -108,9 +111,8 @@ export class DiscoveryUserController {
    * POST /api/v1/events/suggested/:id/save-for-later
    */
   @Post(':id/save-for-later')
-  @UseGuards(JwtAuthGuard)
-  async saveForLater(@Req() req: any, @Param('id') id: string) {
-    await this.discovery.saveForLater(id, req.user.id);
+  async saveForLater(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    await this.discovery.saveForLater(id, user.userId);
     return { success: true, data: null };
   }
 }

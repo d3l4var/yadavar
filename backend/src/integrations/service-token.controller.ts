@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Post, UseGuards, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { ServiceTokenService, CreateTokenDto } from './service-token.service';
 
 /**
@@ -14,19 +15,19 @@ export class ServiceTokenController {
   constructor(private tokenService: ServiceTokenService) {}
 
   @Post()
-  async create(@Req() req: any, @Body() dto: CreateTokenDto) {
-    const result = await this.tokenService.create(req.user.id, dto);
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateTokenDto) {
+    const result = await this.tokenService.create(user.userId, dto);
     return { success: true, data: result };
   }
 
   @Get()
-  async list(@Req() req: any) {
-    return this.tokenService.list(req.user.id);
+  async list(@CurrentUser() user: AuthUser) {
+    return this.tokenService.list(user.userId);
   }
 
   @Delete(':id')
-  async revoke(@Req() req: any, @Param('id') id: string) {
-    await this.tokenService.revoke(req.user.id, id);
+  async revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    await this.tokenService.revoke(user.userId, id);
     return { success: true, data: null };
   }
 }

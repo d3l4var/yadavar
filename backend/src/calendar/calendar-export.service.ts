@@ -30,12 +30,21 @@ export class CalendarExportService {
     to: Date = daysFromNow(90),
     includeTentative: boolean = true,
   ): Promise<string> {
+    const user = await this.prisma.users.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
+    const timezone = user?.timezone || 'UTC';
+
     const entries = await this.prisma.calendar_entries.findMany({
       where: {
         calendars: { user_id: userId },
         deleted_at: null,
-        start_at: { gte: from },
-        end_at: { lte: to },
+        // Overlap, not containment: an entry that starts before `from` or ends
+        // after `to` still belongs in the window (a multi-day event, a block
+        // straddling the boundary). Containment silently dropped those.
+        start_at: { lt: to },
+        end_at: { gt: from },
         ...(includeTentative ? {} : { entry_type: 'FIXED_COMMITMENT' }),
       },
       orderBy: { start_at: 'asc' },
@@ -47,7 +56,7 @@ export class CalendarExportService {
       'VERSION:2.0',
       'PRODID:-//Yadavar//Calendar//FA',
       'X-WR-CALNAME:یادآور',
-      'X-WR-TIMEZONE:Asia/Tehran',
+      `X-WR-TIMEZONE:${timezone}`,
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       vevents,
@@ -90,31 +99,18 @@ export class CalendarExportService {
     if (!token.startsWith('ydv_feed_')) return null;
     const tokenHash = sha256(token);
 
+    // Filter on the JSONB field inside the database instead of loading every
+    // active user into memory and scanning in JS (which did not scale).
     const user = await this.prisma.users.findFirst({
       where: {
         status: 'ACTIVE',
         deleted_at: null,
+        preferences: { path: ['calendarFeedToken'], equals: tokenHash },
       },
-      select: { id: true, preferences: true },
+      select: { id: true },
     });
 
-    // Since preferences is JSONB, we can't filter on it in the WHERE clause
-    // efficiently. We need to check all active users' preferences.
-    // In practice this is fine — the number of active users is small.
-    // For production scale, move the feed token to its own column with an index.
-    const users = await this.prisma.users.findMany({
-      where: { status: 'ACTIVE', deleted_at: null },
-      select: { id: true, preferences: true },
-    });
-
-    for (const u of users) {
-      const prefs = u.preferences as Record<string, unknown> | null;
-      if (prefs?.calendarFeedToken === tokenHash) {
-        return u.id;
-      }
-    }
-
-    return null;
+    return user?.id ?? null;
   }
 
   /**
@@ -140,23 +136,29 @@ export class CalendarExportService {
    * Format a single calendar entry as a VEVENT block.
    */
   private formatVEvent(entry: any): string {
-    const lines = [
-      'BEGIN:VEVENT',
-      `UID:${entry.id}@yadavar.app`,
-      `DTSTAMP:${formatICSDate(new Date())}`,
-      `DTSTART:${formatICSDate(entry.start_at)}`,
-      `DTEND:${formatICSDate(entry.end_at)}`,
-      `SUMMARY:${escapeICS(entry.title)}`,
-    ];
+    const lines = ['BEGIN:VEVENT', `UID:${entry.id}@yadavar.app`];
+
+    if (entry.all_day) {
+      // RFC 5545 §3.6.1: all-day events use DATE values, and DTEND is
+      // exclusive — the day after the last day. A UTC timestamp here is wrong
+      // and makes Google/Apple render an all-day event at 03:30 Tehran time.
+      const startDay = formatICSDateOnly(entry.start_at);
+      const endDay = formatICSDateOnly(addOneDayIfSameOrBefore(entry.start_at, entry.end_at));
+      lines.push(`DTSTART;VALUE=DATE:${startDay}`);
+      lines.push(`DTEND;VALUE=DATE:${endDay}`);
+    } else {
+      lines.push(`DTSTART:${formatICSDate(entry.start_at)}`);
+      lines.push(`DTEND:${formatICSDate(entry.end_at)}`);
+    }
+
+    lines.push(`DTSTAMP:${formatICSDate(new Date())}`);
+    lines.push(`SUMMARY:${escapeICS(entry.title)}`);
 
     if (entry.description) {
       lines.push(`DESCRIPTION:${escapeICS(entry.description)}`);
     }
     if (entry.location) {
       lines.push(`LOCATION:${escapeICS(entry.location)}`);
-    }
-    if (entry.all_day) {
-      lines.push('X-MICROSOFT-ALLDAYEVENT:TRUE');
     }
 
     // Status: CONFIRMED for fixed, TENTATIVE for flexible
@@ -173,6 +175,26 @@ export class CalendarExportService {
  */
 function formatICSDate(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
+
+/**
+ * Format a Date as an iCalendar DATE value: YYYYMMDD (no time, no Z).
+ */
+function formatICSDateOnly(date: Date): string {
+  return date.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
+/**
+ * For all-day events DTEND is exclusive, so it must be strictly after DTSTART's
+ * day. If the stored end is the same day (or earlier), advance it by one day.
+ */
+function addOneDayIfSameOrBefore(start: Date, end: Date): Date {
+  const startDay = formatICSDateOnly(start);
+  const endDay = formatICSDateOnly(end);
+  if (endDay > startDay) return end;
+  const d = new Date(start);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d;
 }
 
 /**

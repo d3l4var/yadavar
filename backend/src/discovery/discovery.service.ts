@@ -5,6 +5,15 @@ import {
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EventBusService } from '../common/event-bus/event-bus.service';
+import { GeoService } from '../geo/geo.module';
+import { PlanningService } from '../planning/planning.service';
+import { geofilter, UserLocation } from './geofilter';
+import {
+  calculateMatchScore,
+  UserLabel,
+  UserPatterns,
+  UserCheckIn,
+} from './ranker';
 
 export interface AcceptDto {
   create_preparation_tasks?: boolean;
@@ -40,6 +49,8 @@ export class DiscoveryService {
     private prisma: PrismaService,
     private audit: AuditService,
     private events: EventBusService,
+    private geo: GeoService,
+    private planning: PlanningService,
   ) {}
 
   async listForUser(
@@ -55,6 +66,7 @@ export class DiscoveryService {
       limit?: number;
       cursor?: string;
     },
+    clientIp?: string | null,
   ) {
     const limit = Math.min(filters.limit ?? 10, 50);
     const sort = filters.sort ?? 'match_score';
@@ -76,31 +88,174 @@ export class DiscoveryService {
         : {}),
     };
 
+    // When ranking by match_score we cannot let the database decide the order,
+    // so fetch a wider candidate window and re-order in memory. The other sorts
+    // keep the cheap DB ordering + cursor pagination.
+    const ranking = sort === 'match_score' && !filters.cursor;
+    const take = ranking ? Math.min(limit * 4, 200) : limit + 1;
+
     const orderBy =
       sort === 'start_at'
         ? { start_at: 'asc' as const }
         : sort === 'price'
           ? { price: 'asc' as const }
-          : { created_at: 'desc' as const }; // match_score fallback — P3.2 will add computed sort
+          : { created_at: 'desc' as const };
 
     const rows = await this.prisma.suggested_events.findMany({
       where,
       orderBy,
-      take: limit + 1,
-      ...(filters.cursor
-        ? { cursor: { id: filters.cursor }, skip: 1 }
-        : {}),
+      take,
+      ...(filters.cursor ? { cursor: { id: filters.cursor }, skip: 1 } : {}),
     });
 
-    const hasMore = rows.length > limit;
-    const data = hasMore ? rows.slice(0, limit) : rows;
-    const nextCursor = hasMore ? data[data.length - 1]?.id : null;
+    // 1. Geofilter — only when the caller asked for a distance ceiling. Without
+    //    a resolvable user location we cannot honestly filter, so we skip it and
+    //    leave distance neutral rather than invent a point.
+    let candidates: Array<Record<string, any>> = rows as unknown as Array<
+      Record<string, any>
+    >;
+    if (filters.maxDistanceKm && filters.maxDistanceKm > 0) {
+      const userLocation = await this.resolveUserLocation(userId, clientIp);
+      if (userLocation) {
+        const geoRows = rows.map((r) => ({
+          ...r,
+          location_lat:
+            r.location_lat != null ? Number(r.location_lat) : null,
+          location_lon:
+            r.location_lon != null ? Number(r.location_lon) : null,
+        }));
+        candidates = geofilter(
+          geoRows,
+          [userLocation],
+          filters.maxDistanceKm,
+        ) as unknown as Array<Record<string, any>>;
+      }
+    }
+
+    // 2. Ranker — compute match_score + reasons and sort descending.
+    if (ranking) {
+      const ctx = await this.buildRankingContext(userId);
+      const maxPrice = filters.maxPrice ?? 10_000_000;
+      const maxDistanceKm = filters.maxDistanceKm ?? 50;
+      candidates = candidates
+        .map((r) => {
+          const { score, reasons } = calculateMatchScore({
+            event: {
+              event_type: String(r.event_type),
+              start_at: new Date(r.start_at),
+              price: r.price != null ? Number(r.price) : null,
+              discount_percent:
+                r.discount_percent != null ? Number(r.discount_percent) : null,
+              distance_km:
+                r.distance_km != null && Number.isFinite(r.distance_km)
+                  ? Number(r.distance_km)
+                  : undefined,
+            },
+            userLabels: ctx.userLabels,
+            userPatterns: ctx.patterns,
+            userCheckIn: ctx.userCheckIn,
+            maxDistanceKm,
+            maxPrice,
+          });
+          return {
+            ...r,
+            match_score: Number(score.toFixed(4)),
+            match_reasons: reasons,
+            // Mirror into discovery_metadata so the frontend type
+            // (discovery_metadata.matchScore) stays populated.
+            discovery_metadata: {
+              ...((r.discovery_metadata as Record<string, unknown>) ?? {}),
+              matchScore: Number(score.toFixed(4)),
+              reasons,
+            },
+          };
+        })
+        .sort((a, b) => (b.match_score as number) - (a.match_score as number));
+    }
+
+    const hasMore = candidates.length > limit;
+    const data = hasMore ? candidates.slice(0, limit) : candidates;
+    const nextCursor = hasMore
+      ? (data[data.length - 1]?.id as string | undefined) ?? null
+      : null;
 
     return {
       success: true,
       data,
       meta: { pagination: { cursor: nextCursor, has_more: hasMore } },
     };
+  }
+
+  /**
+   * Resolve the user's approximate location for distance filtering. Uses the
+   * geo service (IP-based, cached, falls back to the server's location on a
+   * LAN) and returns null when no coordinates are available.
+   */
+  private async resolveUserLocation(
+    userId: string,
+    clientIp?: string | null,
+  ): Promise<UserLocation | null> {
+    const user = await this.prisma.users.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
+    const located = await this.geo
+      .locate(clientIp ?? null, user?.timezone ?? null)
+      .catch(() => null);
+    if (located?.latitude == null || located?.longitude == null) return null;
+    return { lat: located.latitude, lon: located.longitude };
+  }
+
+  /**
+   * Build the ranking context (labels, behavioural patterns, today's energy)
+   * from the same sources the planning engine uses. Missing data stays neutral.
+   */
+  private async buildRankingContext(userId: string): Promise<{
+    userLabels: UserLabel[];
+    patterns: UserPatterns;
+    userCheckIn: UserCheckIn | null;
+  }> {
+    const [labels, patternsRaw, checkin, user] = await Promise.all([
+      this.prisma.labels.findMany({
+        where: { user_id: userId },
+        select: { name: true, family: true },
+      }),
+      this.planning.patterns(userId).catch(() => null),
+      this.prisma.daily_checkins.findFirst({
+        where: { user_id: userId },
+        orderBy: { local_date: 'desc' },
+        select: { energy: true },
+      }),
+      this.prisma.users.findUnique({
+        where: { id: userId },
+        select: { timezone: true },
+      }),
+    ]);
+
+    const hourBuckets = patternsRaw?.hourly?.map((b) => b.count) ?? [];
+    const dayBuckets = patternsRaw?.weekday?.map((b) => b.count) ?? [];
+    const patterns: UserPatterns = {
+      timezone: patternsRaw?.timezone ?? user?.timezone ?? 'UTC',
+      hour_buckets: hourBuckets,
+      day_buckets: dayBuckets,
+      state:
+        patternsRaw?.state === 'learned'
+          ? 'enough_history'
+          : 'not_enough_history',
+    };
+
+    const userLabels: UserLabel[] = labels.map((l) => ({
+      name: l.name,
+      family: String(l.family),
+    }));
+
+    const energy = checkin?.energy ?? null;
+    const userCheckIn: UserCheckIn | null =
+      energy === 'LOW' || energy === 'MEDIUM' || energy === 'HIGH'
+        ? { energy_level: energy }
+        : null;
+
+    return { userLabels, patterns, userCheckIn };
   }
 
   async getForUser(id: string, userId: string) {
@@ -122,7 +277,7 @@ export class DiscoveryService {
   async accept(
     suggestedEventId: string,
     userId: string,
-    dto: AcceptDto,
+    dto: AcceptDto = {},
   ): Promise<AcceptResult> {
     return this.prisma.$transaction(async (tx) => {
       // 1. Find the pending suggestion
@@ -172,7 +327,7 @@ export class DiscoveryService {
           location: suggested.location_name,
           source_entity_type: 'EVENT',
           source_entity_id: event.id,
-          origin: 'system',
+          origin: 'automation', // check constraint allows user|planning_engine|automation
         },
       });
 

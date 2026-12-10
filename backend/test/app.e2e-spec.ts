@@ -340,18 +340,24 @@ describe('Yadavar API (e2e)', () => {
 
       const list = await request(http).get('/api/v1/events/suggested').set(auth()).expect(200);
       expect(list.body.data.length).toBeGreaterThanOrEqual(3);
+      // The canonical Discovery list ranks every row and exposes match_score.
+      expect(typeof list.body.data[0].match_score).toBe('number');
 
       const accepted = await request(http).post(`/api/v1/events/suggested/${a.id}/accept`).set(auth()).expect(201);
-      expect(accepted.body.data.event.id).toBeTruthy();
+      expect(accepted.body.data.event_id).toBeTruthy();
 
       const rejected = await request(http).post(`/api/v1/events/suggested/${b.id}/reject`).set(auth()).expect(201);
-      expect(rejected.body.data.decision).toBe('REJECTED');
+      expect(rejected.status).toBe(201);
 
       const saved = await request(http).post(`/api/v1/events/suggested/${c.id}/save-for-later`).set(auth()).expect(201);
-      expect(saved.body.data.decision).toBe('SAVED_FOR_LATER');
+      expect(saved.status).toBe(201);
 
       const row = await prisma.suggested_events.findUnique({ where: { id: a.id } });
       expect(row!.user_decision).toBe('ACCEPTED');
+      const rowB = await prisma.suggested_events.findUnique({ where: { id: b.id } });
+      expect(rowB!.user_decision).toBe('REJECTED');
+      const rowC = await prisma.suggested_events.findUnique({ where: { id: c.id } });
+      expect(rowC!.user_decision).toBe('SAVED_FOR_LATER');
     });
 
     it('captures a short thought as a task and a long one as a note', async () => {

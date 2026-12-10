@@ -23,26 +23,6 @@ export class EventsController {
     return this.events.create(user.userId, body);
   }
 
-  @Get('suggested')
-  suggested(@CurrentUser() user: AuthUser) {
-    return this.events.suggested(user.userId);
-  }
-
-  @Post('suggested/:id/accept')
-  accept(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.events.decideSuggested(user.userId, id, 'ACCEPTED');
-  }
-
-  @Post('suggested/:id/reject')
-  reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.events.decideSuggested(user.userId, id, 'REJECTED');
-  }
-
-  @Post('suggested/:id/save-for-later')
-  saveForLater(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.events.decideSuggested(user.userId, id, 'SAVED_FOR_LATER');
-  }
-
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.events.get(user.userId, id);

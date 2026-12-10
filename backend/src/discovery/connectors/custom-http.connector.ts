@@ -6,6 +6,10 @@ import {
   ConnectionTestResult,
   ValidationResult,
 } from './connector.interface';
+import { assertSafeOutboundUrl, SsrfError } from './ssrf-guard';
+
+/** Hard cap on an inbound JSON payload from a custom source (bytes). */
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 /**
  * Custom HTTP Connector — Discovery Service §8.2.
@@ -26,10 +30,12 @@ export class CustomHttpConnector implements DiscoveryConnector {
       return { success: false, error: 'url is required' };
     }
     try {
-      const response = await fetch(config.url, {
+      const safeUrl = await assertSafeOutboundUrl(config.url);
+      const response = await fetch(safeUrl.toString(), {
         method: 'HEAD',
         headers: this.buildHeaders(config),
         signal: AbortSignal.timeout(10_000),
+        redirect: 'error', // no bouncing into a private host
       });
       return { success: response.ok, statusCode: response.status };
     } catch (err: any) {
@@ -41,18 +47,32 @@ export class CustomHttpConnector implements DiscoveryConnector {
     if (!config.url) {
       throw new Error('url is required');
     }
-    const url = new URL(config.url);
-    url.searchParams.set('since', since.toISOString());
+    const safeUrl = await assertSafeOutboundUrl(config.url);
+    safeUrl.searchParams.set('since', since.toISOString());
 
-    const response = await fetch(url.toString(), {
+    const response = await fetch(safeUrl.toString(), {
       headers: this.buildHeaders(config),
       signal: AbortSignal.timeout(30_000),
+      redirect: 'error',
     });
     if (!response.ok) {
       throw new Error(`fetch failed: ${response.status} ${response.statusText}`);
     }
-    const data = await response.json();
-    return Array.isArray(data) ? data : [data];
+    const declaredLength = Number(response.headers.get('content-length') ?? '0');
+    if (declaredLength > MAX_RESPONSE_BYTES) {
+      throw new SsrfError('response too large');
+    }
+    const text = await response.text();
+    if (text.length > MAX_RESPONSE_BYTES) {
+      throw new SsrfError('response too large');
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error('response is not valid JSON');
+    }
+    return Array.isArray(data) ? (data as RawEvent[]) : [data as RawEvent];
   }
 
   normalize(raw: RawEvent) {

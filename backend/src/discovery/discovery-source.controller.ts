@@ -5,11 +5,10 @@ import {
   Delete,
   Body,
   Param,
-  Req,
   UseGuards,
-  NotFoundException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { DiscoverySourceService } from './discovery-source.service';
 
 /**
@@ -25,13 +24,13 @@ export class DiscoverySourceController {
   constructor(private sources: DiscoverySourceService) {}
 
   @Get()
-  async list(@Req() req: any) {
-    return this.sources.list(req.user.id);
+  async list(@CurrentUser() user: AuthUser) {
+    return this.sources.list(user.userId);
   }
 
   @Post()
   async create(
-    @Req() req: any,
+    @CurrentUser() user: AuthUser,
     @Body() body: {
       source_id: string;
       name: string;
@@ -41,18 +40,18 @@ export class DiscoverySourceController {
       rate_limit_per_hour?: number;
     },
   ) {
-    return this.sources.create(req.user.id, body);
+    return this.sources.create(user.userId, body);
   }
 
   @Delete(':id')
-  async revoke(@Req() req: any, @Param('id') id: string) {
-    await this.sources.revoke(req.user.id, id);
+  async revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    await this.sources.revoke(user.userId, id);
     return { success: true, data: null };
   }
 
   @Post(':id/test')
-  async test(@Req() req: any, @Param('id') id: string) {
-    const result = await this.sources.testConnection(req.user.id, id);
+  async test(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const result = await this.sources.testConnection(user.userId, id);
     return { success: true, data: result };
   }
 }

@@ -72,6 +72,10 @@ import { DiscoveryModule } from './discovery/discovery.module';
     CalendarModule,
     TasksModule,
     NotesModule,
+    // Discovery owns the specific `events/suggested` routes. It must be
+    // registered before EventsModule, whose `events/:id` route would otherwise
+    // capture `suggested` as an id and 400 it.
+    DiscoveryModule,
     EventsModule,
     LabelsModule,
     RelationsModule,
@@ -85,8 +89,6 @@ import { DiscoveryModule } from './discovery/discovery.module';
     AiModule,
     // P3.1 — External Integration (Service Token, Webhook, Calendar Export)
     IntegrationsModule,
-    // P3.1 — Discovery Service (Ingestion API)
-    DiscoveryModule,
   ],
   controllers: [HealthController],
   providers: [

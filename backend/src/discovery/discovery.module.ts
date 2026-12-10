@@ -4,6 +4,8 @@ import { AuditModule } from '../audit/audit.module';
 import { EventBusModule } from '../common/event-bus/event-bus.module';
 import { PrivacyModule } from '../privacy/privacy.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { GeoModule } from '../geo/geo.module';
+import { PlanningModule } from '../planning/planning.module';
 import { IngestionService } from './ingestion.service';
 import { DiscoveryInboundController } from './discovery-inbound.controller';
 import { DiscoveryUserController } from './discovery-user.controller';
@@ -22,6 +24,8 @@ import { EventbriteConnector } from './connectors/eventbrite.connector';
     EventBusModule,
     PrivacyModule,
     IntegrationsModule,
+    GeoModule,
+    PlanningModule,
   ],
   providers: [
     IngestionService,

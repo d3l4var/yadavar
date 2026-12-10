@@ -33,6 +33,9 @@ export const NoteUpdateSchema = z.object({
   template_type: TemplateType.optional(),
   folder_id: z.string().uuid().nullable().optional(),
   privacy_level: Privacy.optional(),
+  /** Per-note AI opt-out. `privacy_level = PRIVATE` implies it, but a user may
+   *  want a readable note that is still never analysed. */
+  ai_analysis_enabled: z.boolean().optional(),
   is_pinned: z.boolean().optional(),
   label_ids: z.array(z.string().uuid()).optional(),
   scheduled_at: z.coerce.date().nullable().optional(),
@@ -170,6 +173,8 @@ export class NotesService {
           ...(dto.folder_id !== undefined ? { folder_id: dto.folder_id } : {}),
           ...(dto.privacy_level !== undefined ? { privacy_level: dto.privacy_level } : {}),
           ...(dto.privacy_level !== undefined ? { ai_analysis_enabled: dto.privacy_level !== 'PRIVATE' } : {}),
+          // An explicit opt-out wins over the privacy-derived default.
+          ...(dto.ai_analysis_enabled !== undefined ? { ai_analysis_enabled: dto.ai_analysis_enabled } : {}),
           ...(dto.is_pinned !== undefined ? { is_pinned: dto.is_pinned } : {}),
         },
       });

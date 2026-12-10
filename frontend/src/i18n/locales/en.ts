@@ -709,6 +709,22 @@ const en = {
     progress: '{{samples}} of {{needed}} tasks — not enough to see a pattern yet.',
     days: { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' },
   },
+  ai: {
+    title: 'AI',
+    hint: 'Analysis runs on this server with a local method; note text is never sent anywhere. Off by default.',
+    consent: 'Allow my notes to be analysed',
+    provider: 'Method: {{provider}} (local, no text leaves the server)',
+    enabledToast: 'AI analysis is on.',
+    disabledToast: 'AI analysis is off.',
+    noteTitle: 'Note analysis',
+    analyze: 'Analyse',
+    purge: 'Purge analyses',
+    purgedToast: 'Analyses for this note were purged.',
+    privateNote: 'A private note is never analysed.',
+    consentOff: 'Turn on AI consent in Settings to analyse notes.',
+    empty: 'There was no text to summarise.',
+    confidence: 'Confidence: {{value}}%',
+  },
   method: {
     type: {
       TIME_BLOCKING: 'Time blocking',

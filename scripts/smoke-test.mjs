@@ -371,6 +371,18 @@ async function main() {
     await call('GET', '/planning/patterns', { expect: [200] });
   });
 
+  // ---------- AI layer (P2.6) ----------
+  await step('ai', async () => {
+    const settings = await call('GET', '/ai/settings', { expect: [200] });
+    if (settings?.enabled !== false) throw new Error('AI consent must be off by default');
+    await call('PATCH', '/ai/settings', { body: { enabled: true }, expect: [200] });
+    await call('POST', `/notes/${S.noteId}/analyze`, { body: {}, expect: [200, 201] });
+    await call('GET', `/notes/${S.noteId}/analysis`, { expect: [200] });
+    // The right to be forgotten, and back to the default consent.
+    await call('DELETE', `/notes/${S.noteId}/analysis`, { expect: [200] });
+    await call('PATCH', '/ai/settings', { body: { enabled: false }, expect: [200] });
+  });
+
   // ---------- Notifications ----------
   await step('notifications', async () => {
     const n = await call('POST', '/notifications', {

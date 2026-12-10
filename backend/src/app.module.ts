@@ -25,6 +25,7 @@ import { MetricsModule } from './metrics/metrics.module';
 import { GeoModule } from './geo/geo.module';
 import { WeatherModule } from './weather/weather.module';
 import { RankingModule } from './ranking/ranking.module';
+import { AiModule } from './ai/ai.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { RankingModule } from './ranking/ranking.module';
     GeoModule,
     WeatherModule,
     RankingModule,
+    AiModule,
   ],
   controllers: [HealthController],
   providers: [

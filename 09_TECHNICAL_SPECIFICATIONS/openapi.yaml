@@ -1961,6 +1961,108 @@ paths:
                       $ref: '#/components/schemas/Disruption'
                   context:
                     $ref: '#/components/schemas/DisruptionContext'
+  /ai/settings:
+    get:
+      tags: [AI]
+      summary: تنظیمات و رضایت تحلیل هوشمند
+      operationId: getAiSettings
+      responses:
+        '200':
+          description: تنظیمات
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSettings'
+    patch:
+      tags: [AI]
+      summary: ثبت یا لغو رضایت تحلیل هوشمند
+      operationId: updateAiSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: تنظیمات جدید
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSettings'
+  /notes/{id}/analyze:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    post:
+      tags: [AI]
+      summary: تحلیل یک یادداشت (با Privacy Gate)
+      description: |
+        سه خط دفاع: تصمیم Privacy Service، خواندن متن از نمای
+        `notes_ai_processable`، و تریگر پایگاه داده. بدون رضایت یا برای یادداشت
+        PRIVATE پاسخ ۴۲۲ `PRIVACY_VIOLATION` با فیلد `reason` است.
+      operationId: analyzeNote
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                analysis_type:
+                  type: string
+                  enum: [SUMMARY, SUGGESTED_LABELS, SUGGESTED_ACTIONS]
+      responses:
+        '201':
+          description: تحلیل ذخیره شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAnalysis'
+        '422':
+          description: رد سیاست حریم خصوصی (NO_CONSENT / NOTE_PRIVATE / NOTE_OPT_OUT / NOTE_ARCHIVED)
+  /notes/{id}/analysis:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    get:
+      tags: [AI]
+      summary: تحلیل‌های ذخیره‌شدهٔ یادداشت
+      operationId: listNoteAnalysis
+      responses:
+        '200':
+          description: فهرست تحلیل‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AiAnalysis'
+    delete:
+      tags: [AI]
+      summary: پاک‌سازی تحلیل‌های یادداشت (حق فراموشی)
+      operationId: purgeNoteAnalysis
+      responses:
+        '200':
+          description: تعداد حذف‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      deleted:
+                        type: integer
   /planning/recovery:
     post:
       tags: [Planning]
@@ -2446,6 +2548,38 @@ components:
               end:
                 type: string
                 format: date-time
+    AiSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        provider:
+          type: string
+          example: local-extractive
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    AiAnalysis:
+      type: object
+      properties:
+        analysis_id:
+          type: string
+          format: uuid
+        analysis_type:
+          type: string
+          enum: [SUMMARY, SUGGESTED_LABELS, SUGGESTED_ACTIONS, SEMANTIC_INDEX]
+        result:
+          type: object
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        provider:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     RecoveryProposal:
       type: object
       required: [reason, disruptions, context]
@@ -3309,6 +3443,9 @@ components:
           nullable: true
         privacy_level:
           $ref: '#/components/schemas/PrivacyLevel'
+        ai_analysis_enabled:
+          type: boolean
+          description: انصراف هر یادداشت از تحلیل AI (مستقل از privacy_level).
         is_pinned:
           type: boolean
     ConvertToTaskRequest:

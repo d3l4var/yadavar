@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE, errorMessage, get, patch, post } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
+import AiSettingsCard from '../components/AiSettingsCard';
 import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
@@ -323,6 +324,10 @@ export default function Settings() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <AppearanceSettings />
         <LanguageSettings />
+      </div>
+
+      <div className="mt-4">
+        <AiSettingsCard />
       </div>
 
       <section className="card mt-4 p-5">

@@ -12,6 +12,7 @@ import {
   Paperclip,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -72,6 +73,7 @@ export default function Notes() {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleForm, setScheduleForm] = useState({ task_title: '', calendar_id: '', start_at: '', end_at: '' });
   const fileRef = useRef<HTMLInputElement>(null);
+  const [aiSummary, setAiSummary] = useState<{ summary: string; confidence: number } | null>(null);
 
   const notes = useQuery({
     queryKey: ['notes', folderId],
@@ -170,6 +172,28 @@ export default function Notes() {
       void invalidate();
       setSelectedId(null);
       notify(t('notes.deletedToast'), 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // P2.6 — analysis is offered only when consent is on; the API refuses anyway,
+  // but a button that always fails is not a feature.
+  const aiSettings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<{ enabled: boolean }>('/ai/settings') });
+
+  const analyze = useMutation({
+    mutationFn: () => post<{ result: { summary: string }; confidence: number }>(`/notes/${selectedId}/analyze`, {}),
+    onSuccess: (result) => {
+      setAiSummary({ summary: result.result.summary ?? '', confidence: result.confidence });
+      void queryClient.invalidateQueries({ queryKey: ['note-analysis', selectedId] });
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const purgeAnalysis = useMutation({
+    mutationFn: () => del(`/notes/${selectedId}/analysis`),
+    onSuccess: () => {
+      setAiSummary(null);
+      notify(t('ai.purgedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -525,6 +549,48 @@ export default function Notes() {
                   </button>
                 </div>
               </div>
+
+              <section className="border-t border-ink-100 pt-3" data-testid="note-ai">
+                <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">
+                  <Sparkles size={14} /> {t('ai.noteTitle')}
+                </h3>
+                {draft.privacy_level === 'PRIVATE' ? (
+                  <p className="text-[11px] leading-5 text-ink-500">{t('ai.privateNote')}</p>
+                ) : !aiSettings.data?.enabled ? (
+                  <p className="text-[11px] leading-5 text-ink-500">{t('ai.consentOff')}</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        className="btn-soft px-3 py-1 text-xs"
+                        onClick={() => analyze.mutate()}
+                        disabled={analyze.isPending}
+                        type="button"
+                        data-testid="analyze-note"
+                      >
+                        <Sparkles size={13} /> {t('ai.analyze')}
+                      </button>
+                      {(aiSummary || analyze.isPending) && (
+                        <button
+                          className="btn-ghost px-2 py-1 text-[11px]"
+                          onClick={() => purgeAnalysis.mutate()}
+                          disabled={purgeAnalysis.isPending}
+                          type="button"
+                          data-testid="purge-analysis"
+                        >
+                          {t('ai.purge')}
+                        </button>
+                      )}
+                    </div>
+                    {aiSummary && (
+                      <div className="mt-2 rounded-lg bg-ink-50 p-2.5 text-[11px] leading-5 text-ink-600" data-testid="ai-summary">
+                        <p>{aiSummary.summary || t('ai.empty')}</p>
+                        <p className="mt-1 text-ink-400">{t('ai.confidence', { value: Math.round(aiSummary.confidence * 100) })}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
 
               <section className="border-t border-ink-100 pt-3">
                 <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">

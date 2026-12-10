@@ -1867,9 +1867,14 @@ paths:
       tags: [Planning]
       summary: رد Change Set (بدون پیامد)
       operationId: rejectChangeSet
+      description: |
+        **تصمیم یک‌باره:** رد کردن فقط روی مجموعهٔ تصمیم‌نگرفته اعمال می‌شود.
+        مجموعهٔ اعمال‌شده یا قبلاً رد‌شده ۴۰۹ می‌گیرد و تاریخچه‌اش بازنویسی نمی‌شود.
       responses:
         '200':
           description: رد شد
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
   /planning/change-sets/{id}/apply-auto:
     parameters:
       - $ref: '#/components/parameters/changeSetId'
@@ -1893,6 +1898,83 @@ paths:
           description: بازگردانی شد
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /planning/disruptions:
+    get:
+      tags: [Planning]
+      summary: اختلال‌های برنامهٔ امروز
+      description: |
+        **تشخیص هرگز چیزی را تغییر نمی‌دهد.** چهار نوع اختلال گزارش می‌شود:
+        `OVERDUE_TASKS`، `MISSED_BLOCK`، `CAPACITY_DROP`، `UNPLANNED_TIME`.
+        کارهای پایانی گزارش نمی‌شوند و بلوک خالی «از دست رفته» حساب نمی‌شود.
+        `message_key` کلید i18n است؛ کلاینت هرگز `kind` خام را نمایش نمی‌دهد.
+      operationId: listDisruptions
+      responses:
+        '200':
+          description: فهرست اختلال‌ها با بستر محاسبه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  disruptions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Disruption'
+                  context:
+                    $ref: '#/components/schemas/DisruptionContext'
+  /planning/recovery:
+    post:
+      tags: [Planning]
+      summary: پیشنهاد بازسازی روز (Change Set با PENDING_USER)
+      description: |
+        وظایف رتبه‌بندی‌شده در **پنجره‌های آزاد واقعی** جای می‌گیرند؛ وظیفه‌ای که
+        جا نمی‌شود رد می‌شود، نه فشرده. خروجی همیشه یک Change Set با
+        `status: PENDING_USER` است — بازسازی روز تصمیم انسان می‌خواهد.
+        پاسخ **همان شکل** `GET /planning/change-sets/{id}` است (`changes[]`).
+      operationId: proposeRecovery
+      responses:
+        '201':
+          description: پیشنهاد ساخته شد (یا دلیلی که نشد)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryProposal'
+  /planning/change-sets:
+    get:
+      tags: [Planning]
+      summary: فهرست Change Setهای کاربر
+      operationId: listChangeSets
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ChangeSetStatus'
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChangeSet'
+  /planning/change-sets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/changeSetId'
+    get:
+      tags: [Planning]
+      summary: یک Change Set با آیتم‌ها
+      operationId: getChangeSet
+      responses:
+        '200':
+          description: Change Set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeSet'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /planning/context:
     get:
       tags: [Planning]
@@ -2212,6 +2294,65 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    Disruption:
+      type: object
+      required: [kind, severity, message_key, detail]
+      properties:
+        kind:
+          type: string
+          enum: [OVERDUE_TASKS, MISSED_BLOCK, CAPACITY_DROP, UNPLANNED_TIME]
+        severity:
+          type: string
+          enum: [low, medium, high]
+        message_key:
+          type: string
+          description: کلید i18n؛ همهٔ زبان‌ها باید آن را داشته باشند
+          example: disruption.overdue
+        detail:
+          type: object
+          additionalProperties: true
+    DisruptionContext:
+      type: object
+      properties:
+        now:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+        local_date:
+          type: string
+          format: date
+        capacity:
+          type: object
+          additionalProperties: true
+        free_windows:
+          type: array
+          items:
+            type: object
+            properties:
+              start:
+                type: string
+                format: date-time
+              end:
+                type: string
+                format: date-time
+    RecoveryProposal:
+      type: object
+      required: [reason, disruptions, context]
+      properties:
+        reason:
+          type: string
+          enum: [proposed, nothing_to_recover, no_free_time, nothing_fits]
+        change_set:
+          allOf:
+            - $ref: '#/components/schemas/ChangeSet'
+          nullable: true
+        disruptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Disruption'
+        context:
+          $ref: '#/components/schemas/DisruptionContext'
     # ---------- Envelopes ----------
     PaginationMeta:
       type: object

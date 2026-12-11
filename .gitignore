@@ -34,3 +34,7 @@ frontend/.playwright/
 
 # playwright auth state (contains JWTs)
 frontend/e2e/.auth/
+
+# eslint cache
+.eslintcache
+backend/.eslintcache

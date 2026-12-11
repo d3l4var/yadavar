@@ -64,6 +64,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint
+        run: npm run lint
+
       - name: OpenAPI coverage (every served route is in the contract)
         run: node ../scripts/check-openapi-coverage.mjs
 

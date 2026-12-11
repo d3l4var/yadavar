@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Delete, Query, Res, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { CalendarExportService } from './calendar-export.service';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';

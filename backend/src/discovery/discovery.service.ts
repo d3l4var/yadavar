@@ -7,7 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { EventBusService } from '../common/event-bus/event-bus.service';
 import { GeoService } from '../geo/geo.module';
 import { PlanningService } from '../planning/planning.service';
-import { geofilter, UserLocation } from './geofilter';
+import { geofilter, minDistance, UserLocation } from './geofilter';
 import {
   calculateMatchScore,
   UserLabel,
@@ -43,6 +43,26 @@ export interface AcceptResult {
  * merge inside the updateMany's data payload using Prisma's JSON merge
  * syntax, not a separate read-then-write.
  */
+/**
+ * A suggested-event row plus the fields this service attaches while ranking.
+ * The row comes from Prisma; `distance_km`, `match_score` and `match_reasons`
+ * are added here, and `discovery_metadata` is rewritten with the score mirrored
+ * into it for the client.
+ */
+export interface DiscoveryRow {
+  id: string;
+  event_type: string;
+  start_at: Date;
+  price: number | null;
+  discount_percent: number | null;
+  location_lat: number | null;
+  location_lon: number | null;
+  discovery_metadata: Record<string, unknown> | null;
+  distance_km?: number | null;
+  match_score?: number;
+  match_reasons?: string[];
+}
+
 @Injectable()
 export class DiscoveryService {
   constructor(
@@ -71,13 +91,21 @@ export class DiscoveryService {
     const limit = Math.min(filters.limit ?? 10, 50);
     const sort = filters.sort ?? 'match_score';
 
+    // Distance is needed for the distance sort as well as for the ceiling, and
+    // the answer must be the same in both cases.
+    const wantsDistance = sort === 'distance' || (filters.maxDistanceKm ?? 0) > 0;
+    const userLocation = wantsDistance ? await this.resolveUserLocation(userId, clientIp) : null;
+    const distanceApplied = userLocation !== null;
+
     const where = {
       user_id: userId,
       user_decision: 'PENDING' as const,
       // The column is an enum; the filter arrives as a plain string.
       ...(filters.eventType ? { event_type: filters.eventType as never } : {}),
       ...(filters.hasDiscount ? { discount_percent: { gt: 0 } } : {}),
-      ...(filters.maxPrice ? { price: { lte: filters.maxPrice } } : {}),
+      // `maxPrice: 0` is a real filter ("free events only"); a truthy check
+      // silently dropped it.
+      ...(filters.maxPrice !== undefined ? { price: { lte: filters.maxPrice } } : {}),
       ...(filters.dateFrom || filters.dateTo
         ? {
             start_at: {
@@ -88,11 +116,13 @@ export class DiscoveryService {
         : {}),
     };
 
-    // When ranking by match_score we cannot let the database decide the order,
-    // so fetch a wider candidate window and re-order in memory. The other sorts
-    // keep the cheap DB ordering + cursor pagination.
-    const ranking = sort === 'match_score' && !filters.cursor;
-    const take = ranking ? Math.min(limit * 4, 200) : limit + 1;
+    // match_score and distance are computed here, so the database cannot order
+    // them and a database cursor cannot continue them. Those sorts fetch one
+    // bounded window, rank it, and paginate by position *inside the ranked
+    // list* — otherwise page 2 is ordered differently from page 1 and the client
+    // sees duplicates and gaps.
+    const inMemorySort = sort === 'match_score' || sort === 'distance';
+    const take = inMemorySort ? Math.min(limit * 4, 200) : limit + 1;
 
     const orderBy =
       sort === 'start_at'
@@ -105,35 +135,47 @@ export class DiscoveryService {
       where,
       orderBy,
       take,
-      ...(filters.cursor ? { cursor: { id: filters.cursor }, skip: 1 } : {}),
+      ...(filters.cursor && !inMemorySort ? { cursor: { id: filters.cursor }, skip: 1 } : {}),
     });
 
-    // 1. Geofilter — only when the caller asked for a distance ceiling. Without
-    //    a resolvable user location we cannot honestly filter, so we skip it and
-    //    leave distance neutral rather than invent a point.
-    let candidates: Array<Record<string, any>> = rows as unknown as Array<
-      Record<string, any>
-    >;
-    if (filters.maxDistanceKm && filters.maxDistanceKm > 0) {
-      const userLocation = await this.resolveUserLocation(userId, clientIp);
-      if (userLocation) {
-        const geoRows = rows.map((r) => ({
-          ...r,
-          location_lat:
-            r.location_lat != null ? Number(r.location_lat) : null,
-          location_lon:
-            r.location_lon != null ? Number(r.location_lon) : null,
-        }));
+    let candidates = rows as unknown as DiscoveryRow[];
+
+    // 1. Distance — computed once, used by both the ceiling and the sort. Without
+    //    a resolvable user location we cannot honestly filter or sort, so we
+    //    leave distance neutral and say so in `meta.distance` rather than
+    //    inventing a point.
+    if (distanceApplied && userLocation) {
+      const geoRows = candidates.map((r) => ({
+        ...r,
+        location_lat: r.location_lat != null ? Number(r.location_lat) : null,
+        location_lon: r.location_lon != null ? Number(r.location_lon) : null,
+      }));
+      if ((filters.maxDistanceKm ?? 0) > 0) {
         candidates = geofilter(
           geoRows,
           [userLocation],
-          filters.maxDistanceKm,
-        ) as unknown as Array<Record<string, any>>;
+          filters.maxDistanceKm as number,
+        ) as unknown as DiscoveryRow[];
+      } else {
+        // sort=distance without a ceiling: the distance still has to be known.
+        candidates = geoRows.map((r) => {
+          const point =
+            r.location_lat != null && r.location_lon != null
+              ? { lat: r.location_lat, lon: r.location_lon }
+              : null;
+          const distance = minDistance(point, [userLocation]);
+          return {
+            ...r,
+            distance_km: Number.isFinite(distance)
+              ? Number(distance.toFixed(2))
+              : null,
+          };
+        });
       }
     }
 
-    // 2. Ranker — compute match_score + reasons and sort descending.
-    if (ranking) {
+    // 2. Ranker — compute match_score + reasons, then order by the requested key.
+    if (inMemorySort) {
       const ctx = await this.buildRankingContext(userId);
       const maxPrice = filters.maxPrice ?? 10_000_000;
       const maxDistanceKm = filters.maxDistanceKm ?? 50;
@@ -170,7 +212,31 @@ export class DiscoveryService {
             },
           };
         })
-        .sort((a, b) => (b.match_score as number) - (a.match_score as number));
+        .sort((a, b) => {
+          if (sort === 'distance') {
+            // Nearest first; an event without coordinates is last, never first.
+            const da = typeof a.distance_km === 'number' ? a.distance_km : Infinity;
+            const db = typeof b.distance_km === 'number' ? b.distance_km : Infinity;
+            if (da !== db) return da - db;
+          }
+          return (b.match_score as number) - (a.match_score as number);
+        });
+    }
+
+    // 3. Cursor inside the ranked list. A database cursor cannot continue an
+    //    in-memory order, so the page boundary is the position of the cursor id.
+    let windowExhausted = false;
+    if (inMemorySort && filters.cursor) {
+      const index = candidates.findIndex((r) => r.id === filters.cursor);
+      if (index >= 0) {
+        candidates = candidates.slice(index + 1);
+      } else {
+        // The cursor is outside this window (it was created by a different
+        // filter or window). Ending the page is honest; restarting would
+        // duplicate rows the client already has.
+        candidates = [];
+        windowExhausted = true;
+      }
     }
 
     const hasMore = candidates.length > limit;
@@ -182,7 +248,18 @@ export class DiscoveryService {
     return {
       success: true,
       data,
-      meta: { pagination: { cursor: nextCursor, has_more: hasMore } },
+      meta: {
+        pagination: { cursor: nextCursor, has_more: hasMore },
+        sort,
+        distance: {
+          requested: wantsDistance,
+          applied: distanceApplied,
+          ...(wantsDistance && !distanceApplied
+            ? { reason: 'NO_USER_LOCATION' }
+            : {}),
+        },
+        ...(windowExhausted ? { window_exhausted: true } : {}),
+      },
     };
   }
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CryptoService } from '../common/crypto/crypto.service';
@@ -6,6 +6,9 @@ import { AppError } from '../common/http/app-error';
 import { canProcess, denyMessage } from './privacy';
 import { AiAuditService } from './audit.service';
 import { LocalExtractiveProvider, type AiProvider, type AnalysisType } from './provider';
+import { AiOrchestratorService } from './registry/orchestrator.service';
+import { ModelCapabilityRegistryService } from './registry/registry.service';
+import { dataClassForNote, type AiCapability } from './registry/resolver';
 
 /**
  * P2.6 — the AI layer, on top of the three defences that already existed.
@@ -16,12 +19,15 @@ import { LocalExtractiveProvider, type AiProvider, type AnalysisType } from './p
  */
 @Injectable()
 export class AiService {
+  private readonly logger = new Logger(AiService.name);
   private readonly provider: AiProvider = new LocalExtractiveProvider();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly audit: AiAuditService,
+    private readonly orchestrator: AiOrchestratorService,
+    private readonly registry: ModelCapabilityRegistryService,
   ) {}
 
   /** Consent lives in `users.preferences.ai`; absent means off. */
@@ -29,9 +35,14 @@ export class AiService {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { preferences: true } });
     if (!user) throw AppError.notFound('User', userId);
     const ai = ((user.preferences as Record<string, unknown> | null)?.ai ?? {}) as { enabled?: boolean; updated_at?: string };
+    // PS1 — the settings view reports what the registry would actually pick, so
+    // "which model sees my notes?" is answered by the catalogue and not by a
+    // constant in this file. An empty catalogue falls back to the built-in name.
+    const selected = await this.describeSelection();
     return {
       enabled: ai.enabled === true,
-      provider: this.provider.name,
+      provider: selected.provider,
+      model: selected.model,
       updated_at: ai.updated_at ?? null,
     };
   }
@@ -101,24 +112,78 @@ export class AiService {
       metadata: { analysis_type: type, provider: this.provider.name },
     });
 
-    const output = this.provider.analyze({ text: row.content, title: row.title, type });
+    const invocation = await this.invoke(userId, type, note.privacy_level, row.content, row.title);
     const saved = await this.prisma.note_ai_analysis.create({
       data: {
         note_id: noteId,
         analysis_type: type,
-        result: output.result as Prisma.InputJsonValue,
-        confidence: output.confidence,
+        result: invocation.result as Prisma.InputJsonValue,
+        confidence: invocation.confidence,
       },
     });
 
     return {
       analysis_id: saved.id,
       analysis_type: type,
-      result: output.result,
-      confidence: output.confidence,
-      provider: this.provider.name,
+      result: invocation.result,
+      confidence: invocation.confidence,
+      provider: invocation.provider,
+      model: invocation.model,
       created_at: saved.created_at,
     };
+  }
+
+  /**
+   * PS1 — the single call site. The capability and the data class are the whole
+   * input: which model answers, whether it may leave the machine and what it
+   * costs are the registry's business, not this service's.
+   */
+  private async invoke(
+    userId: string,
+    type: AnalysisType,
+    privacyLevel: string,
+    text: string,
+    title: string | null,
+  ): Promise<{ result: Record<string, unknown>; confidence: number; provider: string; model: string }> {
+    try {
+      const run = await this.orchestrator.run(userId, {
+        capability: type as AiCapability,
+        data_class: dataClassForNote(privacyLevel),
+        input: { text, title },
+      });
+      return { result: run.output, confidence: run.confidence, provider: run.provider_code, model: run.model_code };
+    } catch (error) {
+      // A catalogue that cannot answer at all (database not migrated yet, no
+      // plan configured) must not take the feature down. The built-in provider
+      // is the same code the local adapter wraps, so the fallback is behaviour-
+      // preserving — and it is logged, because it means the registry is broken.
+      //
+      // The fallback is deliberately narrow: a model that *was* selected and
+      // then failed (no adapter, provider error, timeout) must surface, not be
+      // silently replaced by a different model. Found by the entitlement probe,
+      // which turned a 503 into a 201 from the wrong model.
+      const registryUnavailable =
+        error instanceof AppError &&
+        error.code === 'MODEL_UNAVAILABLE' &&
+        ['NO_CAPABLE_MODEL', 'NO_PLAN'].includes(String((error.details ?? {}).reason));
+      if (registryUnavailable) {
+        this.logger.warn(`model registry unavailable (${JSON.stringify(error.details)}); using the built-in provider`);
+        const output = this.provider.analyze({ text, title, type });
+        return { result: output.result, confidence: output.confidence, provider: this.provider.name, model: 'builtin' };
+      }
+      throw error;
+    }
+  }
+
+  /** The model the registry would pick for a summary — used by the settings view. */
+  private async describeSelection(): Promise<{ provider: string; model: string }> {
+    try {
+      const [chosen] = await this.registry.candidatesFor('SUMMARY', 'PUBLIC');
+      if (chosen) return { provider: chosen.provider_code, model: chosen.model_code };
+    } catch {
+      // An unreadable catalogue is not an error for a settings read.
+    }
+    return { provider: this.provider.name, model: 'builtin' };
   }
 
   async listAnalysis(userId: string, noteId: string) {

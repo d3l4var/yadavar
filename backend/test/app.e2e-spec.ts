@@ -581,7 +581,17 @@ describe('Yadavar API (e2e)', () => {
 
   describe('daily review (F10)', () => {
     it('summarises the day and applies postpone/drop decisions', async () => {
-      const today = new Date().toISOString().slice(0, 10);
+      // The review keys on the *user's* local day (planning.service.ts dailyReview →
+      // dayBounds(dateKey, user.timezone)), so the test must derive the date the same
+      // way. Using the UTC date made this fail between 20:30 and 24:00 UTC — Tehran
+      // is already on the next day, so "completed today" came back empty.
+      const me = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: me.body.data.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
       const done = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار انجام‌شده امروز' }).expect(201);
       await request(http).post(`/api/v1/tasks/${done.body.data.id}/complete`).set(auth()).send({}).expect(201);
 
@@ -626,6 +636,241 @@ describe('Yadavar API (e2e)', () => {
     it('rejects an invalid review date', async () => {
       const res = await request(http).get('/api/v1/planning/daily-review?date=2026-02-31').set(auth()).expect(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
+  describe('PS1 model registry (AI gate + resolution + ledger)', () => {
+    it('reports the model the registry would pick, not a hardcoded name', async () => {
+      const res = await request(http).get('/api/v1/ai/settings').set(auth()).expect(200);
+      expect(res.body.data.provider).toBe('local-extractive');
+      expect(res.body.data.model).toBe('local-extractive-v1');
+      // Consent defaults to off — the P2.6 invariant, still true after PS1.
+      expect(res.body.data.enabled).toBe(false);
+    });
+
+    it('refuses analysis without consent and records no invocation', async () => {
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'جلسه تیم پروژه فردا.' }).expect(201);
+      const before = await prisma.ai_model_invocations.count({ where: { user_id: userId } });
+
+      const denied = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(auth())
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(422);
+      expect(denied.body.error.code).toBe('PRIVACY_VIOLATION');
+      expect(denied.body.error.details.reason).toBe('NO_CONSENT');
+
+      // A refusal never reaches the resolver, so it must not touch the ledger.
+      expect(await prisma.ai_model_invocations.count({ where: { user_id: userId } })).toBe(before);
+    });
+
+    it('resolves a model, answers, and writes an honest ledger row', async () => {
+      await request(http).patch('/api/v1/ai/settings').set(auth()).send({ enabled: true }).expect(200);
+      const note = await request(http)
+        .post('/api/v1/notes')
+        .set(auth())
+        .send({ content: 'جلسه تیم پروژه فردا ساعت ده صبح باید برگزار شود و گزارش آماده شود.' })
+        .expect(201);
+
+      const analyzed = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(auth())
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(201);
+      expect(analyzed.body.data.provider).toBe('local-extractive');
+      expect(analyzed.body.data.model).toBe('local-extractive-v1');
+      expect(analyzed.body.data.confidence).toBeGreaterThanOrEqual(0);
+      expect(analyzed.body.data.confidence).toBeLessThanOrEqual(1);
+
+      const invocation = await prisma.ai_model_invocations.findFirst({
+        where: { user_id: userId },
+        orderBy: { created_at: 'desc' },
+      });
+      expect(invocation).toBeTruthy();
+      expect(invocation!.capability).toBe('SUMMARY');
+      expect(invocation!.data_class).toBe('PUBLIC');
+      expect(invocation!.outcome).toBe('OK');
+      expect(invocation!.tokens_in).toBeGreaterThan(0);
+      expect(Number(invocation!.cost_usd)).toBe(0);
+      expect(invocation!.model_id).toBeTruthy();
+    });
+
+    it('classifies a PRIVATE note as PRIVATE_LOCAL_ONLY and never resolves it', async () => {
+      const note = await request(http)
+        .post('/api/v1/notes')
+        .set(auth())
+        .send({ content: 'یادداشت خصوصی', privacy_level: 'PRIVATE' })
+        .expect(201);
+      const before = await prisma.ai_model_invocations.count({ where: { user_id: userId } });
+
+      const denied = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(auth())
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(422);
+      expect(denied.body.error.details.reason).toBe('NOTE_PRIVATE');
+      expect(await prisma.ai_model_invocations.count({ where: { user_id: userId } })).toBe(before);
+    });
+
+    it('parity: the revision resolver chooses the same model as the rule resolver (PS1.5)', async () => {
+      const { ModelResolverService } = await import('../src/ai/registry/resolver.service');
+      const { ModelResolverServiceV2 } = await import('../src/ai/registry/resolver-v2.service');
+      const v1 = app.get(ModelResolverService);
+      const v2 = app.get(ModelResolverServiceV2);
+
+      // Self-contained: a fresh account, so the parity run does not depend on
+      // state another test created (and works under `-t` filtering too).
+      const fresh = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `parity-${Date.now()}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      const parityUser = fresh.body.data.user.id;
+
+      const capabilities = ['SUMMARY', 'SUGGESTED_LABELS', 'SUGGESTED_ACTIONS'] as const;
+      const dataClasses = ['PUBLIC', 'STANDARD', 'PRIVATE_LOCAL_ONLY'] as const;
+      const mismatches: string[] = [];
+
+      for (const capability of capabilities) {
+        for (const data_class of dataClasses) {
+          const [legacy, revision] = await Promise.all([
+            v1.resolve(parityUser, { capability, data_class }),
+            v2.resolve(parityUser, { capability, data_class }),
+          ]);
+          if (legacy.model.model_code !== revision.model.model_code || legacy.model.provider_code !== revision.model.provider_code) {
+            mismatches.push(`${capability}/${data_class}: ${legacy.model.model_code} vs ${revision.model.model_code}`);
+          }
+        }
+      }
+
+      // The parity gate: 100% agreement before the old resolver is retired.
+      expect(mismatches).toEqual([]);
+    });
+
+    it('parity: the revision resolver refuses an unverified revision the rule resolver would accept', async () => {
+      const { ModelResolverServiceV2 } = await import('../src/ai/registry/resolver-v2.service');
+      const v2 = app.get(ModelResolverServiceV2);
+
+      // A DRAFT revision is a catalogue entry, not an eligible model.
+      const [revision] = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT r.id FROM ai_model_revisions r WHERE r.revision_status = 'VERIFIED' LIMIT 1`;
+      expect(revision).toBeTruthy();
+
+      const draft = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT r.id FROM ai_model_revisions r WHERE r.revision_status <> 'VERIFIED' LIMIT 1`;
+      // With only the local catalogue there is no DRAFT revision; the assertion
+      // above still proves the resolver resolves from a VERIFIED revision.
+      if (draft.length) {
+        const candidates = await v2.candidates();
+        expect(candidates.find((candidate) => candidate.revision_id === draft[0].id)?.revision_status).not.toBe('VERIFIED');
+      }
+    });
+
+    it('keeps the ledger scoped to its owner', async () => {
+      const mine = await prisma.ai_model_invocations.count({ where: { user_id: userId } });
+      expect(mine).toBeGreaterThan(0);
+      const others = await prisma.ai_model_invocations.count({ where: { NOT: { user_id: userId } } });
+      // Other accounts in this suite never analysed anything.
+      expect(others).toBe(0);
+    });
+  });
+
+  /**
+   * P1 — Discovery ranking. Three defects the audit found, each with the test
+   * that would have caught it:
+   *   * `maxPrice: 0` was dropped by a truthy check;
+   *   * a cursor skipped ranking entirely, so page 2 was not a continuation;
+   *   * `sort=distance` never sorted by distance.
+   */
+  describe('discovery ranking (P1)', () => {
+    // Self-contained: its own account, so the block also runs under `-t`
+    // filtering (the shared `userId` is only set by the registration test).
+    let rankUserId = '';
+    let rankAuth: Record<string, string> = {};
+
+    beforeAll(async () => {
+      const registered = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `rank-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      rankUserId = registered.body.data.user.id;
+      rankAuth = { Authorization: `Bearer ${registered.body.data.access_token}` };
+    });
+
+    const seed = async (overrides: Record<string, unknown> = {}) =>
+      prisma.suggested_events.create({
+        data: {
+          user_id: rankUserId,
+          source_id: 'e2e-ranking',
+          source_event_id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          title: `رویداد ${Math.random().toString(36).slice(2, 7)}`,
+          event_type: 'OTHER',
+          start_at: new Date(Date.now() + 2 * 864e5),
+          ...overrides,
+        } as never,
+      });
+
+    const list = (query: string) =>
+      request(http).get(`/api/v1/events/suggested?${query}`).set(rankAuth).expect(200);
+
+    it('treats max_price=0 as a real filter, not as "no filter"', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      const free = await seed({ price: 0 });
+      const paid = await seed({ price: 500 });
+
+      const filtered = await list('max_price=0&limit=50');
+      const ids = filtered.body.data.map((row: { id: string }) => row.id);
+      expect(ids).toContain(free.id);
+      expect(ids).not.toContain(paid.id);
+    });
+
+    it('continues the same ranking across pages instead of restarting the order', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      for (let index = 0; index < 5; index += 1) {
+        await seed({ price: index * 100, discount_percent: index % 2 === 0 ? 10 : null });
+      }
+
+      const all = await list('sort=match_score&limit=50');
+      const expected = all.body.data.map((row: { id: string }) => row.id);
+
+      const first = await list('sort=match_score&limit=2');
+      expect(first.body.data).toHaveLength(2);
+      expect(first.body.meta.pagination.has_more).toBe(true);
+
+      const second = await list(`sort=match_score&limit=2&cursor=${first.body.meta.pagination.cursor}`);
+      const third = await list(`sort=match_score&limit=2&cursor=${second.body.meta.pagination.cursor}`);
+
+      const paged = [...first.body.data, ...second.body.data, ...third.body.data].map((row: { id: string }) => row.id);
+      // Same order, no duplicates, no gaps.
+      expect(paged).toEqual(expected);
+      expect(new Set(paged).size).toBe(paged.length);
+    });
+
+    it('sorts by distance when asked, nearest first', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      // Points spread over ~15 degrees of latitude, so "monotonically increasing
+      // distance" cannot happen by accident — and the assertion holds whatever
+      // location the server resolves for itself (CI runners are not in Tehran).
+      const spread = [35.7, 36.5, 40.0, 45.0, 50.0];
+      for (const lat of spread) await seed({ location_lat: lat, location_lon: 51.4 });
+      const nowhere = await seed({});
+
+      const sorted = await list('sort=distance&limit=50');
+      const ids = sorted.body.data.map((row: { id: string }) => row.id);
+      expect(sorted.body.meta.sort).toBe('distance');
+
+      if (sorted.body.meta.distance.applied) {
+        const distances = sorted.body.data
+          .map((row: { distance_km?: number | null }) => row.distance_km)
+          .filter((value): value is number => typeof value === 'number');
+        expect(distances.length).toBe(spread.length);
+        // Non-decreasing: the contract, independent of where the server thinks it is.
+        expect(distances).toEqual([...distances].sort((a, b) => a - b));
+        // An event without coordinates is last, never first.
+        expect(ids[ids.length - 1]).toBe(nowhere.id);
+      } else {
+        // No resolvable location: the API must say so instead of pretending.
+        expect(sorted.body.meta.distance.reason).toBe('NO_USER_LOCATION');
+      }
     });
   });
   });

@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from 'express';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { Logger } from '@nestjs/common';
@@ -15,7 +16,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: false });
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   // API4 (Unrestricted Resource Consumption): cap request handling at 10s.
-  app.use((_req: any, res: any, next: () => void) => {
+  app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setTimeout(10_000, () => {
       if (!res.headersSent) res.status(503).json({ success: false, error: { code: 'TIMEOUT', message: 'Request timed out', details: null } });
     });

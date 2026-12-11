@@ -33,10 +33,24 @@ const entry = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** The outbox is where a failed insert goes instead of being dropped. */
+const fakeOutbox = () => {
+  const queued: unknown[] = [];
+  return {
+    queued,
+    enqueue: jest.fn(async (payload: unknown) => {
+      queued.push(payload);
+      return true;
+    }),
+  };
+};
+
+const outbox = fakeOutbox();
+
 describe('AiAuditService', () => {
   it('records an access with explicit defaults', async () => {
     const prisma = fakePrisma();
-    const service = new AiAuditService(prisma as never, new AiEventBus());
+    const service = new AiAuditService(prisma as never, new AiEventBus(), outbox as never);
 
     await service.record(entry());
 
@@ -49,9 +63,22 @@ describe('AiAuditService', () => {
 
   it('never throws when the write fails — the request matters more', async () => {
     const prisma = fakePrisma({ failCreate: true });
-    const service = new AiAuditService(prisma as never, new AiEventBus());
+    const queue = fakeOutbox();
+    const service = new AiAuditService(prisma as never, new AiEventBus(), queue as never);
 
     await expect(service.record(entry())).resolves.toBeUndefined();
+    // …and the record is not lost: it is queued for the dispatcher.
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    expect(queue.queued[0]).toMatchObject({ target_entity: 'notes', action: 'READ' });
+  });
+
+  it('does not queue anything when the write succeeds', async () => {
+    const prisma = fakePrisma();
+    const queue = fakeOutbox();
+    const service = new AiAuditService(prisma as never, new AiEventBus(), queue as never);
+
+    await service.record(entry());
+    expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
   it('publishes the access on the internal bus', async () => {
@@ -61,7 +88,7 @@ describe('AiAuditService', () => {
     bus.subscribe('ai.access', (event) => {
       seen.push(event);
     });
-    const service = new AiAuditService(prisma as never, bus);
+    const service = new AiAuditService(prisma as never, bus, outbox as never);
 
     await service.record(entry({ action: 'DENIED', reason: 'private note' }));
 
@@ -76,14 +103,14 @@ describe('AiAuditService', () => {
     bus.subscribe('ai.access', () => {
       throw new Error('listener exploded');
     });
-    const service = new AiAuditService(prisma as never, bus);
+    const service = new AiAuditService(prisma as never, bus, outbox as never);
 
     await expect(service.record(entry())).resolves.toBeUndefined();
     expect(prisma.rows).toHaveLength(1);
   });
 
   it('rejects a malformed date range instead of returning everything', async () => {
-    const service = new AiAuditService(fakePrisma() as never, new AiEventBus());
+    const service = new AiAuditService(fakePrisma() as never, new AiEventBus(), outbox as never);
     await expect(service.list('u1', { from: 'not-a-date' })).rejects.toThrow(/valid date/);
     await expect(service.list('u1', { from: '2026-01-02T00:00:00Z', to: '2026-01-01T00:00:00Z' })).rejects.toThrow(
       /must not be after/,
@@ -92,7 +119,7 @@ describe('AiAuditService', () => {
 
   it('clamps the page size and scopes the query to the caller', async () => {
     const prisma = fakePrisma();
-    const service = new AiAuditService(prisma as never, new AiEventBus());
+    const service = new AiAuditService(prisma as never, new AiEventBus(), outbox as never);
     await service.record(entry({ user_id: 'owner' }));
     await service.record(entry({ user_id: 'someone-else' }));
 

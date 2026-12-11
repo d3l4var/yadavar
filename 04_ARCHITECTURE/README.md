@@ -1,28 +1,20 @@
 # ۰۴ — معماری سیستم
 
-این پوشه شامل اسناد معماری کلی سیستم، تصمیم‌های معماری (ADR) و الگوهای طراحی است.
+این پوشه شامل معماری کلان، معماری امنیت، تصمیم‌های معماری (ADR) و الگوهای طراحی یادآور است.
 
-## اسناد موجود
+## اسناد معماری
 
-- [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلی سیستم  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | شامل ۷ ADR و ۹ الگوی معماری*
-
-- [Security Architecture v1.0](./Security_Architecture_v1.0.md) — معماری امنیت تفصیلی  
-  *تثبیت‌شده | ۲۰۲۶-۱۲-۰۹ | مدل تهدید STRIDE، رمزنگاری envelope، احراز هویت، OWASP API Top 10، ۵ ADR امنیتی*
-
-## اسناد برنامه‌ریزی‌شده (آینده)
-
-- Architecture Decision Records (ADRs) — تدوین تفصیلی هر ADR
-- Service Architecture & Boundaries — جزئیات مرزبندی سرویس‌ها
-- Scalability & Performance Architecture — معماری مقیاس‌پذیری
+- [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلان سیستم، مرزبندی سرویس‌ها و جریان‌های اصلی.
+- [Security Architecture v1.0](./Security_Architecture_v1.0.md) — مدل تهدید STRIDE، رمزنگاری، احراز هویت و امنیت API.
+- [AI Agent Architecture v1.0](../07_AI_PLANNING_ENGINE/AI_Agent_Architecture_v1.0.md) — معماری عامل هوشمند میان‌ماژولی، Tool Registry، Context Builder، Policy Resolver، Privacy/Autonomy و Audit. وضعیت: پیشنهادی برای تثبیت.
 
 ## تصمیم‌های معماری تثبیت‌شده (ADRs)
 
-### ADRهای معماری (System Architecture v1.0)
+### معماری سیستم
 
 | # | عنوان | وضعیت |
 |---|---|---|
-| ADR-001 | انتخاب معماری Service-Oriented | تأییدشده |
+| ADR-001 | Service-Oriented Architecture | تأییدشده |
 | ADR-002 | Labels به‌عنوان سرویس سراسری | تأییدشده |
 | ADR-003 | Planning Engine با Change Set | تأییدشده |
 | ADR-004 | تفکیک Event از Calendar Entry | تأییدشده |
@@ -30,41 +22,44 @@
 | ADR-006 | Privacy-by-Design | تأییدشده |
 | ADR-007 | Relations Service مستقل | تأییدشده |
 
-### ADRهای امنیتی (Security Architecture v1.0)
+### معماری امنیت
 
 | # | عنوان | وضعیت |
 |---|---|---|
 | ADR-S01 | Refresh Token با چرخش و Detection | تأییدشده |
 | ADR-S02 | رمزنگاری سمت اپ برای PRIVATE (envelope) | تأییدشده |
-| ADR-S03 | سه خط دفاعی حریم خصوصی AI | تأییدشده |
-| ADR-S04 | امنیت Autonomy Gateway به‌عنوان کنترل رضایت | تأییدشده |
+| ADR-S03 | سه خط دفاعی حریم خصوصی | تأییدشده |
+| ADR-S04 | Autonomy Gateway به‌عنوان کنترل رضایت | تأییدشده |
 | ADR-S05 | MVP بدون GPS و بدون مخاطبین | تأییدشده |
 
-## الزامات معماری ثبت‌شده
+## الزامات معماری
 
-۱. Label باید یک سرویس سراسری باشد، نه بخشی از کد اختصاصی Notes.
-۲. ارتباط بین موجودیت‌ها باید از طریق یک مدل Relation قابل توسعه مدیریت شود.
-۳. پیوست‌ها باید موجودیت مستقلی از Note داشته باشند.
-۴. تنظیمات حریم خصوصی باید در سطح کاربر و موجودیت قابل ارزیابی باشند.
-۵. موتور هوشمند باید پیش از تحلیل هر یادداشت، مجوز پردازش آن را بررسی کند.
-۶. Quick Capture باید از نقاط مختلف برنامه قابل دسترسی باشد، نه فقط از صفحه Notes.
-۷. Planning Engine نباید مستقیماً اطلاعات تقویم را تغییر دهد؛ ابتدا Change Set تولید کند.
-۸. تغییرات باید Transactional باشند؛ یا کامل اعمال شوند یا اصلاً اعمال نشوند.
-۹. تغییرات خودکار باید قابلیت Undo داشته باشند.
-۱۰. تغییرات کوچک می‌توانند خودکار باشند؛ تغییرات مهم نیازمند تأیید کاربرند.
+۱. Label یک سرویس سراسری است، نه بخشی از کد اختصاصی Notes.
+۲. ارتباط بین موجودیت‌ها از طریق Relation مدیریت می‌شود.
+۳. پیوست‌ها موجودیت مستقل‌اند.
+۴. تنظیمات حریم خصوصی در سطح کاربر و موجودیت ارزیابی می‌شوند.
+۵. هر دسترسی AI به داده از Privacy Service عبور می‌کند.
+۶. هر نوشتار AI از Autonomy Gateway عبور می‌کند.
+۷. Planning Engine ابتدا Change Set تولید می‌کند و مستقیماً تقویم را تغییر نمی‌دهد.
+۸. تغییرات حساس Transactional، قابل Audit و در صورت امکان قابل Undo هستند.
+۹. Toolهای AI فقط از APIهای دامنه استفاده می‌کنند؛ SQL مستقیم و دسترسی به Secret ممنوع است.
+۱۰. scope ابزارها سمت سرور و بر اساس کاربر احراز هویت‌شده اعمال می‌شود.
+۱۱. هیچ Provider خارجی بدون consent مستقل داده دریافت نمی‌کند.
+۱۲. AI باید در صورت خطای Policy یا ابهام مجوز، fail-closed عمل کند.
 
-## لایه‌های امنیت (از Security Architecture v1.0)
+## لایه‌های امنیت
 
-```
-Security Layers
-├── Network Security (TLS 1.3، Firewall، UFW)
-├── Application Security (argon2id، JWT، Rate Limit، Zod Validation)
-├── Data Security (رمزنگاری دیسک + AES-256-GCM سمت اپ برای PRIVATE)
-├── Privacy Layer (سه خط دفاعی: سرویس + تریگر DB + View)
-└── Audit Layer (schedule_history با origin + Audit Events)
+```text
+Network Security
+Application Security (Auth, Scope, Rate Limit, Validation)
+Data Security (Encryption / Key Management)
+Privacy Layer (Privacy Service + Database protections)
+Autonomy Layer (Change Set + Approval + Undo)
+Audit Layer (AI access, tool calls, decisions, outcomes)
 ```
 
 ## وضعیت
 
-- **مرحله فعلی:** تکمیل ۲ سند اصلی (معماری سیستم + معماری امنیت)
-- **گام بعدی:** توسعه MVP بر اساس این اسناد
+- System Architecture و Security Architecture: تثبیت‌شده.
+- AI Agent Architecture: سند پیشنهادی جدید برای بازبینی.
+- جزئیات Tool Registry، Agent Runtime و کانال‌های تعاملی تا تصویب سند، مجوز شروع پیاده‌سازی مستقل ندارند.

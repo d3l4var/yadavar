@@ -54,31 +54,32 @@ test('UJ02 — Quick Capture with Ctrl+K creates an INBOX task', async ({ page }
   await expect(row).toBeVisible({ timeout: 10_000 });
 });
 
-test('UJ03 — a task can be opened and started from the list', async ({ page }) => {
+test('UJ03 — a task can be opened and started from the list', async ({ page, request }) => {
+  // Self-contained: create the task this test needs. The demo account
+  // accumulates state across runs, so "the first startable row" is not a stable
+  // fixture — after a few runs every early row can be completed or cancelled.
+  const login = await request.post('/api/v1/auth/login', {
+    data: { email: 'demo@yadavar.app', password: 'Demo12345!' },
+  });
+  const token = (await login.json()).data.access_token;
+  const title = `وظیفه شروع ${Date.now()}`;
+  const created = await request.post('/api/v1/tasks', {
+    headers: { authorization: `Bearer ${token}` },
+    data: { title },
+  });
+  const taskId = (await created.json()).data.id;
+
   await open(page);
-  await page.goto('/tasks');
-
-  // Task rows are <li> cards; the title paragraph opens the detail drawer.
-  // The demo account accumulates state across runs, so walk the first few rows
-  // until one is actually startable instead of assuming row #1 is.
-  const rows = page.locator('main li');
-  await expect(rows.first()).toBeVisible({ timeout: 10_000 });
-
-  const startButton = page.getByRole('button', { name: /^شروع$/ }).first();
-  let opened = false;
-  for (let index = 0; index < Math.min(await rows.count(), 8); index += 1) {
-    await rows.nth(index).locator('p').first().click();
-    if (await startButton.isVisible().catch(() => false)) {
-      opened = true;
-      break;
-    }
-    await page.keyboard.press('Escape');
-  }
-  expect(opened, 'no startable task was found in the first rows').toBe(true);
+  await page.goto(`/tasks?task=${taskId}`);
 
   // the detail drawer exposes the lifecycle actions
+  const startButton = page.getByRole('button', { name: /^شروع$/ }).first();
   await expect(startButton).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('button', { name: /انجام شد/ }).first()).toBeVisible();
+
+  // and the row is reachable from the list itself
+  await page.goto('/tasks');
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('UJ05 — the daily note is reachable and editable', async ({ page }) => {

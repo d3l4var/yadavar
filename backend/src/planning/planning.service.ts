@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
-import { decideChangeSetStatus, effectiveAutonomy } from './autonomy';
+import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './autonomy';
 import { detectDisruptions, freeWindows } from './disruption';
 import { applyEstimate, estimateModel } from './estimates';
 import { activeMethod, shapePlan } from './methods';
@@ -38,6 +39,37 @@ export const DailyReviewDecisionsSchema = z.object({
     .max(100),
 });
 
+export type GenerateChangeSetDto = z.infer<typeof GenerateChangeSetSchema>;
+export type DailyReviewDecisionsDto = z.infer<typeof DailyReviewDecisionsSchema>;
+
+/**
+ * One proposed move, before it becomes a `change_set_items` row.
+ *
+ * Typed rather than `any` because `decideChangeSetStatus` reads `autonomy` off
+ * these objects: a typo in the field name used to compile and silently produce a
+ * PENDING_USER change set for every plan.
+ */
+interface ProposedChange {
+  change_type: 'MOVE';
+  target_entity_type: 'CALENDAR_ENTRY';
+  target_entity_id: string;
+  from_state: { start_at: string; end_at: string };
+  to_state: { start_at: string; end_at: string };
+  reason: string;
+  confidence: number;
+  impact_level: 'LOW' | 'MEDIUM' | 'HIGH';
+  autonomy: AutonomyLevel;
+}
+
+/** A stored state blob: `{ start_at, end_at }` as ISO strings. */
+interface EntryState {
+  start_at?: string;
+  end_at?: string;
+}
+
+const asEntryState = (value: Prisma.JsonValue | null | undefined): EntryState =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as EntryState) : {};
+
 @Injectable()
 export class PlanningService {
   constructor(
@@ -48,7 +80,7 @@ export class PlanningService {
   ) {}
 
   // ---------- Change Set generation ----------
-  async generateChangeSet(userId: string, dto: any) {
+  async generateChangeSet(userId: string, dto: GenerateChangeSetDto) {
     const ctx = dto.context ?? {};
     const delayMinutes = ctx.delay_minutes ?? 60;
     const daysAhead = ctx.days_ahead ?? 7;
@@ -73,7 +105,7 @@ export class PlanningService {
       take: 10,
     });
 
-    const items: any[] = [];
+    const items: ProposedChange[] = [];
     for (const entry of candidates) {
       const level = policy('FLOATING_MOVE');
       if (level === 'FORBIDDEN') continue;
@@ -113,7 +145,7 @@ export class PlanningService {
       data: {
         user_id: userId,
         trigger_type: dto.trigger_type,
-        status: status as any,
+        status,
         impact_analysis: {
           affected_entities: items.map((i) => ({ type: i.target_entity_type, id: i.target_entity_id })),
           side_effects: items.filter((i) => i.impact_level !== 'LOW').map((i) => i.reason),
@@ -145,7 +177,7 @@ export class PlanningService {
 
   async listChangeSets(userId: string, status?: string) {
     const rows = await this.prisma.change_sets.findMany({
-      where: { user_id: userId, ...(status ? { status: status as any } : {}) },
+      where: { user_id: userId, ...(status ? { status: status as Prisma.change_setsWhereInput['status'] } : {}) },
       include: { change_set_items: true },
       orderBy: { created_at: 'desc' },
       take: 50,
@@ -215,15 +247,18 @@ export class PlanningService {
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
         if (!entry || entry.deleted_at) continue;
-        const from: any = item.from_state;
+        const from = asEntryState(item.from_state);
         // Optimistic concurrency: refuse to apply a proposal over a newer edit.
-        if (from?.start_at && new Date(from.start_at).getTime() !== entry.start_at.getTime()) {
+        if (from.start_at && new Date(from.start_at).getTime() !== entry.start_at.getTime()) {
           throw AppError.conflictTime('Calendar entry changed after the change set was proposed', {
             entry_id: entry.id,
             change_set_id: cs.id,
           });
         }
-        const to: any = item.to_state;
+        const to = asEntryState(item.to_state);
+        // A proposal without both ends cannot be applied; skip it rather than
+        // writing an Invalid Date into the calendar.
+        if (!to.start_at || !to.end_at) continue;
         const updated = await tx.calendar_entries.update({
           where: { id: entry.id },
           data: {
@@ -237,8 +272,8 @@ export class PlanningService {
             calendar_entry_id: entry.id,
             change_set_id: cs.id,
             action: 'MOVE',
-            previous_state: item.from_state as any,
-            new_state: item.to_state as any,
+            previous_state: item.from_state as Prisma.InputJsonValue,
+            new_state: item.to_state as Prisma.InputJsonValue,
             origin: 'planning_engine',
           },
         });
@@ -294,7 +329,8 @@ export class PlanningService {
     const cs = await this.prisma.change_sets.findFirst({ where: { id, user_id: userId }, include: { change_set_items: true } });
     if (!cs) throw AppError.notFound('ChangeSet', id);
     if (cs.status !== 'APPLIED') throw new AppError('CONFLICT_STATUS', 'Only applied change sets can be undone', 409);
-    if ((cs.impact_analysis as any)?.undone) {
+    const impact = (cs.impact_analysis ?? {}) as Record<string, unknown>;
+    if (impact.undone) {
       throw new AppError('CONFLICT_STATUS', 'Change set has already been undone', 409);
     }
 
@@ -316,15 +352,16 @@ export class PlanningService {
         if (item.target_entity_type !== 'CALENDAR_ENTRY') continue;
         const entry = await tx.calendar_entries.findUnique({ where: { id: item.target_entity_id } });
         if (!entry || entry.deleted_at) continue;
-        const from: any = item.from_state;
-        const to: any = item.to_state;
+        const from = asEntryState(item.from_state);
+        const to = asEntryState(item.to_state);
         // Never overwrite work the user did after the change set was applied.
-        if (to?.start_at && new Date(to.start_at).getTime() !== entry.start_at.getTime()) {
+        if (to.start_at && new Date(to.start_at).getTime() !== entry.start_at.getTime()) {
           throw AppError.conflictTime('Calendar entry changed after the change set was applied', {
             entry_id: entry.id,
             change_set_id: cs.id,
           });
         }
+        if (!from.start_at || !from.end_at) continue;
         await tx.calendar_entries.update({
           where: { id: entry.id },
           data: { start_at: new Date(from.start_at), end_at: new Date(from.end_at), origin: 'automation' },
@@ -334,15 +371,17 @@ export class PlanningService {
             calendar_entry_id: entry.id,
             change_set_id: cs.id,
             action: 'UNDO',
-            previous_state: item.to_state as any,
-            new_state: item.from_state as any,
+            previous_state: item.to_state as Prisma.InputJsonValue,
+            new_state: item.from_state as Prisma.InputJsonValue,
             origin: 'automation',
           },
         });
       }
       await tx.change_sets.update({
         where: { id },
-        data: { impact_analysis: { ...((cs.impact_analysis as any) ?? {}), undone: true, undone_at: new Date().toISOString() } },
+        data: {
+          impact_analysis: { ...impact, undone: true, undone_at: new Date().toISOString() } as Prisma.InputJsonValue,
+        },
       });
     });
     return this.getChangeSet(userId, id);
@@ -710,7 +749,7 @@ export class PlanningService {
       }),
     ]);
 
-    const brief = (t: any) => ({
+    const brief = (t: tasks) => ({
       id: t.id,
       title: t.title,
       status: t.status,
@@ -743,7 +782,7 @@ export class PlanningService {
     };
   }
 
-  async applyDailyReviewDecisions(userId: string, dto: any) {
+  async applyDailyReviewDecisions(userId: string, dto: DailyReviewDecisionsDto) {
     const results: Array<{ task_id: string; action: string; status: string; proposals?: unknown }> = [];
     for (const decision of dto.decisions) {
       const task = await this.prisma.tasks.findFirst({ where: { id: decision.task_id, user_id: userId, deleted_at: null } });
@@ -758,7 +797,12 @@ export class PlanningService {
         results.push({ task_id: task.id, action: 'drop', status: 'CANCELED' });
       } else if (decision.action === 'breakdown') {
         const proposal = await this.tasks.breakdown(userId, task.id, { mode: 'ai_suggested' });
-        results.push({ task_id: task.id, action: 'breakdown', status: task.status, proposals: (proposal as any).proposed_subtasks });
+        results.push({
+          task_id: task.id,
+          action: 'breakdown',
+          status: task.status,
+          proposals: 'proposed_subtasks' in proposal ? proposal.proposed_subtasks : undefined,
+        });
       } else {
         results.push({ task_id: task.id, action: 'keep', status: task.status });
       }
@@ -884,7 +928,7 @@ export class PlanningService {
     return { suggested_method: method, confidence: 0.6, reasons, stats: { total, quickWins, overdue, withEstimate } };
   }
 
-  private serialize(cs: any) {
+  private serialize(cs: Prisma.change_setsGetPayload<{ include: { change_set_items: true } }>) {
     return {
       change_set_id: cs.id,
       status: cs.status,
@@ -893,7 +937,7 @@ export class PlanningService {
       created_at: cs.created_at,
       decided_at: cs.decided_at,
       applied_at: cs.applied_at,
-      changes: (cs.change_set_items ?? []).map((i: any) => ({
+      changes: (cs.change_set_items ?? []).map((i) => ({
         id: i.id,
         change_type: i.change_type,
         target_entity_type: i.target_entity_type,

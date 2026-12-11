@@ -85,10 +85,10 @@ export default function AppearanceSettings() {
           <Segmented<ThemeMode> options={MODES} value={mode} onChange={setMode} />
           <p className="mt-1.5 text-[11px] text-ink-400">
             {t('appearance.activeMode', { mode: resolvedMode === 'dark' ? t('appearance.modeDark') : t('appearance.modeLight') })}
-            {mode === 'auto' && weather
+            {mode === 'auto' && weather?.current
               ? t('appearance.basedOnLocal', { daypart: weather.current.is_day ? t('common.daypartDay') : t('common.daypartNight') })
               : ''}
-            {mode === 'auto' && !weather ? t('appearance.basedOnSystem') : ''}
+            {mode === 'auto' && !weather?.current ? t('appearance.basedOnSystem') : ''}
           </p>
         </Field>
 
@@ -125,7 +125,7 @@ export default function AppearanceSettings() {
                 <span className="text-ink-400">{t('common.source', { source: geo?.source ?? '—' })}</span>
               </div>
             )}
-            {weather && (
+            {weather?.current && (
               <p className="mt-1.5 text-ink-400">
                 {Math.round(weather.current.temperature_c)}° — {t('appearance.sunrise', { time: weather.today.sunrise?.slice(11, 16) ?? '—' })} /{' '}
                 {t('appearance.sunset', { time: weather.today.sunset?.slice(11, 16) ?? '—' })}

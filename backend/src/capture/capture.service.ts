@@ -34,14 +34,15 @@ export class CaptureService {
    * Everything created is linked back to one container note so the dump stays
    * a single traceable memory instead of scattered rows.
    */
-  async brainDump(userId: string, dto: any) {
+  async brainDump(userId: string, dto: z.infer<typeof BrainDumpSchema>) {
     if (dto.mode === 'preview') {
       return { mode: 'preview', items: parseBrainDump(dto.content) };
     }
 
+    const selected = dto.items ?? [];
     const items: Array<{ text: string; type: 'task' | 'note' }> =
-      dto.items?.length > 0
-        ? dto.items
+      selected.length > 0
+        ? selected
         : parseBrainDump(dto.content).map((line) => ({ text: line.text, type: line.suggested_type }));
     if (!items.length) throw AppError.validation('No items selected for creation');
 
@@ -115,7 +116,7 @@ export class CaptureService {
     });
   }
 
-  async capture(userId: string, dto: any) {
+  async capture(userId: string, dto: z.infer<typeof CaptureSchema>) {
     const type = dto.suggested_type ?? 'auto';
     const content = dto.content.trim();
 

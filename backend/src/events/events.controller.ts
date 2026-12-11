@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import {
   AddToCalendarSchema,
   EventCreateSchema,
@@ -19,7 +20,7 @@ export class EventsController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(EventCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(EventCreateSchema)) body: z.infer<typeof EventCreateSchema>) {
     return this.events.create(user.userId, body);
   }
 
@@ -29,7 +30,7 @@ export class EventsController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(EventUpdateSchema)) body: any) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(EventUpdateSchema)) body: z.infer<typeof EventUpdateSchema>) {
     return this.events.update(user.userId, id, body);
   }
 
@@ -49,17 +50,17 @@ export class EventsController {
   }
 
   @Post(':id/add-to-calendar')
-  addToCalendar(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(AddToCalendarSchema)) body: any) {
+  addToCalendar(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(AddToCalendarSchema)) body: z.infer<typeof AddToCalendarSchema>) {
     return this.events.addToCalendar(user.userId, id, body);
   }
 
   @Post(':id/preparations')
-  preparation(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PreparationSchema)) body: any) {
+  preparation(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PreparationSchema)) body: z.infer<typeof PreparationSchema>) {
     return this.events.addPreparation(user.userId, id, body);
   }
 
   @Post(':id/followups')
-  followup(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PreparationSchema)) body: any) {
+  followup(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PreparationSchema)) body: z.infer<typeof PreparationSchema>) {
     return this.events.addFollowup(user.userId, id, body);
   }
 }

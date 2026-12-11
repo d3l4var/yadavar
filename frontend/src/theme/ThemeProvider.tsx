@@ -36,7 +36,9 @@ export interface GeoInfo {
 
 export interface WeatherInfo {
   timezone: string;
-  current: {
+  /** False when the API could not reach its provider; the badge then hides. */
+  available?: boolean;
+  current: null | {
     temperature_c: number;
     apparent_c: number | null;
     weather_code: number;

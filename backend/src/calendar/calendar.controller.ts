@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import {
   CalendarEntryCreateSchema,
   CalendarEntryUpdateSchema,
@@ -37,7 +38,7 @@ export class CalendarController {
   }
 
   @Post('entries')
-  createEntry(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(CalendarEntryCreateSchema)) body: any) {
+  createEntry(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(CalendarEntryCreateSchema)) body: z.infer<typeof CalendarEntryCreateSchema>) {
     return this.calendar.createEntry(user.userId, body);
   }
 
@@ -77,7 +78,7 @@ export class CalendarController {
   }
 
   @Patch('entries/:id')
-  updateEntry(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(CalendarEntryUpdateSchema)) body: any) {
+  updateEntry(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(CalendarEntryUpdateSchema)) body: z.infer<typeof CalendarEntryUpdateSchema>) {
     return this.calendar.updateEntry(user.userId, id, body);
   }
 
@@ -97,17 +98,17 @@ export class CalendarController {
   }
 
   @Post('planning-profiles')
-  createProfile(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(PlanningProfileCreateSchema)) body: any) {
+  createProfile(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(PlanningProfileCreateSchema)) body: z.infer<typeof PlanningProfileCreateSchema>) {
     return this.calendar.createProfile(user.userId, body);
   }
 
   @Patch('planning-profiles/:id')
-  updateProfile(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PlanningProfileUpdateSchema)) body: any) {
+  updateProfile(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PlanningProfileUpdateSchema)) body: z.infer<typeof PlanningProfileUpdateSchema>) {
     return this.calendar.updateProfile(user.userId, id, body);
   }
 
   @Post('recurrence-patterns')
-  recurrence(@Body(new ZodValidationPipe(RecurrencePatternCreateSchema)) body: any) {
+  recurrence(@Body(new ZodValidationPipe(RecurrencePatternCreateSchema)) body: z.infer<typeof RecurrencePatternCreateSchema>) {
     return this.calendar.createRecurrencePattern(body);
   }
 }

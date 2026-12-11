@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type labeled_entity, type labels } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 
@@ -14,8 +15,11 @@ export const LabelCreateSchema = z.object({
 
 export const LabelUpdateSchema = LabelCreateSchema.partial();
 
+/** The entity kinds a label can attach to — the same values as the Prisma enum. */
+export const LabelEntityTypeSchema = z.enum(['NOTE', 'TASK', 'EVENT', 'CALENDAR_ENTRY', 'PROJECT']);
+
 export const LabelAssignSchema = z.object({
-  entity_type: z.enum(['NOTE', 'TASK', 'EVENT', 'CALENDAR_ENTRY', 'PROJECT']),
+  entity_type: LabelEntityTypeSchema,
   entity_id: z.string().uuid(),
 });
 
@@ -33,14 +37,14 @@ export class LabelsService {
     return this.prisma.labels.findMany({
       where: {
         user_id: userId,
-        ...(family ? { family: family as any } : {}),
+        ...(family ? { family: family as Prisma.labelsWhereInput['family'] } : {}),
         ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
       },
       orderBy: [{ family: 'asc' }, { name: 'asc' }],
     });
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: z.infer<typeof LabelCreateSchema>) {
     const dup = await this.prisma.labels.findFirst({ where: { user_id: userId, name: dto.name } });
     if (dup) throw new AppError('CONFLICT_STATUS', `Label "${dto.name}" already exists`, 409);
     return this.prisma.labels.create({
@@ -62,7 +66,7 @@ export class LabelsService {
     return label;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: z.infer<typeof LabelUpdateSchema>) {
     await this.get(userId, id);
     return this.prisma.labels.update({
       where: { id },
@@ -82,29 +86,29 @@ export class LabelsService {
     return { deleted: true };
   }
 
-  async assign(userId: string, labelId: string, entityType: string, entityId: string) {
+  async assign(userId: string, labelId: string, entityType: labeled_entity, entityId: string) {
     await this.get(userId, labelId);
     const existing = await this.prisma.label_relations.findFirst({
-      where: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+      where: { label_id: labelId, entity_type: entityType, entity_id: entityId },
     });
     if (existing) return existing;
     return this.prisma.label_relations.create({
-      data: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+      data: { label_id: labelId, entity_type: entityType, entity_id: entityId },
     });
   }
 
-  async unassign(userId: string, labelId: string, entityType: string, entityId: string) {
+  async unassign(userId: string, labelId: string, entityType: labeled_entity, entityId: string) {
     await this.get(userId, labelId);
     await this.prisma.label_relations.deleteMany({
-      where: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+      where: { label_id: labelId, entity_type: entityType, entity_id: entityId },
     });
     return { deleted: true };
   }
 
-  async entities(userId: string, labelId: string, entityType?: string) {
+  async entities(userId: string, labelId: string, entityType?: labeled_entity) {
     const label = await this.get(userId, labelId);
     const rels = await this.prisma.label_relations.findMany({
-      where: { label_id: labelId, ...(entityType ? { entity_type: entityType as any } : {}) },
+      where: { label_id: labelId, ...(entityType ? { entity_type: entityType } : {}) },
     });
     const idsByType = (t: string) => rels.filter((r) => r.entity_type === t).map((r) => r.entity_id);
     const [notes, tasks, events, calendarEntries] = await Promise.all([
@@ -122,7 +126,7 @@ export class LabelsService {
     };
   }
 
-  async enableWorkflow(userId: string, labelId: string, dto: any) {
+  async enableWorkflow(userId: string, labelId: string, dto: z.infer<typeof LabelWorkflowSchema>) {
     await this.get(userId, labelId);
     const wf = await this.prisma.label_workflows.upsert({
       where: { label_id_workflow_type: { label_id: labelId, workflow_type: dto.workflow_type } },
@@ -144,30 +148,30 @@ export class LabelsService {
   }
 
   /** Attach labels to an entity (used by tasks/notes/events/calendar on create/update). */
-  async assignMany(userId: string, labelIds: string[] | undefined, entityType: string, entityId: string) {
+  async assignMany(userId: string, labelIds: string[] | undefined, entityType: labeled_entity, entityId: string) {
     if (!labelIds?.length) return;
     const owned = await this.prisma.labels.findMany({ where: { id: { in: labelIds }, user_id: userId } });
     if (owned.length !== labelIds.length) throw AppError.validation('One or more labels do not exist');
     await this.prisma.label_relations.createMany({
-      data: owned.map((l) => ({ label_id: l.id, entity_type: entityType as any, entity_id: entityId })),
+      data: owned.map((l) => ({ label_id: l.id, entity_type: entityType, entity_id: entityId })),
       skipDuplicates: true,
     });
   }
 
-  async replaceMany(userId: string, labelIds: string[] | undefined, entityType: string, entityId: string) {
+  async replaceMany(userId: string, labelIds: string[] | undefined, entityType: labeled_entity, entityId: string) {
     if (labelIds === undefined) return;
-    await this.prisma.label_relations.deleteMany({ where: { entity_type: entityType as any, entity_id: entityId } });
+    await this.prisma.label_relations.deleteMany({ where: { entity_type: entityType, entity_id: entityId } });
     await this.assignMany(userId, labelIds, entityType, entityId);
   }
 
   /** Batch lookup: entityId -> Label[] for response hydration. */
-  async labelsFor(entityType: string, entityIds: string[]) {
-    if (!entityIds.length) return new Map<string, any[]>();
+  async labelsFor(entityType: labeled_entity, entityIds: string[]): Promise<Map<string, labels[]>> {
+    if (!entityIds.length) return new Map<string, labels[]>();
     const rels = await this.prisma.label_relations.findMany({
-      where: { entity_type: entityType as any, entity_id: { in: entityIds } },
+      where: { entity_type: entityType, entity_id: { in: entityIds } },
       include: { labels: true },
     });
-    const map = new Map<string, any[]>();
+    const map = new Map<string, labels[]>();
     for (const r of rels) {
       const arr = map.get(r.entity_id) ?? [];
       arr.push(r.labels);

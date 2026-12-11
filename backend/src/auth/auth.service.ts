@@ -1,3 +1,4 @@
+import type { users } from '@prisma/client';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -8,6 +9,16 @@ import { RedisService } from '../common/redis/redis.service';
 import { AppError } from '../common/http/app-error';
 import { LoginInput, RegisterInput } from './auth.schemas';
 import { jwtSecret } from '../common/config/security';
+
+/** What the JWT actually carries — verified, then read field by field. */
+interface TokenPayload {
+  sub: string;
+  email: string;
+  type: 'access' | 'refresh';
+  jti?: string;
+  iat?: number;
+  exp?: number;
+}
 
 const REFRESH_PREFIX = 'yadavar:refresh:';
 const LOGIN_FAIL_PREFIX = 'yadavar:loginfail:';
@@ -148,9 +159,9 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
-    let payload: any;
+    let payload: TokenPayload;
     try {
-      payload = await this.jwt.verifyAsync(refreshToken, {
+      payload = await this.jwt.verifyAsync<TokenPayload>(refreshToken, {
         secret: jwtSecret(this.config),
       });
     } catch {
@@ -176,7 +187,7 @@ export class AuthService {
   async logout(userId: string, refreshToken?: string) {
     if (refreshToken) {
       try {
-        const payload: any = await this.jwt.verifyAsync(refreshToken, {
+        const payload = await this.jwt.verifyAsync<TokenPayload>(refreshToken, {
           secret: jwtSecret(this.config),
         });
         if (payload?.jti) await this.redis.del(`${REFRESH_PREFIX}${userId}:${payload.jti}`);
@@ -193,7 +204,7 @@ export class AuthService {
     return this.publicUser(user);
   }
 
-  private publicUser(u: any) {
+  private publicUser(u: users) {
     return {
       id: u.id,
       email: u.email,

@@ -71,7 +71,7 @@ export class IngestionService {
     let event: SuggestedEventIngest;
     try {
       event = this.schemas.suggestedEventIngest.parse(raw);
-    } catch (err: any) {
+    } catch (err) {
       throw new BadRequestException({
         code: 'VALIDATION_ERROR',
         details: err.errors,
@@ -184,7 +184,7 @@ export class IngestionService {
     let parsed: { events: unknown[] };
     try {
       parsed = this.schemas.batchIngest.parse(raw);
-    } catch (err: any) {
+    } catch (err) {
       throw new BadRequestException({
         code: 'VALIDATION_ERROR',
         details: err.errors,

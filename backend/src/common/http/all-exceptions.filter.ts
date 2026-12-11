@@ -58,9 +58,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       logAsError = false;
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const body = exception.getResponse() as any;
+      const body = exception.getResponse() as { message?: unknown; details?: unknown };
       const raw = typeof body === 'string' ? body : (body?.message ?? exception.message);
-      message = Array.isArray(raw) ? raw.join('; ') : raw;
+      message = Array.isArray(raw) ? raw.map(String).join('; ') : String(raw);
       code =
         status === 401
           ? 'AUTH_REQUIRED'

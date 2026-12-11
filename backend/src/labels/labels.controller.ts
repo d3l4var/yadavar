@@ -1,5 +1,14 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { LabelsService, LabelAssignSchema, LabelCreateSchema, LabelUpdateSchema, LabelWorkflowSchema } from './labels.service';
+import {
+  LabelsService,
+  LabelAssignSchema,
+  LabelCreateSchema,
+  LabelEntityTypeSchema,
+  LabelUpdateSchema,
+  LabelWorkflowSchema,
+} from './labels.service';
+import type { z } from 'zod';
+import type { labeled_entity } from '@prisma/client';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 
@@ -13,7 +22,7 @@ export class LabelsController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(LabelCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(LabelCreateSchema)) body: z.infer<typeof LabelCreateSchema>) {
     return this.labels.create(user.userId, body);
   }
 
@@ -23,7 +32,11 @@ export class LabelsController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(LabelUpdateSchema)) body: any) {
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(LabelUpdateSchema)) body: z.infer<typeof LabelUpdateSchema>,
+  ) {
     return this.labels.update(user.userId, id, body);
   }
 
@@ -33,7 +46,11 @@ export class LabelsController {
   }
 
   @Post(':id/assign')
-  assign(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(LabelAssignSchema)) body: any) {
+  assign(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(LabelAssignSchema)) body: z.infer<typeof LabelAssignSchema>,
+  ) {
     return this.labels.assign(user.userId, id, body.entity_type, body.entity_id);
   }
 
@@ -41,19 +58,28 @@ export class LabelsController {
   unassign(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Query('entity_type') entityType: string,
+    // Validated at the boundary: the service takes the enum, not a string.
+    @Query('entity_type', new ZodValidationPipe(LabelEntityTypeSchema)) entityType: labeled_entity,
     @Query('entity_id') entityId: string,
   ) {
     return this.labels.unassign(user.userId, id, entityType, entityId);
   }
 
   @Get(':id/entities')
-  entities(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query('entity_type') entityType?: string) {
+  entities(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query('entity_type', new ZodValidationPipe(LabelEntityTypeSchema.optional())) entityType?: labeled_entity,
+  ) {
     return this.labels.entities(user.userId, id, entityType);
   }
 
   @Post(':id/workflow')
-  workflow(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(LabelWorkflowSchema)) body: any) {
+  workflow(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(LabelWorkflowSchema)) body: z.infer<typeof LabelWorkflowSchema>,
+  ) {
     return this.labels.enableWorkflow(user.userId, id, body);
   }
 }

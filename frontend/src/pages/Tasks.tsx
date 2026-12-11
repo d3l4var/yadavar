@@ -388,7 +388,10 @@ export default function Tasks() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section>
+        {/* `min-w-0` on the grid children: a grid item defaults to min-width:auto,
+            so a long task title (even with `truncate` inside) widened the column
+            to 475px inside a 375px viewport and the page scrolled sideways. */}
+        <section className="min-w-0">
           {tasks.isLoading ? (
             <LoadingBlock />
           ) : tasks.isError ? (
@@ -443,7 +446,7 @@ export default function Tasks() {
           )}
         </section>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <section className="card p-4">
             <div className="mb-2 flex items-center gap-2">
               <Sparkles size={16} className="text-primary-600" />

@@ -22,6 +22,21 @@
 - AI Agent Architecture: اسناد آن در PR #5 است و هنوز وارد main نشده است.
 - آمادگی Production: تا رفع مورد P0 و عبور از آزمون‌های امنیتی و E2E تکمیلی تأیید نمی‌شود.
 
+### ۱.۱ وضعیت رفع یافته‌ها (به‌روزرسانی پس از Merge)
+
+همهٔ یافته‌های P0 و P1 این گزارش رفع شده‌اند و در `main` (commit `afac4ee`) هستند:
+
+| یافته | وضعیت | شاهد |
+|---|---|---|
+| P0 — شناسهٔ اشتباه کاربر در Audit Controller | **رفع شد** | فایل مرده حذف شد؛ تست دوکاربره در `test/app.e2e-spec.ts` (با negative control) |
+| P1 — SSRF و DNS Rebinding | **رفع شد** | `resolveSafeOutbound` + `safeFetchText` (پین آدرس، سقف جریانی، رد redirect)؛ ۴۱ تست |
+| P1 — Discovery: sort/ranking/pagination | **رفع شد** | `maxPrice: 0`، رتبه‌بندی درون‌حافظه‌ای با cursor موقعیتی، `sort=distance`؛ ۳ تست e2e |
+| P1 — دوام Audit (fail-open) | **رفع شد** | Outbox با backoff؛ نوشتن ناموفق صف می‌شود |
+| P1 — شکاف E2E در مسیرهای P3/AI | **رفع شد** | e2e برای دروازهٔ AI، دفتر مصرف، parity و رجیستری؛ ۴۷ تست |
+| کیفیت کد | **رفع شد** | ESLint نوع‌آگاه در CI؛ ۱۸۰ هشدار → صفر |
+
+**موارد باز که همچنان معتبرند:** تحقیقات محصول و KPIهای اثربخشی ADHD (§۵)، آزمون سازگاری ICS با Google/Apple، و مسیر React Native.
+
 ## ۲. تغییرات مثبت از ممیزی قبلی
 
 مبنای گزارش قبلی commit `b07d828` بود. main اکنون دو commit جلوتر است و بخشی از یافته‌های آن گزارش اصلاح شده‌اند.
@@ -194,13 +209,16 @@ PR #5 اسناد معماری Agent، Access/Entitlements، Provider Strategy و
 
 ## ۸. وضعیت Pull Requestها در زمان ممیزی
 
-| PR | دامنه | وضعیت در زمان بررسی |
+| PR | دامنه | وضعیت نهایی |
 |---|---|---|
-| [#3](https://github.com/d3l4var/yadavar/pull/3) | README و ممیزی پس از P3.1 | باز؛ گزارش آن بر مبنای commit قدیمی‌تر است و باید با این گزارش جایگزین/تکمیل شود |
-| [#5](https://github.com/d3l4var/yadavar/pull/5) | اسناد معماری AI Agent و Provider | باز؛ CI روی head بررسی‌شده موفق |
-| [#8](https://github.com/d3l4var/yadavar/pull/8) | PS1 Model Registry و Resolver | باز؛ CI روی head بررسی‌شده موفق؛ مدل مرجع Model Revision هنوز نیازمند مهاجرت بعدی است |
+| [#3](https://github.com/d3l4var/yadavar/pull/3) | README و ممیزی پس از P3.1 | **مرج شد**؛ این گزارش جایگزین نسخهٔ آن است |
+| [#5](https://github.com/d3l4var/yadavar/pull/5) | اسناد معماری AI Agent و Provider | **مرج شد** |
+| [#8](https://github.com/d3l4var/yadavar/pull/8) | PS1 Model Registry، مهاجرت ۰۰۰۸/۰۰۰۹، SSRF، ESLint | **مرج شد** |
+| [#11](https://github.com/d3l4var/yadavar/pull/11) | P0 Audit | **بسته شد** — تغییرش در #8 بود |
+| [#12](https://github.com/d3l4var/yadavar/pull/12) | Discovery ranking | **مرج شد** |
+| [#13](https://github.com/d3l4var/yadavar/pull/13) | UI: سرریز ۳۷۵px، پنل ممیزی، گیت UI | **مرج شد** |
 
-هیچ‌یک از این PRها در این ممیزی Merge نشده‌اند. main در commit مبنا دست‌نخورده باقی مانده است.
+`main` اکنون روی `afac4ee` است و CI آن سبز است.
 
 ## ۹. نتیجه و تصمیم پیشنهادی
 

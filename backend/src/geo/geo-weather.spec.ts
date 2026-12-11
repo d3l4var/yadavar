@@ -120,6 +120,24 @@ describe('WeatherService', () => {
     expect(weatherKey(999)).toBe('weather.unknown');
   });
 
+  it('answers with no data instead of a 500 when the provider is down', async () => {
+    const r = redis();
+    const service = new WeatherService(r as never);
+    mockFetch(async () => {
+      throw new Error('ECONNRESET');
+    });
+
+    const snap = await service.current(35.7, 51.4);
+
+    // A decorative badge must not turn a page load into a server error: the
+    // endpoint answers 200 with `available: false` and the UI hides it.
+    expect(snap.available).toBe(false);
+    expect(snap.current).toBeNull();
+    expect(snap.today).toEqual({ sunrise: null, sunset: null, max_c: null, min_c: null });
+    // Nothing is cached, so the next request tries again.
+    expect(r.setEx).not.toHaveBeenCalled();
+  });
+
   it('rounds coordinates so nearby users share a cache entry', async () => {
     const r = redis();
     const service = new WeatherService(r as never);
@@ -135,9 +153,12 @@ describe('WeatherService', () => {
     const snap = await service.current(35.7001, 51.4002);
 
     expect(r.setEx.mock.calls[0][0]).toBe('yadavar:weather:35.7:51.4');
-    expect(snap.current.temperature_c).toBe(7.2);
-    expect(snap.current.description_key).toBe('weather.mainly_clear');
-    expect(snap.current.is_day).toBe(true);
+    expect(snap.available).toBe(true);
+    // `current` is nullable because a provider outage answers 200 with no data.
+    expect(snap.current).not.toBeNull();
+    expect(snap.current!.temperature_c).toBe(7.2);
+    expect(snap.current!.description_key).toBe('weather.mainly_clear');
+    expect(snap.current!.is_day).toBe(true);
     expect(snap.today.sunset).toBe('2026-12-09T16:50');
   });
 });

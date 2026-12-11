@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { calendar_entries } from '@prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 
@@ -135,7 +136,7 @@ export class CalendarExportService {
   /**
    * Format a single calendar entry as a VEVENT block.
    */
-  private formatVEvent(entry: any): string {
+  private formatVEvent(entry: calendar_entries): string {
     const lines = ['BEGIN:VEVENT', `UID:${entry.id}@yadavar.app`];
 
     if (entry.all_day) {

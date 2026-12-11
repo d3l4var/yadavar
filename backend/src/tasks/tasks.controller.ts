@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import {
   BreakdownSchema,
   ProgressStepCreateSchema,
@@ -21,7 +22,7 @@ export class TasksController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(TaskCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(TaskCreateSchema)) body: z.infer<typeof TaskCreateSchema>) {
     return this.tasks.create(user.userId, body);
   }
 
@@ -41,7 +42,7 @@ export class TasksController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskUpdateSchema)) body: any) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskUpdateSchema)) body: z.infer<typeof TaskUpdateSchema>) {
     return this.tasks.update(user.userId, id, body);
   }
 
@@ -61,12 +62,12 @@ export class TasksController {
   }
 
   @Post(':id/schedule')
-  schedule(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ScheduleTaskSchema)) body: any) {
+  schedule(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ScheduleTaskSchema)) body: z.infer<typeof ScheduleTaskSchema>) {
     return this.tasks.schedule(user.userId, id, body);
   }
 
   @Post(':id/breakdown')
-  breakdown(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(BreakdownSchema)) body: any) {
+  breakdown(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(BreakdownSchema)) body: z.infer<typeof BreakdownSchema>) {
     return this.tasks.breakdown(user.userId, id, body);
   }
 
@@ -76,12 +77,12 @@ export class TasksController {
   }
 
   @Post(':id/subtasks')
-  addSubtask(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskCreateSchema)) body: any) {
+  addSubtask(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(TaskCreateSchema)) body: z.infer<typeof TaskCreateSchema>) {
     return this.tasks.create(user.userId, { ...body, parent_task_id: id });
   }
 
   @Post(':id/progress-steps')
-  addStep(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ProgressStepCreateSchema)) body: any) {
+  addStep(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ProgressStepCreateSchema)) body: z.infer<typeof ProgressStepCreateSchema>) {
     return this.tasks.addProgressStep(user.userId, id, body.title);
   }
 
@@ -90,7 +91,7 @@ export class TasksController {
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('stepId') stepId: string,
-    @Body(new ZodValidationPipe(ProgressStepUpdateSchema)) body: any,
+    @Body(new ZodValidationPipe(ProgressStepUpdateSchema)) body: z.infer<typeof ProgressStepUpdateSchema>,
   ) {
     return this.tasks.updateProgressStep(user.userId, id, stepId, body.is_completed);
   }

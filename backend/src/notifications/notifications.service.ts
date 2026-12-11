@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { resolveLimit } from '../common/pagination';
 import { z } from 'zod';
@@ -44,7 +45,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         data: { status: 'SENT', sent_at: new Date() },
       });
       if (res.count) this.logger.log(`dispatched ${res.count} due notification(s)`);
-    } catch (e: any) {
+    } catch (e) {
       this.logger.warn(`dispatch failed: ${e.message}`);
     }
   }
@@ -53,8 +54,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.notifications.findMany({
       where: {
         user_id: userId,
-        ...(q.status ? { status: q.status as any } : {}),
-        ...(q.notification_type ? { notification_type: q.notification_type as any } : {}),
+        ...(q.status ? { status: q.status as Prisma.notificationsWhereInput['status'] } : {}),
+        ...(q.notification_type
+          ? { notification_type: q.notification_type as Prisma.notificationsWhereInput['notification_type'] }
+          : {}),
         ...(q.entity_type ? { entity_type: q.entity_type } : {}),
         ...(q.entity_id ? { entity_id: q.entity_id } : {}),
       },
@@ -63,7 +66,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  create(userId: string, dto: any) {
+  create(userId: string, dto: z.infer<typeof NotificationCreateSchema>) {
     return this.prisma.notifications.create({
       data: {
         user_id: userId,
@@ -78,7 +81,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: z.infer<typeof NotificationUpdateSchema>) {
     const n = await this.prisma.notifications.findFirst({ where: { id, user_id: userId } });
     if (!n) throw AppError.notFound('Notification', id);
     return this.prisma.notifications.update({

@@ -13,7 +13,14 @@ export interface WeatherSnapshot {
   latitude: number;
   longitude: number;
   timezone: string;
-  current: {
+  /**
+   * False when the upstream provider could not be reached. Weather is a
+   * decorative feature: a provider outage must not turn a page load into a 500
+   * (and a console error in every open tab), so the endpoint answers 200 with
+   * `current: null` instead.
+   */
+  available: boolean;
+  current: null | {
     temperature_c: number;
     apparent_c: number | null;
     weather_code: number;
@@ -55,6 +62,25 @@ export function weatherKey(code: number): string {
 const CACHE_TTL_SECONDS = 15 * 60;
 const FETCH_TIMEOUT_MS = 5000;
 
+/** The slice of the open-meteo response this service reads. */
+interface OpenMeteoResponse {
+  timezone?: string;
+  current?: {
+    temperature_2m?: number;
+    apparent_temperature?: number;
+    weather_code?: number;
+    is_day?: number;
+    wind_speed_10m?: number;
+    relative_humidity_2m?: number;
+  };
+  daily?: {
+    sunrise?: string[];
+    sunset?: string[];
+    temperature_2m_max?: number[];
+    temperature_2m_min?: number[];
+  };
+}
+
 @Injectable()
 export class WeatherService {
   private readonly logger = new Logger(WeatherService.name);
@@ -86,7 +112,7 @@ export class WeatherService {
     try {
       const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error(`open-meteo responded ${res.status}`);
-      const data: any = await res.json();
+      const data = (await res.json()) as OpenMeteoResponse;
       const c = data.current ?? {};
       const d = data.daily ?? {};
       const snapshot: WeatherSnapshot = {
@@ -108,11 +134,27 @@ export class WeatherService {
           max_c: d.temperature_2m_max?.[0] != null ? Math.round(Number(d.temperature_2m_max[0])) : null,
           min_c: d.temperature_2m_min?.[0] != null ? Math.round(Number(d.temperature_2m_min[0])) : null,
         },
+        available: true,
         fetched_at: new Date().toISOString(),
         cached: false,
       };
       await this.redis.setEx(key, JSON.stringify(snapshot), CACHE_TTL_SECONDS).catch(() => undefined);
       return snapshot;
+    } catch (error) {
+      // A provider outage is not a server error: the badge simply has nothing to
+      // show. Answering 200 keeps the page clean (a 5xx logs a console error in
+      // every open tab) and keeps the client's own error handling out of it.
+      this.logger.warn(`weather unavailable for ${rLat},${rLon}: ${(error as Error).message}`);
+      return {
+        latitude: rLat,
+        longitude: rLon,
+        timezone: 'UTC',
+        available: false,
+        current: null,
+        today: { sunrise: null, sunset: null, max_c: null, min_c: null },
+        fetched_at: new Date().toISOString(),
+        cached: false,
+      };
     } finally {
       clearTimeout(timer);
     }

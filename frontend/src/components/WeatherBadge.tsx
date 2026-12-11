@@ -25,7 +25,8 @@ export default function WeatherBadge({ compact = false }: { compact?: boolean })
   const { t } = useTranslation();
   const { weather, geo, geoLoading } = useTheme();
 
-  if (geoLoading || !weather) return null;
+  // `current: null` means the provider was unreachable — nothing to show.
+  if (geoLoading || !weather || !weather.current) return null;
 
   const key = weather.current.description_key;
   const Icon = ICONS[key] ?? Cloud;

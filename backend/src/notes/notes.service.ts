@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type attachment_kind, type notes } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
@@ -73,9 +74,9 @@ export class NotesService {
       where: {
         user_id: userId,
         ...(q.archived === 'true' ? { archived_at: { not: null } } : { archived_at: null }),
-        ...(q.template_type ? { template_type: q.template_type as any } : {}),
+        ...(q.template_type ? { template_type: q.template_type as Prisma.notesWhereInput['template_type'] } : {}),
         ...(q.folder_id ? { folder_id: q.folder_id } : {}),
-        ...(q.privacy_level ? { privacy_level: q.privacy_level as any } : {}),
+        ...(q.privacy_level ? { privacy_level: q.privacy_level as Prisma.notesWhereInput['privacy_level'] } : {}),
         ...(q.search ? { OR: [{ title: { contains: q.search, mode: 'insensitive' } }, { content: { contains: q.search, mode: 'insensitive' } }] } : {}),
         ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'NOTE' } } } : {}),
       },
@@ -92,7 +93,7 @@ export class NotesService {
     return hydrated;
   }
 
-  private async hydrate(userId: string, rows: any[]) {
+  private async hydrate(userId: string, rows: notes[]) {
     const ids = rows.map((r) => r.id);
     const labelMap = await this.labels.labelsFor('NOTE', ids);
 
@@ -125,7 +126,7 @@ export class NotesService {
     }));
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: z.infer<typeof NoteCreateSchema>) {
     const privacy = dto.privacy_level ?? 'PUBLIC';
     let folderId = dto.folder_id ?? null;
     let title = dto.title ?? null;
@@ -156,7 +157,7 @@ export class NotesService {
     return this.get(userId, note.id);
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: z.infer<typeof NoteUpdateSchema>) {
     const current = await this.prisma.notes.findFirst({ where: { id, user_id: userId } });
     if (!current) throw AppError.notFound('Note', id);
     const privacy = dto.privacy_level ?? current.privacy_level;
@@ -228,7 +229,7 @@ export class NotesService {
     }));
   }
 
-  async convertToTask(userId: string, id: string, dto: any) {
+  async convertToTask(userId: string, id: string, dto: z.infer<typeof ConvertToTaskSchema>) {
     const note = await this.get(userId, id);
     const task = await this.tasks.create(userId, {
       title: dto.title ?? this.extractTitle(dto.selected_text) ?? note.title ?? 'تسک از یادداشت',
@@ -247,7 +248,7 @@ export class NotesService {
     return { task, note_id: id };
   }
 
-  async convertAndSchedule(userId: string, id: string, dto: any) {
+  async convertAndSchedule(userId: string, id: string, dto: z.infer<typeof ConvertAndScheduleSchema>) {
     const note = await this.get(userId, id);
     const task = await this.tasks.create(userId, { title: dto.task_title, description: `از یادداشت: ${note.title ?? ''}` });
     const scheduled = await this.tasks.schedule(userId, task.id, {
@@ -273,7 +274,7 @@ export class NotesService {
     return this.prisma.note_folders.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
   }
 
-  createFolder(userId: string, dto: any) {
+  createFolder(userId: string, dto: z.infer<typeof FolderCreateSchema>) {
     return this.prisma.note_folders.create({
       data: { user_id: userId, name: dto.name, parent_folder_id: dto.parent_folder_id ?? null },
     });
@@ -283,7 +284,11 @@ export class NotesService {
    * Files a note under a calendar block: an explicit `block_id` wins (null
    * detaches), otherwise the block covering `scheduled_at` is used.
    */
-  private async applyBlock(userId: string, noteId: string, dto: any) {
+  private async applyBlock(
+    userId: string,
+    noteId: string,
+    dto: { block_id?: string | null; scheduled_at?: Date | null },
+  ) {
     if (dto.block_id !== undefined) {
       if (dto.block_id === null) {
         await this.prisma.entity_relations.deleteMany({
@@ -324,7 +329,7 @@ export class NotesService {
   }
 
   // ---------- Links ----------
-  async createLink(userId: string, id: string, dto: any) {
+  async createLink(userId: string, id: string, dto: z.infer<typeof NoteLinkSchema>) {
     await this.get(userId, id);
     await this.get(userId, dto.target_note_id);
     if (id === dto.target_note_id) throw AppError.validation('A note cannot link to itself');
@@ -341,13 +346,17 @@ export class NotesService {
 
   async addAttachment(userId: string, noteId: string, file: { originalname: string; mimetype: string; size: number; path: string; filename: string }) {
     await this.get(userId, noteId);
-    const kind = file.mimetype.startsWith('image/') ? 'IMAGE' : file.mimetype.startsWith('audio/') ? 'AUDIO' : 'FILE';
+    const kind: attachment_kind = file.mimetype.startsWith('image/')
+      ? 'IMAGE'
+      : file.mimetype.startsWith('audio/')
+        ? 'AUDIO'
+        : 'FILE';
     return this.prisma.attachments.create({
       data: {
         user_id: userId,
         note_id: noteId,
         file_name: file.originalname,
-        file_type: kind as any,
+        file_type: kind,
         file_size: file.size,
         storage_path: file.path,
         mime_type: file.mimetype,

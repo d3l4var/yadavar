@@ -20,7 +20,8 @@ export class ResponseInterceptor implements NestInterceptor {
           return payload;
         }
         if (payload && typeof payload === 'object' && 'data' in payload && 'meta' in payload) {
-          return { success: true, data: (payload as any).data, meta: (payload as any).meta };
+          const shaped = payload as { data: unknown; meta: Record<string, unknown> };
+          return { success: true, data: shaped.data, meta: shaped.meta };
         }
         return { success: true, data: payload ?? null };
       }),

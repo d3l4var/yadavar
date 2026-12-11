@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import { RelationsService, RelationCreateSchema } from './relations.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
@@ -13,7 +14,7 @@ export class RelationsController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(RelationCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(RelationCreateSchema)) body: z.infer<typeof RelationCreateSchema>) {
     return this.relations.create(user.userId, body);
   }
 

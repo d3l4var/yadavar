@@ -43,6 +43,26 @@ export interface AcceptResult {
  * merge inside the updateMany's data payload using Prisma's JSON merge
  * syntax, not a separate read-then-write.
  */
+/**
+ * A suggested-event row plus the fields this service attaches while ranking.
+ * The row comes from Prisma; `distance_km`, `match_score` and `match_reasons`
+ * are added here, and `discovery_metadata` is rewritten with the score mirrored
+ * into it for the client.
+ */
+export interface DiscoveryRow {
+  id: string;
+  event_type: string;
+  start_at: Date;
+  price: number | null;
+  discount_percent: number | null;
+  location_lat: number | null;
+  location_lon: number | null;
+  discovery_metadata: Record<string, unknown> | null;
+  distance_km?: number | null;
+  match_score?: number;
+  match_reasons?: string[];
+}
+
 @Injectable()
 export class DiscoveryService {
   constructor(
@@ -118,9 +138,7 @@ export class DiscoveryService {
       ...(filters.cursor && !inMemorySort ? { cursor: { id: filters.cursor }, skip: 1 } : {}),
     });
 
-    let candidates: Array<Record<string, any>> = rows as unknown as Array<
-      Record<string, any>
-    >;
+    let candidates = rows as unknown as DiscoveryRow[];
 
     // 1. Distance — computed once, used by both the ceiling and the sort. Without
     //    a resolvable user location we cannot honestly filter or sort, so we
@@ -137,7 +155,7 @@ export class DiscoveryService {
           geoRows,
           [userLocation],
           filters.maxDistanceKm as number,
-        ) as unknown as Array<Record<string, any>>;
+        ) as unknown as DiscoveryRow[];
       } else {
         // sort=distance without a ceiling: the distance still has to be known.
         candidates = geoRows.map((r) => {
@@ -194,7 +212,7 @@ export class DiscoveryService {
             },
           };
         })
-        .sort((a: Record<string, any>, b: Record<string, any>) => {
+        .sort((a, b) => {
           if (sort === 'distance') {
             // Nearest first; an event without coordinates is last, never first.
             const da = typeof a.distance_km === 'number' ? a.distance_km : Infinity;

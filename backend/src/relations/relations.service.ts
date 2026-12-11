@@ -1,3 +1,4 @@
+import { Prisma, type entity_relations } from '@prisma/client';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -20,7 +21,7 @@ export class RelationsService {
     // Ownership is enforced by joining the source entity's user scope for known types.
     const rels = await this.prisma.entity_relations.findMany({
       where: {
-        ...(q.relation_type ? { relation_type: q.relation_type as any } : {}),
+        ...(q.relation_type ? { relation_type: q.relation_type as Prisma.entity_relationsWhereInput['relation_type'] } : {}),
         ...(q.source_entity_type ? { source_entity_type: q.source_entity_type } : {}),
         ...(q.source_entity_id ? { source_entity_id: q.source_entity_id } : {}),
         ...(q.target_entity_type ? { target_entity_type: q.target_entity_type } : {}),
@@ -33,7 +34,7 @@ export class RelationsService {
     return visible;
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: z.infer<typeof RelationCreateSchema>) {
     await this.assertOwned(userId, dto.source_entity_type, dto.source_entity_id);
     await this.assertOwned(userId, dto.target_entity_type, dto.target_entity_id);
     const existing = await this.prisma.entity_relations.findFirst({
@@ -97,7 +98,7 @@ export class RelationsService {
  * per row — the previous per-row loop issued up to 200 sequential queries for
  * a single list request.
  */
-private async filterOwned(userId: string, rels: any[]) {
+private async filterOwned(userId: string, rels: entity_relations[]) {
     if (!rels.length) return [];
     const idsByType = new Map<string, Set<string>>();
     for (const r of rels) {

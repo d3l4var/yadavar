@@ -1,3 +1,4 @@
+import type { ConnectorConfig } from './connectors/connector.interface';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -40,7 +41,7 @@ export class DiscoverySourceService {
       data: sources.map((s) => ({
         ...s,
         // never expose the connector_config secrets (api_key etc.)
-        connector_config: this.redactConfig(s.connector_config),
+        connector_config: this.redactConfig((s.connector_config ?? {}) as Record<string, unknown>),
       })),
     };
   }
@@ -79,7 +80,7 @@ export class DiscoverySourceService {
       success: true,
       data: {
         ...source,
-        connector_config: this.redactConfig(source.connector_config),
+        connector_config: this.redactConfig((source.connector_config ?? {}) as Record<string, unknown>),
       },
     };
   }
@@ -137,7 +138,7 @@ export class DiscoverySourceService {
     if (!source) throw new NotFoundException();
 
     const connector = this.registry.get(source.connector_type);
-    return connector.testConnection(source.connector_config as any);
+    return connector.testConnection(source.connector_config as ConnectorConfig);
   }
 
   /**
@@ -152,7 +153,7 @@ export class DiscoverySourceService {
     });
   }
 
-  private redactConfig(config: any): Record<string, unknown> {
+  private redactConfig(config: Record<string, unknown>): Record<string, unknown> {
     if (!config || typeof config !== 'object') return {};
     const redacted = { ...config };
     if ('api_key' in redacted) redacted.api_key = '***';

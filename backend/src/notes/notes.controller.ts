@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { z } from 'zod';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname, join } from 'node:path';
@@ -19,6 +20,15 @@ import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 const UPLOAD_DIR = process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
 
+/** The multer file shape the upload handler receives (disk storage). */
+interface UploadedFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  path: string;
+  filename: string;
+}
+
 @Controller('notes')
 export class NotesController {
   constructor(private readonly notes: NotesService) {}
@@ -29,7 +39,7 @@ export class NotesController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NoteCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NoteCreateSchema)) body: z.infer<typeof NoteCreateSchema>) {
     return this.notes.create(user.userId, body);
   }
 
@@ -44,7 +54,7 @@ export class NotesController {
   }
 
   @Post('folders')
-  createFolder(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(FolderCreateSchema)) body: any) {
+  createFolder(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(FolderCreateSchema)) body: z.infer<typeof FolderCreateSchema>) {
     return this.notes.createFolder(user.userId, body);
   }
 
@@ -59,7 +69,7 @@ export class NotesController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteUpdateSchema)) body: any) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteUpdateSchema)) body: z.infer<typeof NoteUpdateSchema>) {
     return this.notes.update(user.userId, id, body);
   }
 
@@ -69,7 +79,7 @@ export class NotesController {
   }
 
   @Post(':id/convert-to-task')
-  convert(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ConvertToTaskSchema)) body: any) {
+  convert(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ConvertToTaskSchema)) body: z.infer<typeof ConvertToTaskSchema>) {
     return this.notes.convertToTask(user.userId, id, body);
   }
 
@@ -77,7 +87,7 @@ export class NotesController {
   convertAndSchedule(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(ConvertAndScheduleSchema)) body: any,
+    @Body(new ZodValidationPipe(ConvertAndScheduleSchema)) body: z.infer<typeof ConvertAndScheduleSchema>,
   ) {
     return this.notes.convertAndSchedule(user.userId, id, body);
   }
@@ -97,12 +107,16 @@ export class NotesController {
       limits: { fileSize: 25 * 1024 * 1024 },
     }),
   )
-  upload(@CurrentUser() user: AuthUser, @Param('id') id: string, @UploadedFile() file: any) {
+  upload(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @UploadedFile() file: UploadedFile,
+  ) {
     return this.notes.addAttachment(user.userId, id, file);
   }
 
   @Post(':id/links')
-  link(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteLinkSchema)) body: any) {
+  link(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteLinkSchema)) body: z.infer<typeof NoteLinkSchema>) {
     return this.notes.createLink(user.userId, id, body);
   }
 }

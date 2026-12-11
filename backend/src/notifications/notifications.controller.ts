@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import { NotificationCreateSchema, NotificationUpdateSchema, NotificationsService } from './notifications.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
@@ -13,12 +14,12 @@ export class NotificationsController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NotificationCreateSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NotificationCreateSchema)) body: z.infer<typeof NotificationCreateSchema>) {
     return this.notifications.create(user.userId, body);
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NotificationUpdateSchema)) body: any) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NotificationUpdateSchema)) body: z.infer<typeof NotificationUpdateSchema>) {
     return this.notifications.update(user.userId, id, body);
   }
 

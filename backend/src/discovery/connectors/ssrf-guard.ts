@@ -8,12 +8,10 @@ import { isIP } from 'node:net';
  * guard that is a server-side request forgery primitive: the user can reach
  * loopback, RFC-1918 ranges, link-local metadata endpoints (169.254.169.254)
  * and internal services. This module rejects those targets *before* the
- * request is made and refuses redirects, so a public host cannot bounce us
- * into a private one.
- *
- * Residual risk: DNS rebinding between our lookup and the fetch's own lookup.
- * We resolve and validate every address up front and disable redirects; a full
- * pin-the-IP fix would require a custom agent. Documented, not hidden.
+ * request is made, pins the validated address into the socket lookup (so a DNS
+ * server cannot answer "public" for the check and "loopback" for the
+ * connection), refuses redirects, and caps the response while it streams rather
+ * than after buffering it.
  */
 
 export class SsrfError extends Error {
@@ -96,6 +94,35 @@ export async function assertSafeOutboundUrl(
   raw: string,
   opts: { allowHttp?: boolean } = {},
 ): Promise<URL> {
+  return (await resolveSafeOutbound(raw, opts)).url;
+}
+
+/** A validated destination: the URL plus the exact address to connect to. */
+export interface ResolvedTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+export type HostResolver = (host: string) => Promise<Array<{ address: string; family?: number }>>;
+
+/**
+ * Resolve a user-supplied URL **once** and return the address the request must
+ * connect to.
+ *
+ * This is the fix for the residual risk the previous comment admitted: the guard
+ * resolved the host, then `fetch` resolved it again, so a DNS server could answer
+ * "public" for the check and "127.0.0.1" for the connection. The caller now pins
+ * `address` into the socket lookup, so the address that was validated is the
+ * address that is dialled.
+ *
+ * Every address the resolver returns is checked; a host that answers with any
+ * blocked address is rejected outright rather than picking the "good" one.
+ */
+export async function resolveSafeOutbound(
+  raw: string,
+  opts: { allowHttp?: boolean; resolver?: HostResolver } = {},
+): Promise<ResolvedTarget> {
   let url: URL;
   try {
     url = new URL(raw);
@@ -105,31 +132,61 @@ export async function assertSafeOutboundUrl(
 
   const allowHttp = opts.allowHttp ?? process.env.NODE_ENV !== 'production';
   if (url.protocol !== 'https:' && !(allowHttp && url.protocol === 'http:')) {
-    throw new SsrfError(
-      allowHttp
-        ? 'only http/https URLs are allowed'
-        : 'only https URLs are allowed',
-    );
+    throw new SsrfError(allowHttp ? 'only http/https URLs are allowed' : 'only https URLs are allowed');
   }
 
   // A bare IP literal in the host must be checked directly.
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(host)) {
+  const literal = isIP(host);
+  if (literal) {
     if (isBlockedIp(host)) throw new SsrfError('destination address is not allowed');
-    return url;
+    return { url, address: host, family: literal === 6 ? 6 : 4 };
   }
 
-  let addresses: Array<{ address: string }>;
+  const resolver: HostResolver = opts.resolver ?? ((name) => lookup(name, { all: true }));
+  let addresses: Array<{ address: string; family?: number }>;
   try {
-    addresses = await lookup(host, { all: true });
+    addresses = await resolver(host);
   } catch {
     throw new SsrfError('could not resolve destination host');
   }
-  if (addresses.length === 0) throw new SsrfError('could not resolve destination host');
+  if (!addresses.length) throw new SsrfError('could not resolve destination host');
+
   for (const { address } of addresses) {
-    if (isBlockedIp(address)) {
-      throw new SsrfError('destination address is not allowed');
-    }
+    if (isBlockedIp(address)) throw new SsrfError('destination address is not allowed');
   }
-  return url;
+
+  const chosen = addresses[0];
+  return { url, address: chosen.address, family: chosen.family === 6 || isIP(chosen.address) === 6 ? 6 : 4 };
+}
+
+/**
+ * Read a response body with a hard byte ceiling, while it arrives.
+ *
+ * The previous implementation checked `content-length` and then buffered the
+ * whole body before comparing its length — so a chunked response with no
+ * declared length could exhaust memory before the cap was ever consulted.
+ */
+export async function collectCapped(
+  stream: AsyncIterable<Buffer | string>,
+  maxBytes: number,
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    total += buffer.length;
+    if (total > maxBytes) {
+      throw new SsrfError(`response exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** A redirect is never followed: it is the classic way out of the allowlist. */
+export function assertNotRedirect(status: number, location?: string): void {
+  if (status >= 300 && status < 400) {
+    throw new SsrfError(`redirect not allowed${location ? ` (${location})` : ''}`);
+  }
 }

@@ -15,6 +15,25 @@ import {
  *
  * P3.1 scope: fetch + normalise. P3.2 adds pagination and the scheduler.
  */
+/** The slice of the Eventbrite payload this connector actually reads. */
+interface EventbriteEvent {
+  id: string;
+  name?: { text?: string };
+  description?: { text?: string };
+  category?: string;
+  format?: string;
+  start?: { utc?: string };
+  end?: { utc?: string };
+  url?: string;
+  venue?: {
+    latitude?: string;
+    longitude?: string;
+    name?: string;
+    address?: { localized_address_display?: string };
+  };
+  ticket_classes?: Array<{ cost?: { value?: number } }>;
+}
+
 @Injectable()
 export class EventbriteConnector implements DiscoveryConnector {
   readonly connectorType = 'eventbrite';
@@ -30,8 +49,8 @@ export class EventbriteConnector implements DiscoveryConnector {
         signal: AbortSignal.timeout(10_000),
       });
       return { success: response.ok, statusCode: response.status };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -50,8 +69,8 @@ export class EventbriteConnector implements DiscoveryConnector {
     if (!response.ok) {
       throw new Error(`Eventbrite fetch failed: ${response.status}`);
     }
-    const data = await response.json();
-    return (data.events ?? []).map((e: any) => this.toRaw(e));
+    const data = (await response.json()) as { events?: EventbriteEvent[] };
+    return (data.events ?? []).map((e) => this.toRaw(e));
   }
 
   normalize(raw: RawEvent) {
@@ -69,7 +88,7 @@ export class EventbriteConnector implements DiscoveryConnector {
     };
   }
 
-  private toRaw(e: any): RawEvent {
+  private toRaw(e: EventbriteEvent): RawEvent {
     const start = e.start?.utc;
     const end = e.end?.utc;
     const venue = e.venue;

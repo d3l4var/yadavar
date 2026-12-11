@@ -246,8 +246,11 @@ model note_ai_analysis {
   analysis_type ai_analysis_type
   result        Json
   confidence    Decimal?         @db.Decimal(3, 2)
+  // 0008 — nullable on purpose: an old analysis keeps NULL rather than a guessed model
+  model_revision_id String?      @db.Uuid
   created_at    DateTime         @default(now()) @db.Timestamptz(6)
   notes         notes            @relation(fields: [note_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions? @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([note_id, analysis_type], map: "idx_note_ai_note")
 }
@@ -601,6 +604,353 @@ model ai_audit_log {
   @@index([action, timestamp(sort: Desc)], map: "idx_ai_audit_action")
 }
 
+// =============================================================================
+// PS1 — Model Registry & Resolution Layer (migration 0007_ps1_model_registry)
+// The registry is deliberately independent of every agent: routing is keyed by
+// (capability, data_class), never by the feature that asked.
+// =============================================================================
+
+/// A vendor/endpoint. `kind = LOCAL` is additionally constrained in SQL to carry
+/// no base_url, auth mode or credential (ck_ai_providers_local_no_network).
+model ai_providers {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String           @unique(map: "uk_ai_providers_code") @db.VarChar(50)
+  display_name   String           @db.VarChar(100)
+  kind           ai_provider_kind
+  base_url       String?          @db.VarChar(500)
+  auth_mode      ai_auth_mode     @default(NONE)
+  /// Name of the env var / secret-store key — never the secret itself.
+  credential_ref String?          @db.VarChar(100)
+  is_enabled     Boolean          @default(true)
+  metadata       Json?
+  // 0008 — lifecycle and evidence (is_enabled stays until 0009)
+  status              ai_provider_status @default(ACTIVE)
+  endpoint_profile_id String?            @db.VarChar(60)
+  supported_regions   String[]           @default([])
+  documentation_url   String?            @db.VarChar(500)
+  terms_evidence      Json?
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
+  ai_models      ai_models[]
+  ai_pricing_records ai_pricing_records[]
+  ai_provider_health ai_provider_health[]
+}
+
+model ai_models {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id        String                 @db.Uuid
+  code               String                 @db.VarChar(100)
+  display_name       String                 @db.VarChar(150)
+  context_window     Int
+  max_output_tokens  Int
+  cost_input_per_1k  Decimal                @default(0) @db.Decimal(12, 6)
+  cost_output_per_1k Decimal                @default(0) @db.Decimal(12, 6)
+  status             ai_model_status        @default(ACTIVE)
+  released_at        DateTime?              @db.Date
+  retired_at         DateTime?              @db.Timestamptz(6)
+  is_enabled         Boolean                @default(true)
+  created_at         DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime               @default(now()) @db.Timestamptz(6)
+  ai_providers       ai_providers           @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_capabilities ai_model_capabilities[]
+  ai_model_revisions    ai_model_revisions[]
+  model_family          String?                @db.VarChar(60)
+  ai_routing_rules_ai_routing_rules_preferred_model_idToai_models ai_routing_rules[] @relation("ai_routing_rules_preferred_model_idToai_models")
+  ai_routing_rules_ai_routing_rules_fallback_model_idToai_models  ai_routing_rules[] @relation("ai_routing_rules_fallback_model_idToai_models")
+  ai_model_invocations ai_model_invocations[]
+
+  @@unique([provider_id, code], map: "uk_ai_models_provider_code")
+  @@index([provider_id], map: "idx_ai_models_provider")
+}
+
+/// Normalised capability matrix: one row per (model, capability). A JSONB blob
+/// would be unqueryable and unconstrained.
+model ai_model_capabilities {
+  model_id         String               @db.Uuid
+  capability       ai_capability
+  support          ai_capability_support @default(NATIVE)
+  quality_tier     Int                  @default(3) @db.SmallInt
+  max_input_tokens Int?
+  notes            String?              @db.VarChar(300)
+  created_at       DateTime             @default(now()) @db.Timestamptz(6)
+  ai_models        ai_models            @relation(fields: [model_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([model_id, capability])
+  @@index([capability, quality_tier(sort: Desc)], map: "idx_ai_model_capabilities_capability")
+}
+
+/// (capability, data_class) → model. Exactly one active rule per pair is
+/// enforced by the partial unique index uk_ai_routing_rules_active in SQL.
+model ai_routing_rules {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability         ai_capability
+  data_class         ai_data_class
+  preferred_model_id String       @db.Uuid
+  fallback_model_id  String?      @db.Uuid
+  priority           Int          @default(100)
+  max_cost_per_call  Decimal?     @db.Decimal(12, 6)
+  is_active          Boolean      @default(true)
+  notes              String?      @db.VarChar(300)
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime     @default(now()) @db.Timestamptz(6)
+  ai_models_ai_routing_rules_preferred_model_idToai_models ai_models  @relation("ai_routing_rules_preferred_model_idToai_models", fields: [preferred_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ai_models_ai_routing_rules_fallback_model_idToai_models  ai_models? @relation("ai_routing_rules_fallback_model_idToai_models", fields: [fallback_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([preferred_model_id], map: "idx_ai_routing_rules_preferred")
+}
+
+model ai_plans {
+  code                 String         @id @db.VarChar(30)
+  display_name         String         @db.VarChar(100)
+  allows_external      Boolean        @default(false)
+  daily_call_quota     Int?
+  monthly_token_quota  BigInt?
+  allowed_capabilities ai_capability[] @default([])
+  // 0008 — seed-only pricing and configurable entitlements
+  is_seed                Boolean  @default(true)
+  pricing_status         String   @default("SEED_ONLY") @db.VarChar(20)
+  entitlements           Json     @default("{}")
+  allowed_provider_kinds String[] @default(["LOCAL"])
+  quota_timezone         String?  @db.VarChar(60)
+  created_at           DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime       @default(now()) @db.Timestamptz(6)
+  ai_entitlements      ai_entitlements[]
+}
+
+model ai_entitlements {
+  user_id                   String    @id @db.Uuid
+  plan_code                 String    @default("FREE") @db.VarChar(30)
+  allow_external_override   Boolean?
+  daily_call_quota_override Int?
+  effective_from            DateTime  @default(now()) @db.Timestamptz(6)
+  effective_to              DateTime? @db.Timestamptz(6)
+  // 0008 — funding source and the user's own quota calendar
+  funding_source            ai_funding_source @default(SUBSCRIPTION)
+  quota_timezone            String?   @db.VarChar(60)
+  quota_timezone_effective_from DateTime? @db.Timestamptz(6)
+  created_at                DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime  @default(now()) @db.Timestamptz(6)
+  users                     users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_plans                  ai_plans  @relation(fields: [plan_code], references: [code], onDelete: Restrict, onUpdate: NoAction)
+}
+
+/// The ledger quotas are counted from. Separate from ai_audit_log on purpose:
+/// the audit trail answers "what did the AI see?", this answers "what did it
+/// cost and which model answered?".
+model ai_model_invocations {
+  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String               @db.Uuid
+  model_id   String?              @db.Uuid
+  capability ai_capability
+  data_class ai_data_class
+  outcome    ai_invocation_outcome
+  tokens_in  Int                  @default(0)
+  tokens_out Int                  @default(0)
+  cost_usd   Decimal              @default(0) @db.Decimal(12, 6)
+  latency_ms Int?
+  trace_id   String?              @db.VarChar(64)
+  error_code String?              @db.VarChar(50)
+  // 0008 — the ledger fields the cost model requires
+  model_revision_id   String?          @db.Uuid
+  request_id          String?          @db.VarChar(64)
+  idempotency_key     String?          @db.VarChar(120)
+  workflow_id         String?          @db.VarChar(60)
+  task_class          String?          @db.VarChar(60)
+  funding_source      ai_funding_source?
+  adapter_version     String?          @db.VarChar(20)
+  retry_count         Int              @default(0) @db.SmallInt
+  cached_input_tokens Int              @default(0)
+  other_billable_units Json?
+  currency            String           @default("USD") @db.Char(3)
+  pricing_version     String?          @db.VarChar(40)
+  cost_status         ai_cost_status   @default(UNKNOWN)
+  created_at DateTime             @default(now()) @db.Timestamptz(6)
+  users      users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_models  ai_models?           @relation(fields: [model_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions? @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_user_time")
+  @@index([model_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_model_time")
+  @@index([trace_id], map: "idx_ai_model_invocations_trace")
+  @@index([workflow_id, created_at(sort: Desc)], map: "idx_ai_invocations_workflow")
+}
+
+// =============================================================================
+// 0008 — Model revisions, capability assertions, profiles, pricing, health.
+// The routing target is an immutable revision; a model is only a family.
+// =============================================================================
+
+/// Versioned capability vocabulary. A capability is a model ability; a product
+/// feature (e.g. SEMANTIC_INDEX) is recorded as kind = PRODUCT_FEATURE so the
+/// registry never learns a product name.
+model ai_capability_vocabulary {
+  key         String            @id @db.VarChar(60)
+  version     Int               @default(1)
+  kind        ai_vocabulary_kind @default(MODEL_CAPABILITY)
+  description String?           @db.VarChar(300)
+  is_active   Boolean           @default(true)
+  created_at  DateTime          @default(now()) @db.Timestamptz(6)
+  ai_capability_assertions ai_capability_assertions[]
+  ai_capability_profile_requirements ai_capability_profile_requirements[]
+}
+
+/// Every open policy decision lives here, not in code. A missing key means
+/// "not decided" and the resolver must fail closed.
+model ai_registry_settings {
+  key        String   @id @db.VarChar(80)
+  value      Json?
+  version    Int      @default(1)
+  updated_by String?  @db.VarChar(100)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// Who may verify, suspend or publish. Independent of the resolver.
+model ai_approval_policies {
+  action        String   @id @db.VarChar(60)
+  required_role String   @db.VarChar(60)
+  quorum        Int      @default(1) @db.SmallInt
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// The immutable routing target. A change to the provider model identifier,
+/// API profile, adapter compatibility or data policy creates a new revision.
+model ai_model_revisions {
+  id                        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  model_id                  String            @db.Uuid
+  provider_model_identifier String            @db.VarChar(200)
+  api_compatibility_profile String            @default("default") @db.VarChar(100)
+  adapter_id                String            @db.VarChar(100)
+  adapter_contract_version  String            @default("v1") @db.VarChar(20)
+  adapter_version_range     String?           @db.VarChar(60)
+  revision_status           ai_revision_status @default(DRAFT)
+  context_window            Int?
+  max_output_tokens         Int?
+  supported_modalities      String[]          @default(["TEXT"])
+  region_constraints        Json?
+  data_policy               Json?
+  rate_limit_profile_id     String?           @db.VarChar(60)
+  verified_at               DateTime?         @db.Timestamptz(6)
+  verified_by               String?           @db.VarChar(100)
+  created_at                DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime          @default(now()) @db.Timestamptz(6)
+  ai_models                 ai_models         @relation(fields: [model_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_assertions  ai_capability_assertions[]
+  ai_pricing_records        ai_pricing_records[]
+  ai_provider_health        ai_provider_health[]
+  ai_model_invocations      ai_model_invocations[]
+  note_ai_analysis          note_ai_analysis[]
+
+  @@unique([model_id, provider_model_identifier, adapter_contract_version], map: "uk_ai_revisions_identity")
+  @@index([revision_status], map: "idx_ai_revisions_status")
+}
+
+/// One claim about one immutable revision. Support and verification are
+/// separate axes: a model can SUPPORT a capability whose evidence is STALE.
+model ai_capability_assertions {
+  id                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  model_revision_id       String                @db.Uuid
+  capability_key          String                @db.VarChar(60)
+  support_level           ai_support_level      @default(UNKNOWN)
+  verification_status     ai_verification_status @default(UNVERIFIED)
+  quality_score           Decimal?              @db.Decimal(5, 4)
+  quality_threshold       Decimal?              @db.Decimal(5, 4)
+  evaluation_suite_version String?              @db.VarChar(60)
+  evidence_refs           Json?
+  max_input_tokens        Int?
+  notes                   String?               @db.VarChar(300)
+  verified_at             DateTime?             @db.Timestamptz(6)
+  expires_at              DateTime?             @db.Timestamptz(6)
+  created_at              DateTime              @default(now()) @db.Timestamptz(6)
+  ai_model_revisions      ai_model_revisions    @relation(fields: [model_revision_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_vocabulary ai_capability_vocabulary @relation(fields: [capability_key], references: [key], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([model_revision_id, capability_key], map: "uk_ai_assertions")
+  @@index([capability_key, support_level, verification_status], map: "idx_ai_assertions_lookup")
+}
+
+/// What a workflow needs. Never names a provider or a model.
+model ai_capability_profiles {
+  profile_id       String   @db.VarChar(60)
+  profile_version  Int      @default(1)
+  display_name     String   @db.VarChar(120)
+  hard_constraints Json     @default("{}")
+  ranking_weights  Json?
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @db.Timestamptz(6)
+  ai_capability_profile_requirements ai_capability_profile_requirements[]
+
+  @@id([profile_id, profile_version])
+}
+
+model ai_capability_profile_requirements {
+  profile_id       String   @db.VarChar(60)
+  profile_version  Int
+  capability_key   String   @db.VarChar(60)
+  minimum_support  ai_support_level @default(SUPPORTED)
+  minimum_score    Decimal? @db.Decimal(5, 4)
+  evaluation_suite String?  @db.VarChar(60)
+  ai_capability_profiles ai_capability_profiles @relation(fields: [profile_id, profile_version], references: [profile_id, profile_version], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_vocabulary ai_capability_vocabulary @relation(fields: [capability_key], references: [key], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([profile_id, profile_version, capability_key])
+}
+
+/// Versioned pricing. Cost is never a constant in routing code; a missing
+/// record means UNKNOWN, not zero.
+model ai_pricing_records {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id         String                @db.Uuid
+  model_revision_id   String?               @db.Uuid
+  unit_type           String                @db.VarChar(40)
+  rate                Decimal               @db.Decimal(14, 8)
+  currency            String                @default("USD") @db.Char(3)
+  billing_unit        String                @db.VarChar(40)
+  effective_from      DateTime              @default(now()) @db.Timestamptz(6)
+  effective_to        DateTime?             @db.Timestamptz(6)
+  retrieved_at        DateTime              @default(now()) @db.Timestamptz(6)
+  source_url          String?               @db.VarChar(500)
+  verification_status ai_verification_status @default(UNVERIFIED)
+  verified_by         String?               @db.VarChar(100)
+  region              String?               @db.VarChar(60)
+  service_mode        String?               @db.VarChar(60)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  ai_providers        ai_providers          @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions  ai_model_revisions?   @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([model_revision_id, unit_type, effective_from(sort: Desc)], map: "idx_ai_pricing_lookup")
+}
+
+/// Live usability, separate from verification: a VERIFIED revision can be
+/// UNAVAILABLE without losing its evidence.
+model ai_provider_health {
+  provider_id       String          @db.Uuid
+  model_revision_id String          @db.Uuid
+  state             ai_health_state @default(UNKNOWN)
+  observed_at       DateTime        @default(now()) @db.Timestamptz(6)
+  reason            String?         @db.VarChar(300)
+  source            String?         @db.VarChar(60)
+  ai_providers      ai_providers    @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions @relation(fields: [model_revision_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([provider_id, model_revision_id])
+}
+
+/// Durable audit queue (migration 0009). A failed `ai_audit_log` insert is
+/// enqueued here and drained by `AuditOutboxService` with exponential backoff.
+/// The partial index `idx_audit_outbox_pending` lives in SQL: Prisma cannot
+/// express `WHERE dispatched_at IS NULL`.
+model audit_outbox {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payload         Json
+  attempts        Int       @default(0) @db.SmallInt
+  last_error      String?   @db.VarChar(500)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz(6)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  dispatched_at   DateTime? @db.Timestamptz(6)
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model task_dependencies {
   id                                                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -696,6 +1046,9 @@ model users {
   daily_checkins        daily_checkins[]
   task_execution_events task_execution_events[]
   ai_audit_log          ai_audit_log[]
+  // PS1 — model registry
+  ai_entitlements       ai_entitlements?
+  ai_model_invocations  ai_model_invocations[]
   ranking_snapshots     ranking_snapshots[]
   ranking_feedback      ranking_feedback[]
   planning_profiles planning_profiles[]
@@ -713,6 +1066,110 @@ enum ai_analysis_type {
   SUGGESTED_LABELS
   SUGGESTED_ACTIONS
   SEMANTIC_INDEX
+}
+
+// PS1 — model registry enums (migration 0007_ps1_model_registry)
+enum ai_provider_kind {
+  LOCAL
+  EXTERNAL
+}
+
+enum ai_auth_mode {
+  NONE
+  API_KEY
+  OAUTH
+  MTLS
+}
+
+enum ai_model_status {
+  ACTIVE
+  DEPRECATED
+  RETIRED
+}
+
+enum ai_capability {
+  SUMMARY
+  SUGGESTED_LABELS
+  SUGGESTED_ACTIONS
+  SEMANTIC_INDEX
+  PLANNING
+  TOOL_CALLING
+  VISION
+  EMBEDDING
+}
+
+enum ai_capability_support {
+  NATIVE
+  PROMPTED
+  UNSUPPORTED
+}
+
+enum ai_data_class {
+  PUBLIC
+  STANDARD
+  PRIVATE_LOCAL_ONLY
+}
+
+enum ai_invocation_outcome {
+  OK
+  ERROR
+  DENIED
+  TIMEOUT
+}
+
+// 0008 — model revision enums
+enum ai_provider_status {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
+enum ai_revision_status {
+  DRAFT
+  TESTING
+  VERIFIED
+  SUSPENDED
+  DEPRECATED
+  RETIRED
+}
+
+enum ai_support_level {
+  SUPPORTED
+  PARTIAL
+  UNSUPPORTED
+  UNKNOWN
+}
+
+enum ai_verification_status {
+  UNVERIFIED
+  TESTING
+  VERIFIED
+  STALE
+  REVOKED
+}
+
+enum ai_funding_source {
+  SUBSCRIPTION
+  BYOK
+}
+
+enum ai_cost_status {
+  PROVIDER_REPORTED
+  ADAPTER_ESTIMATED
+  UNKNOWN
+}
+
+enum ai_health_state {
+  HEALTHY
+  DEGRADED
+  UNAVAILABLE
+  UNKNOWN
+}
+
+enum ai_vocabulary_kind {
+  MODEL_CAPABILITY
+  PRODUCT_FEATURE
 }
 
 enum attachment_kind {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type calendar_entries } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
@@ -160,7 +161,7 @@ export class CalendarService {
         calendars: { user_id: userId },
         deleted_at: null,
         ...(q.calendar_id ? { calendar_id: q.calendar_id } : {}),
-        ...(q.entry_type ? { entry_type: q.entry_type as any } : {}),
+        ...(q.entry_type ? { entry_type: q.entry_type as Prisma.calendar_entriesWhereInput['entry_type'] } : {}),
         // Overlap, not containment: a block that starts before the window or
         // ends after it still occupies days inside the window.
         ...(q.start_date || q.end_date
@@ -411,7 +412,7 @@ export class CalendarService {
     return { ...row, labels: labelMap.get(id) ?? [], attached: counts.get(id) ?? { tasks: 0, notes: 0 } };
   }
 
-  async createEntry(userId: string, dto: any) {
+  async createEntry(userId: string, dto: z.infer<typeof CalendarEntryCreateSchema>) {
     await this.assertCalendar(userId, dto.calendar_id);
     if (dto.end_at < dto.start_at) throw AppError.validation('end_at must be >= start_at');
     const row = await this.prisma.calendar_entries.create({
@@ -434,7 +435,12 @@ export class CalendarService {
     return this.getEntry(userId, row.id);
   }
 
-  async updateEntry(userId: string, id: string, dto: any, origin: 'user' | 'planning_engine' | 'automation' = 'user') {
+  async updateEntry(
+    userId: string,
+    id: string,
+    dto: z.infer<typeof CalendarEntryUpdateSchema>,
+    origin: 'user' | 'planning_engine' | 'automation' = 'user',
+  ) {
     const current = await this.getEntry(userId, id);
     const timeChanged =
       (dto.start_at && +dto.start_at !== +current.start_at) || (dto.end_at && +dto.end_at !== +current.end_at);
@@ -504,7 +510,7 @@ export class CalendarService {
     return profiles.map((p) => this.serializeProfile(p));
   }
 
-  async createProfile(userId: string, dto: any) {
+  async createProfile(userId: string, dto: z.infer<typeof PlanningProfileCreateSchema>) {
     return this.prisma.$transaction(async (tx) => {
       // A new profile inherits the methods of the active one when the caller did
       // not send any. Creating «ساعت کاری» used to leave the fresh profile with
@@ -525,9 +531,10 @@ export class CalendarService {
       const methods = dto.methods ?? previous?.planning_methods ?? [];
       if (methods.length) {
         await tx.planning_methods.createMany({
-          data: methods.map((m: any) => ({
+          data: methods.map((m) => ({
             profile_id: profile.id,
-            method_type: m.type ?? m.method_type,
+            // Guaranteed by the schema's refine (see above).
+            method_type: (m.type ?? m.method_type)!,
             is_enabled: m.is_enabled ?? true,
             configuration: m.configuration ?? {},
           })),
@@ -535,23 +542,24 @@ export class CalendarService {
       }
       if (dto.rules?.length) {
         await tx.planning_rules.createMany({
-          data: dto.rules.map((r: any) => ({ profile_id: profile.id, rule_type: r.rule_type, rule_value: r.rule_value })),
+          data: dto.rules.map((r) => ({ profile_id: profile.id, rule_type: r.rule_type, rule_value: r.rule_value })),
         });
       }
       if (dto.autonomy_policies?.length) {
         await tx.autonomy_policies.createMany({
-          data: dto.autonomy_policies.map((a: any) => ({ profile_id: profile.id, change_type: a.change_type, autonomy_level: a.autonomy_level })),
+          data: dto.autonomy_policies.map((a) => ({ profile_id: profile.id, change_type: a.change_type, autonomy_level: a.autonomy_level })),
         });
       }
       const full = await tx.planning_profiles.findUnique({
         where: { id: profile.id },
         include: { planning_methods: true, planning_rules: true, autonomy_policies: true },
       });
+      if (!full) throw AppError.notFound('PlanningProfile', profile.id);
       return this.serializeProfile(full);
     });
   }
 
-  async updateProfile(userId: string, id: string, dto: any) {
+  async updateProfile(userId: string, id: string, dto: z.infer<typeof PlanningProfileUpdateSchema>) {
     const profile = await this.prisma.planning_profiles.findFirst({ where: { id, user_id: userId } });
     if (!profile) throw AppError.notFound('PlanningProfile', id);
     return this.prisma.$transaction(async (tx) => {
@@ -564,9 +572,11 @@ export class CalendarService {
         await tx.planning_methods.deleteMany({ where: { profile_id: id } });
         if (dto.methods.length) {
           await tx.planning_methods.createMany({
-            data: dto.methods.map((m: any) => ({
+            data: dto.methods.map((m) => ({
               profile_id: id,
-              method_type: m.type ?? m.method_type,
+              // The schema's refine guarantees one of the two names is present;
+              // TypeScript cannot see through a zod refinement.
+              method_type: (m.type ?? m.method_type)!,
               is_enabled: m.is_enabled ?? true,
               configuration: m.configuration ?? {},
             })),
@@ -577,7 +587,7 @@ export class CalendarService {
         await tx.planning_rules.deleteMany({ where: { profile_id: id } });
         if (dto.rules.length) {
           await tx.planning_rules.createMany({
-            data: dto.rules.map((r: any) => ({ profile_id: id, rule_type: r.rule_type, rule_value: r.rule_value })),
+            data: dto.rules.map((r) => ({ profile_id: id, rule_type: r.rule_type, rule_value: r.rule_value })),
           });
         }
       }
@@ -603,7 +613,7 @@ export class CalendarService {
     });
   }
 
-  async createRecurrencePattern(dto: any) {
+  async createRecurrencePattern(dto: z.infer<typeof RecurrencePatternCreateSchema>) {
     return this.prisma.recurrence_patterns.create({
       data: {
         pattern_type: dto.pattern_type,
@@ -614,19 +624,23 @@ export class CalendarService {
     });
   }
 
-  private serializeProfile(p: any) {
+  private serializeProfile(
+    p: Prisma.planning_profilesGetPayload<{
+      include: { planning_methods: true; planning_rules: true; autonomy_policies: true };
+    }>,
+  ) {
     return {
       id: p.id,
       name: p.name,
       version: p.version,
       is_active: p.is_active,
-      methods: p.planning_methods.map((m: any) => ({ method_type: m.method_type, is_enabled: m.is_enabled, configuration: m.configuration })),
-      rules: p.planning_rules.map((r: any) => ({ rule_type: r.rule_type, rule_value: r.rule_value })),
-      autonomy_policies: p.autonomy_policies.map((a: any) => ({ change_type: a.change_type, autonomy_level: a.autonomy_level })),
+      methods: p.planning_methods.map((m) => ({ method_type: m.method_type, is_enabled: m.is_enabled, configuration: m.configuration })),
+      rules: p.planning_rules.map((r) => ({ rule_type: r.rule_type, rule_value: r.rule_value })),
+      autonomy_policies: p.autonomy_policies.map((a) => ({ change_type: a.change_type, autonomy_level: a.autonomy_level })),
     };
   }
 
-  private snapshot(e: any) {
+  private snapshot(e: calendar_entries) {
     return {
       title: e.title,
       entry_type: e.entry_type,

@@ -3,7 +3,15 @@
  * Idempotent: re-running keeps the demo user and refreshes reference rows.
  * Run: npm run db:seed
  */
-import { PrismaClient } from '@prisma/client';
+import {
+  Prisma,
+  PrismaClient,
+  type autonomy_change_type,
+  type autonomy_level,
+  type label_family,
+  type planning_method_type,
+  type planning_rule_type,
+} from '@prisma/client';
 import * as argon2 from 'argon2';
 
 const prisma = new PrismaClient();
@@ -44,7 +52,8 @@ async function main() {
   if (!profile) {
     profile = await prisma.planning_profiles.create({ data: { user_id: user.id, name: 'پیش‌فرض', version: 1, is_active: true } });
   }
-  const methods: Array<[string, boolean, any]> = [
+  // Typed as the Prisma enums, so a value the database would reject fails here.
+  const methods: Array<[planning_method_type, boolean, Prisma.InputJsonValue]> = [
     ['TIME_BLOCKING', true, { block_minutes: 45 }],
     ['MIT', true, {}],
     ['POMODORO', false, { work: 25, rest: 5 }],
@@ -54,12 +63,12 @@ async function main() {
   ];
   for (const [method_type, is_enabled, configuration] of methods) {
     await prisma.planning_methods.upsert({
-      where: { profile_id_method_type: { profile_id: profile.id, method_type: method_type as any } },
+      where: { profile_id_method_type: { profile_id: profile.id, method_type } },
       update: { is_enabled, configuration },
-      create: { profile_id: profile.id, method_type: method_type as any, is_enabled, configuration },
+      create: { profile_id: profile.id, method_type, is_enabled, configuration },
     });
   }
-  const rules: Array<[string, any]> = [
+  const rules: Array<[planning_rule_type, Prisma.InputJsonValue]> = [
     ['FIXED_NON_MOVABLE', {}],
     ['DAILY_FLOATING', { max_minutes: 120 }],
     ['FREE_TIME_PROTECTED', { min_minutes: 60 }],
@@ -67,10 +76,10 @@ async function main() {
     ['DAILY_REVIEW', { at: '21:00' }],
   ];
   for (const [rule_type, rule_value] of rules) {
-    const exists = await prisma.planning_rules.findFirst({ where: { profile_id: profile.id, rule_type: rule_type as any } });
-    if (!exists) await prisma.planning_rules.create({ data: { profile_id: profile.id, rule_type: rule_type as any, rule_value } });
+    const exists = await prisma.planning_rules.findFirst({ where: { profile_id: profile.id, rule_type } });
+    if (!exists) await prisma.planning_rules.create({ data: { profile_id: profile.id, rule_type, rule_value } });
   }
-  const policies: Array<[string, string]> = [
+  const policies: Array<[autonomy_change_type, autonomy_level]> = [
     ['FLOATING_MOVE', 'AUTO'],
     ['TIME_ADJUST', 'AUTO'],
     ['TASK_SPLIT', 'SUGGEST'],
@@ -81,14 +90,14 @@ async function main() {
   ];
   for (const [change_type, autonomy_level] of policies) {
     await prisma.autonomy_policies.upsert({
-      where: { profile_id_change_type: { profile_id: profile.id, change_type: change_type as any } },
-      update: { autonomy_level: autonomy_level as any },
-      create: { profile_id: profile.id, change_type: change_type as any, autonomy_level: autonomy_level as any },
+      where: { profile_id_change_type: { profile_id: profile.id, change_type } },
+      update: { autonomy_level },
+      create: { profile_id: profile.id, change_type, autonomy_level },
     });
   }
 
   // Label families (8 canonical families from the module spec)
-  const labels: Array<[string, string, string]> = [
+  const labels: Array<[string, label_family, string]> = [
     ['کاری', 'CONTEXT', '#4A90E2'],
     ['خانه', 'CONTEXT', '#27AE60'],
     ['بیرون', 'CONTEXT', '#F2994A'],
@@ -102,8 +111,8 @@ async function main() {
   for (const [name, family, color] of labels) {
     const l = await prisma.labels.upsert({
       where: { user_id_name: { user_id: user.id, name } },
-      update: { family: family as any, color },
-      create: { user_id: user.id, name, family: family as any, color, workflow_enabled: family === 'PROJECT' },
+      update: { family, color },
+      create: { user_id: user.id, name, family, color, workflow_enabled: family === 'PROJECT' },
     });
     labelMap.set(name, l.id);
   }

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
@@ -55,6 +56,9 @@ export const BreakdownSchema = z.object({
 export const ProgressStepCreateSchema = z.object({ title: z.string().trim().min(1).max(500) });
 export const ProgressStepUpdateSchema = z.object({ is_completed: z.boolean() });
 
+/** A task row as `hydrate` receives it: with its progress steps included. */
+type TaskWithSteps = Prisma.tasksGetPayload<{ include: { task_progress_steps: true } }>;
+
 @Injectable()
 export class TasksService {
   private readonly logger = new Logger(TasksService.name);
@@ -72,10 +76,10 @@ export class TasksService {
       where: {
         user_id: userId,
         deleted_at: null,
-        ...(q.status ? { status: q.status as any } : {}),
+        ...(q.status ? { status: q.status as Prisma.tasksWhereInput['status'] } : {}),
         ...(q.context ? { context: q.context } : {}),
         ...(q.parent_task_id ? { parent_task_id: q.parent_task_id } : {}),
-        ...(q.energy_level ? { energy_level: q.energy_level as any } : {}),
+        ...(q.energy_level ? { energy_level: q.energy_level as Prisma.tasksWhereInput['energy_level'] } : {}),
         ...(q.due_before ? { due_date: { lte: new Date(q.due_before) } } : {}),
         ...(q.due_after ? { due_date: { gte: new Date(q.due_after) } } : {}),
         ...(q.is_quick_win === 'true' ? { estimated_duration_minutes: { lte: 2 } } : {}),
@@ -114,14 +118,21 @@ export class TasksService {
    * otherwise the block covering its due date / preferred window is used.
    * A block only ever comes from the caller's own calendars.
    */
-  private async resolveBlockId(userId: string, dto: any): Promise<string | null> {
+  private async resolveBlockId(
+    userId: string,
+    dto: {
+      block_id?: string | null;
+      due_date?: Date | null;
+      preferred_time_window_start?: Date | null;
+    },
+  ): Promise<string | null> {
     if (dto.block_id !== undefined) return dto.block_id ?? null;
     const at: Date | null | undefined = dto.due_date ?? dto.preferred_time_window_start ?? null;
     const block = await this.calendar.resolveBlockFor(userId, at);
     return block?.id ?? null;
   }
 
-  private async hydrate(userId: string, rows: any[]) {
+  private async hydrate(userId: string, rows: TaskWithSteps[]) {
     const ids = rows.map((r) => r.id);
     const labelMap = await this.labels.labelsFor('TASK', ids);
     const subtasks = ids.length
@@ -138,14 +149,14 @@ export class TasksService {
           .filter((s) => s.parent_task_id === r.id)
           .map((s) => ({ ...s, labels: subLabelMap.get(s.id) ?? [] })),
         progress_steps: steps,
-        completed_steps: steps.filter((s: any) => s.is_completed).length,
+        completed_steps: steps.filter((s) => s.is_completed).length,
         total_steps: steps.length,
       };
     });
   }
 
   // ---------- Write ----------
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: z.infer<typeof TaskCreateSchema>) {
     if (dto.parent_task_id) {
       const parent = await this.prisma.tasks.findFirst({ where: { id: dto.parent_task_id, user_id: userId, deleted_at: null } });
       if (!parent) throw AppError.notFound('Parent task', dto.parent_task_id);
@@ -171,7 +182,7 @@ export class TasksService {
     return this.get(userId, task.id);
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: z.infer<typeof TaskUpdateSchema>) {
     const current = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!current) throw AppError.notFound('Task', id);
 
@@ -185,7 +196,10 @@ export class TasksService {
 
     // Block membership: an explicit block_id wins; otherwise re-resolve when the
     // task's time moved, so editing the time re-files the task under the right block.
-    const timeChanged = dto.due_date !== undefined || dto.preferred_time_window_start !== undefined;
+    // `preferred_time_window_start` is set by the planning engine, not by this
+    // endpoint (it is not in TaskUpdateSchema or the OpenAPI contract), so the
+    // second clause was always `undefined !== undefined`.
+    const timeChanged = dto.due_date !== undefined;
     const nextBlockId =
       dto.block_id !== undefined || dto.scheduled_slot_id !== undefined
         ? (dto.block_id ?? dto.scheduled_slot_id ?? null)
@@ -193,7 +207,7 @@ export class TasksService {
           ? await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date ?? current.due_date })
           : undefined;
 
-    const updated = await this.prisma.tasks.update({
+    await this.prisma.tasks.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
@@ -244,7 +258,7 @@ export class TasksService {
     return this.update(userId, id, { status: 'IN_PROGRESS' });
   }
 
-  async schedule(userId: string, id: string, dto: any) {
+  async schedule(userId: string, id: string, dto: z.infer<typeof ScheduleTaskSchema>) {
     const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!task) throw AppError.notFound('Task', id);
     const entry = await this.calendar.createEntry(userId, {
@@ -264,7 +278,11 @@ export class TasksService {
   }
 
   // ---------- Breakdown (F03) ----------
-  async breakdown(userId: string, id: string, dto: any) {
+  async breakdown(
+    userId: string,
+    id: string,
+    dto: { mode?: 'ai_suggested' | 'manual'; subtasks?: Array<{ title: string; estimated_duration_minutes?: number | null }> },
+  ) {
     const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!task) throw AppError.notFound('Task', id);
 
@@ -278,7 +296,7 @@ export class TasksService {
     const items = dto.subtasks ?? [];
     if (!items.length) throw AppError.validation('subtasks[] is required for manual mode');
     const created = await this.prisma.$transaction(async (tx) => {
-      const out: any[] = [];
+      const out: tasks[] = [];
       for (const s of items) {
         out.push(
           await tx.tasks.create({
@@ -303,7 +321,13 @@ export class TasksService {
   async subtasks(userId: string, id: string) {
     const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!task) throw AppError.notFound('Task', id);
-    const rows = await this.prisma.tasks.findMany({ where: { parent_task_id: id, deleted_at: null }, orderBy: { created_at: 'asc' } });
+    const rows = await this.prisma.tasks.findMany({
+      where: { parent_task_id: id, deleted_at: null },
+      orderBy: { created_at: 'asc' },
+      // Without this include `hydrate` saw no steps and reported 0/N progress
+      // for every subtask.
+      include: { task_progress_steps: { orderBy: { step_number: 'asc' } } },
+    });
     return this.hydrate(userId, rows);
   }
 
@@ -363,8 +387,8 @@ export class TasksService {
   async continueAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
     const steps = task.progress_steps ?? [];
-    const lastCompleted = [...steps].reverse().find((s: any) => s.is_completed);
-    const next = steps.find((s: any) => !s.is_completed);
+    const lastCompleted = [...steps].reverse().find((s) => s.is_completed);
+    const next = steps.find((s) => !s.is_completed);
     const remaining = task.estimated_duration_minutes
       ? Math.max(5, task.estimated_duration_minutes - (task.actual_duration_minutes ?? 0))
       : null;

@@ -628,5 +628,63 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
+
+  /**
+   * P0 — the AI audit log must never cross an account boundary.
+   *
+   * `src/audit/audit.controller.ts` used to sit on this same path, was never
+   * registered, and read `req.user.id` while the guard sets `userId`; had it
+   * ever been wired in, Prisma would have dropped the `undefined` filter and
+   * returned every user's rows. This test is the proof the live endpoint is
+   * scoped, and it fails if anyone re-introduces that controller.
+   */
+  describe('audit log ownership (P0)', () => {
+    const makeUser = async (tag: string) => {
+      const registered = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `p0-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      const token = registered.body.data.access_token;
+      const authHeader = { Authorization: `Bearer ${token}` };
+      await request(http).patch('/api/v1/ai/settings').set(authHeader).send({ enabled: true }).expect(200);
+      const note = await request(http)
+        .post('/api/v1/notes')
+        .set(authHeader)
+        .send({ title: `note ${tag}`, content: 'جلسه تیم پروژه فردا ساعت ده صبح.' })
+        .expect(201);
+      await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(authHeader)
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(201);
+      return { token, authHeader, noteId: note.body.data.id as string };
+    };
+
+    it('returns only the caller own rows, never another account', async () => {
+      const alice = await makeUser('alice');
+      const bob = await makeUser('bob');
+
+      const aliceLog = await request(http).get('/api/v1/users/me/ai-audit-log').set(alice.authHeader).expect(200);
+      const rows: Array<{ target_id: string | null }> = aliceLog.body.data;
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.some((row) => row.target_id === alice.noteId)).toBe(true);
+      // The whole point: Bob's note must not appear in Alice's trail.
+      expect(rows.some((row) => row.target_id === bob.noteId)).toBe(false);
+
+      const bobLog = await request(http).get('/api/v1/users/me/ai-audit-log').set(bob.authHeader).expect(200);
+      const bobRows: Array<{ target_id: string | null }> = bobLog.body.data;
+      expect(bobRows.some((row) => row.target_id === bob.noteId)).toBe(true);
+      expect(bobRows.some((row) => row.target_id === alice.noteId)).toBe(false);
+    });
+
+    it('requires authentication and honours the limit', async () => {
+      const anonymous = await request(http).get('/api/v1/users/me/ai-audit-log').expect(401);
+      expect(anonymous.body.error.code).toBe('AUTH_REQUIRED');
+
+      const alice = await makeUser('carol');
+      const limited = await request(http).get('/api/v1/users/me/ai-audit-log?limit=1').set(alice.authHeader).expect(200);
+      expect(limited.body.data.length).toBeLessThanOrEqual(1);
+    });
+  });
   });
 });

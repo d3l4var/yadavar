@@ -22,7 +22,13 @@ export interface AuditEntry {
  *
  * Every AI access (READ, WRITE, or DENIED) is recorded here so the user can
  * see exactly what the AI layer did. The user-facing endpoint is
- * GET /users/me/ai-audit-log (AuditController).
+ * GET /users/me/ai-audit-log, served by AiController (ai/ai.controller.ts).
+ *
+ * A second controller on that path used to live in this module. It was never
+ * registered as a controller, read `req.user.id` while JwtAuthGuard sets
+ * `req.user.userId`, and would have returned every user's rows had it ever been
+ * wired in (Prisma drops an `undefined` filter). It is deleted, and
+ * `test/app.e2e-spec.ts` now proves the live endpoint is owner-scoped.
  *
  * Writes are fire-and-forget (awaited but not in the critical path of user
  * requests) — a failed audit write logs a warning but never breaks the

@@ -12,6 +12,7 @@ import { Response } from 'express';
 import { ServiceTokenGuard, Scopes } from '../integrations/service-token.guard';
 import { IngestionService } from './ingestion.service';
 import { Public } from '../common/auth/public.decorator';
+import type { z } from 'zod';
 
 /**
  * Inbound ingestion endpoints — Discovery Service §6.

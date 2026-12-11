@@ -1,4 +1,5 @@
 import { Body, Controller, Post } from '@nestjs/common';
+import type { z } from 'zod';
 import { BrainDumpSchema, CaptureSchema, CaptureService } from './capture.service';
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
@@ -11,12 +12,12 @@ export class CaptureController {
   constructor(private readonly capture: CaptureService) {}
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(CaptureSchema)) body: any) {
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(CaptureSchema)) body: z.infer<typeof CaptureSchema>) {
     return this.capture.capture(user.userId, body);
   }
 
   @Post('brain-dump')
-  brainDump(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(BrainDumpSchema)) body: any) {
+  brainDump(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(BrainDumpSchema)) body: z.infer<typeof BrainDumpSchema>) {
     return this.capture.brainDump(user.userId, body);
   }
 }

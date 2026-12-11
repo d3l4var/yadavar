@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import type { z } from 'zod';
 import { ApproveChangeSetSchema, DailyReviewDecisionsSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
@@ -12,7 +13,7 @@ export class PlanningController {
   constructor(private readonly planning: PlanningService) {}
 
   @Post('generate-change-set')
-  generate(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(GenerateChangeSetSchema)) body: any) {
+  generate(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(GenerateChangeSetSchema)) body: z.infer<typeof GenerateChangeSetSchema>) {
     return this.planning.generateChangeSet(user.userId, body);
   }
 
@@ -27,7 +28,7 @@ export class PlanningController {
   }
 
   @Post('change-sets/:id/approve')
-  approve(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ApproveChangeSetSchema)) body: any) {
+  approve(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ApproveChangeSetSchema)) body: z.infer<typeof ApproveChangeSetSchema>) {
     return this.planning.approve(user.userId, id, body.approved_changes);
   }
 
@@ -72,7 +73,7 @@ export class PlanningController {
   }
 
   @Post('daily-review/decisions')
-  dailyReviewDecisions(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(DailyReviewDecisionsSchema)) body: any) {
+  dailyReviewDecisions(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(DailyReviewDecisionsSchema)) body: z.infer<typeof DailyReviewDecisionsSchema>) {
     return this.planning.applyDailyReviewDecisions(user.userId, body);
   }
 

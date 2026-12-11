@@ -13,6 +13,7 @@ import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { DiscoveryService } from './discovery.service';
+import type { z } from 'zod';
 
 /**
  * User-facing Discovery API — Discovery Service §7.

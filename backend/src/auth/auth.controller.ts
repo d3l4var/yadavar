@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import type { z } from 'zod';
 import { AuthService } from './auth.service';
 import { LoginSchema, RefreshSchema, RegisterSchema } from './auth.schemas';
 import { Throttle } from '@nestjs/throttler';
@@ -15,7 +16,7 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  async register(@Body(new ZodValidationPipe(RegisterSchema)) body: any) {
+  async register(@Body(new ZodValidationPipe(RegisterSchema)) body: z.infer<typeof RegisterSchema>) {
     const { user, tokens } = await this.auth.register(body);
     return { user, ...tokens };
   }
@@ -23,7 +24,7 @@ export class AuthController {
   @Public()
   @HttpCode(200)
   @Post('login')
-  async login(@Body(new ZodValidationPipe(LoginSchema)) body: any, @Req() req: any) {
+  async login(@Body(new ZodValidationPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Req() req: any) {
     const { user, tokens } = await this.auth.login(body, req.ip);
     return { user, ...tokens };
   }

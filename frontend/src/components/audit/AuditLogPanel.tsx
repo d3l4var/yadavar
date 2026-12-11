@@ -37,7 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export function AuditLogPanel() {
-  const { t } = useTranslation('auditLog');
+  const { t } = useTranslation();
   const [entries, setEntries] = useState<AiAuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -51,7 +51,7 @@ export function AuditLogPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  if (loading) return <div className="text-sm text-ink-400 p-4">{t('loading', { defaultValue: 'Loading…' })}</div>;
+  if (loading) return <div className="text-sm text-ink-400 p-4">{t('auditLog.loading')}</div>;
 
   const summary = computeSummary(entries);
 
@@ -59,9 +59,9 @@ export function AuditLogPanel() {
     <div className="space-y-4">
       <div>
         <h3 className="text-sm font-semibold text-ink-700 dark:text-ink-600">
-          {t('title')}
+          {t('auditLog.title')}
         </h3>
-        <p className="text-xs text-ink-400 mt-0.5">{t('subtitle')}</p>
+        <p className="text-xs text-ink-400 mt-0.5">{t('auditLog.subtitle')}</p>
       </div>
 
       {/* Summary */}
@@ -69,30 +69,30 @@ export function AuditLogPanel() {
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🔍</span>
           <span className="font-medium ml-1">{summary.discovered}</span>
-          <span className="text-ink-500 mr-1"> {t('discovered', { count: summary.discovered })}</span>
+          <span className="text-ink-500 mr-1"> {t('auditLog.discovered', { count: summary.discovered })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">✅</span>
           <span className="font-medium ml-1">{summary.accepted}</span>
-          <span className="text-ink-500 mr-1"> {t('accepted', { count: summary.accepted })}</span>
+          <span className="text-ink-500 mr-1"> {t('auditLog.accepted', { count: summary.accepted })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🤖</span>
           <span className="font-medium ml-1">{summary.analyzed}</span>
-          <span className="text-ink-500 mr-1"> {t('analyzed', { count: summary.analyzed })}</span>
+          <span className="text-ink-500 mr-1"> {t('auditLog.analyzed', { count: summary.analyzed })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🚫</span>
           <span className="font-medium ml-1">{summary.denied}</span>
-          <span className="text-ink-500 mr-1"> {t('denied', { count: summary.denied })}</span>
+          <span className="text-ink-500 mr-1"> {t('auditLog.denied', { count: summary.denied })}</span>
         </div>
       </div>
 
       {/* Recent activity */}
       <div>
-        <h4 className="text-xs font-medium text-ink-500 mb-2">{t('recentActivity')}</h4>
+        <h4 className="text-xs font-medium text-ink-500 mb-2">{t('auditLog.recentActivity')}</h4>
         {entries.length === 0 ? (
-          <p className="text-xs text-ink-400">{t('noActivity')}</p>
+          <p className="text-xs text-ink-400">{t('auditLog.noActivity')}</p>
         ) : (
           <ul className="space-y-2 max-h-64 overflow-y-auto">
             {entries.slice(0, 20).map((e) => (

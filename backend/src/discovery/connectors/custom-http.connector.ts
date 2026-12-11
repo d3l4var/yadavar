@@ -6,7 +6,7 @@ import {
   ConnectionTestResult,
   ValidationResult,
 } from './connector.interface';
-import { assertSafeOutboundUrl, SsrfError } from './ssrf-guard';
+import { safeFetchText } from './safe-fetch';
 
 /** Hard cap on an inbound JSON payload from a custom source (bytes). */
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
@@ -30,14 +30,14 @@ export class CustomHttpConnector implements DiscoveryConnector {
       return { success: false, error: 'url is required' };
     }
     try {
-      const safeUrl = await assertSafeOutboundUrl(config.url);
-      const response = await fetch(safeUrl.toString(), {
+      // safeFetchText resolves and pins the address itself; nothing here can
+      // reach a private host even if DNS answers differently the second time.
+      const result = await safeFetchText(config.url, {
         method: 'HEAD',
         headers: this.buildHeaders(config),
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'error', // no bouncing into a private host
+        timeoutMs: 10_000,
       });
-      return { success: response.ok, statusCode: response.status };
+      return { success: result.status >= 200 && result.status < 300, statusCode: result.status };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -47,28 +47,20 @@ export class CustomHttpConnector implements DiscoveryConnector {
     if (!config.url) {
       throw new Error('url is required');
     }
-    const safeUrl = await assertSafeOutboundUrl(config.url);
-    safeUrl.searchParams.set('since', since.toISOString());
+    const url = new URL(config.url);
+    url.searchParams.set('since', since.toISOString());
 
-    const response = await fetch(safeUrl.toString(), {
+    const result = await safeFetchText(url.toString(), {
       headers: this.buildHeaders(config),
-      signal: AbortSignal.timeout(30_000),
-      redirect: 'error',
+      timeoutMs: 30_000,
+      maxBytes: MAX_RESPONSE_BYTES,
     });
-    if (!response.ok) {
-      throw new Error(`fetch failed: ${response.status} ${response.statusText}`);
-    }
-    const declaredLength = Number(response.headers.get('content-length') ?? '0');
-    if (declaredLength > MAX_RESPONSE_BYTES) {
-      throw new SsrfError('response too large');
-    }
-    const text = await response.text();
-    if (text.length > MAX_RESPONSE_BYTES) {
-      throw new SsrfError('response too large');
+    if (result.status < 200 || result.status >= 300) {
+      throw new Error(`fetch failed: ${result.status}`);
     }
     let data: unknown;
     try {
-      data = JSON.parse(text);
+      data = JSON.parse(result.body);
     } catch {
       throw new Error('response is not valid JSON');
     }

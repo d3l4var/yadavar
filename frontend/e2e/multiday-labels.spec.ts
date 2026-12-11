@@ -9,13 +9,29 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const localInput = (d: Date) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-test('a multi-day block shows on every day it covers and keeps its labels', async ({ page }) => {
-  const title = `بلوک چندروزه ${Date.now()}`;
+/**
+ * A three-day window that lies entirely inside the current Persian week
+ * (Saturday..Friday): Monday 09:00 → Wednesday 18:00.
+ *
+ * A block that starts *today* spans more than one column only if today is not
+ * the last day of the week. On a Friday the week view has a single column left,
+ * so "shows on every day it covers" failed every Friday — the test built its
+ * fixture around `now` without asking what day `now` is.
+ */
+function weekWindow(): { start: Date; end: Date } {
   const start = new Date();
   start.setHours(9, 0, 0, 0);
+  const daysSinceSaturday = (start.getDay() + 1) % 7; // Sat=0 … Fri=6
+  start.setDate(start.getDate() - daysSinceSaturday + 2); // Monday of this week
   const end = new Date(start);
-  end.setDate(end.getDate() + 2);
+  end.setDate(end.getDate() + 2); // Wednesday
   end.setHours(18, 0, 0, 0);
+  return { start, end };
+}
+
+test('a multi-day block shows on every day it covers and keeps its labels', async ({ page }) => {
+  const title = `بلوک چندروزه ${Date.now()}`;
+  const { start, end } = weekWindow();
 
   await page.goto('/calendar');
   await expect(page.getByRole('button', { name: /هفته/ })).toBeVisible();

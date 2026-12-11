@@ -628,5 +628,105 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
+
+  /**
+   * P1 — Discovery ranking. Three defects the audit found, each with the test
+   * that would have caught it:
+   *   * `maxPrice: 0` was dropped by a truthy check;
+   *   * a cursor skipped ranking entirely, so page 2 was not a continuation;
+   *   * `sort=distance` never sorted by distance.
+   */
+  describe('discovery ranking (P1)', () => {
+    // Self-contained: its own account, so the block also runs under `-t`
+    // filtering (the shared `userId` is only set by the registration test).
+    let rankUserId = '';
+    let rankAuth: Record<string, string> = {};
+
+    beforeAll(async () => {
+      const registered = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `rank-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Passw0rd!123' })
+        .expect(201);
+      rankUserId = registered.body.data.user.id;
+      rankAuth = { Authorization: `Bearer ${registered.body.data.access_token}` };
+    });
+
+    const seed = async (overrides: Record<string, unknown> = {}) =>
+      prisma.suggested_events.create({
+        data: {
+          user_id: rankUserId,
+          source_id: 'e2e-ranking',
+          source_event_id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          title: `رویداد ${Math.random().toString(36).slice(2, 7)}`,
+          event_type: 'OTHER',
+          start_at: new Date(Date.now() + 2 * 864e5),
+          ...overrides,
+        } as never,
+      });
+
+    const list = (query: string) =>
+      request(http).get(`/api/v1/events/suggested?${query}`).set(rankAuth).expect(200);
+
+    it('treats max_price=0 as a real filter, not as "no filter"', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      const free = await seed({ price: 0 });
+      const paid = await seed({ price: 500 });
+
+      const filtered = await list('max_price=0&limit=50');
+      const ids = filtered.body.data.map((row: { id: string }) => row.id);
+      expect(ids).toContain(free.id);
+      expect(ids).not.toContain(paid.id);
+    });
+
+    it('continues the same ranking across pages instead of restarting the order', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      for (let index = 0; index < 5; index += 1) {
+        await seed({ price: index * 100, discount_percent: index % 2 === 0 ? 10 : null });
+      }
+
+      const all = await list('sort=match_score&limit=50');
+      const expected = all.body.data.map((row: { id: string }) => row.id);
+
+      const first = await list('sort=match_score&limit=2');
+      expect(first.body.data).toHaveLength(2);
+      expect(first.body.meta.pagination.has_more).toBe(true);
+
+      const second = await list(`sort=match_score&limit=2&cursor=${first.body.meta.pagination.cursor}`);
+      const third = await list(`sort=match_score&limit=2&cursor=${second.body.meta.pagination.cursor}`);
+
+      const paged = [...first.body.data, ...second.body.data, ...third.body.data].map((row: { id: string }) => row.id);
+      // Same order, no duplicates, no gaps.
+      expect(paged).toEqual(expected);
+      expect(new Set(paged).size).toBe(paged.length);
+    });
+
+    it('sorts by distance when asked, nearest first', async () => {
+      await prisma.suggested_events.deleteMany({ where: { user_id: rankUserId, source_id: 'e2e-ranking' } });
+      // Points spread over ~15 degrees of latitude, so "monotonically increasing
+      // distance" cannot happen by accident — and the assertion holds whatever
+      // location the server resolves for itself (CI runners are not in Tehran).
+      const spread = [35.7, 36.5, 40.0, 45.0, 50.0];
+      for (const lat of spread) await seed({ location_lat: lat, location_lon: 51.4 });
+      const nowhere = await seed({});
+
+      const sorted = await list('sort=distance&limit=50');
+      const ids = sorted.body.data.map((row: { id: string }) => row.id);
+      expect(sorted.body.meta.sort).toBe('distance');
+
+      if (sorted.body.meta.distance.applied) {
+        const distances = sorted.body.data
+          .map((row: { distance_km?: number | null }) => row.distance_km)
+          .filter((value): value is number => typeof value === 'number');
+        expect(distances.length).toBe(spread.length);
+        // Non-decreasing: the contract, independent of where the server thinks it is.
+        expect(distances).toEqual([...distances].sort((a, b) => a - b));
+        // An event without coordinates is last, never first.
+        expect(ids[ids.length - 1]).toBe(nowhere.id);
+      } else {
+        // No resolvable location: the API must say so instead of pretending.
+        expect(sorted.body.meta.distance.reason).toBe('NO_USER_LOCATION');
+      }
+    });
+  });
   });
 });

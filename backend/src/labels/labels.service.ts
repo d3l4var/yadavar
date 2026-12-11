@@ -100,7 +100,7 @@ export class LabelsService {
   async unassign(userId: string, labelId: string, entityType: labeled_entity, entityId: string) {
     await this.get(userId, labelId);
     await this.prisma.label_relations.deleteMany({
-      where: { label_id: labelId, entity_type: entityType as any, entity_id: entityId },
+      where: { label_id: labelId, entity_type: entityType, entity_id: entityId },
     });
     return { deleted: true };
   }

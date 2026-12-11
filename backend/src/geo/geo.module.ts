@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { Controller, Get, Injectable, Logger, Module, Query, Req } from '@nestjs/common';
 import { Public } from '../common/auth/public.decorator';
 import { createHash } from 'node:crypto';
@@ -50,6 +51,28 @@ function normalizeIp(raw: string | undefined | null): string | null {
   if (!first) return null;
   // strip IPv6-mapped IPv4 (::ffff:1.2.3.4)
   return first.startsWith('::ffff:') ? first.slice(7) : first;
+}
+
+/** The fields this service asks ipwho.is for. */
+interface IpWhoIsResponse {
+  success?: boolean;
+  country?: string;
+  country_code?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  timezone?: { id?: string };
+}
+
+/** The fields this service asks ip-api.com for. */
+interface IpApiResponse {
+  status?: string;
+  country?: string;
+  countryCode?: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
+  timezone?: string;
 }
 
 @Injectable()
@@ -108,13 +131,13 @@ export class GeoService {
     return location;
   }
 
-  private async fetchJson(url: string): Promise<any | null> {
+  private async fetchJson<T>(url: string): Promise<T | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     try {
       const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
       if (!res.ok) return null;
-      return await res.json();
+      return (await res.json()) as T;
     } catch (error) {
       this.logger.warn(`geo lookup failed: ${(error as Error).message}`);
       return null;
@@ -126,7 +149,7 @@ export class GeoService {
   private async fromIpWhoIs(ip: string | null): Promise<Omit<GeoLocation, 'cached'> | null> {
     // With no IP, ipwho.is reports the caller's own (server) location.
     const target = ip ? `/${encodeURIComponent(ip)}` : '';
-    const data = await this.fetchJson(
+    const data = await this.fetchJson<IpWhoIsResponse>(
       `https://ipwho.is${target}?fields=success,country,country_code,city,latitude,longitude,timezone`,
     );
     if (!data?.success || typeof data.latitude !== 'number') return null;
@@ -136,14 +159,14 @@ export class GeoService {
       country_code: data.country_code ?? null,
       city: data.city ?? null,
       latitude: data.latitude,
-      longitude: data.longitude,
+      longitude: data.longitude ?? null,
       timezone: data.timezone?.id ?? this.defaultTimezone,
       hemisphere: data.latitude < 0 ? 'south' : 'north',
     };
   }
 
   private async fromIpApi(ip: string): Promise<Omit<GeoLocation, 'cached'> | null> {
-    const data = await this.fetchJson(
+    const data = await this.fetchJson<IpApiResponse>(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,city,lat,lon,timezone`,
     );
     if (data?.status !== 'success' || typeof data.lat !== 'number') return null;
@@ -153,7 +176,7 @@ export class GeoService {
       country_code: data.countryCode ?? null,
       city: data.city ?? null,
       latitude: data.lat,
-      longitude: data.lon,
+      longitude: data.lon ?? null,
       timezone: data.timezone ?? this.defaultTimezone,
       hemisphere: data.lat < 0 ? 'south' : 'north',
     };
@@ -167,8 +190,9 @@ export class GeoController {
   /** Approximate location for the calling client, derived from its IP. */
   @Public()
   @Get('locate')
-  locate(@Req() req: any, @Query('timezone') timezone?: string) {
-    const forwarded = req.headers?.['x-forwarded-for'] ?? req.headers?.['x-real-ip'] ?? req.ip;
+  locate(@Req() req: Request, @Query('timezone') timezone?: string) {
+    const header = req.headers?.['x-forwarded-for'] ?? req.headers?.['x-real-ip'];
+    const forwarded = (Array.isArray(header) ? header[0] : header) ?? req.ip;
     return this.geo.locate(forwarded, timezone);
   }
 }

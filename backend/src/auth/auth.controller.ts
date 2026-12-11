@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import type { z } from 'zod';
 import { AuthService } from './auth.service';
@@ -24,7 +25,7 @@ export class AuthController {
   @Public()
   @HttpCode(200)
   @Post('login')
-  async login(@Body(new ZodValidationPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Req() req: any) {
+  async login(@Body(new ZodValidationPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Req() req: Request) {
     const { user, tokens } = await this.auth.login(body, req.ip);
     return { user, ...tokens };
   }

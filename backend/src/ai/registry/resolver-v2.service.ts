@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AppError } from '../../common/http/app-error';
 import { ModelAdapterRegistry } from './adapter-registry';
-import { ModelResolverService, type EntitlementFacts, type ResolvedModel } from './resolver.service';
+import { ModelResolverService, type ResolvedModel } from './resolver.service';
 import { ModelAdapterError, type ModelAdapter } from './adapter';
 import {
   PROFILE_FOR_CAPABILITY,

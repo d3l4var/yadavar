@@ -20,6 +20,15 @@ import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 const UPLOAD_DIR = process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
 
+/** The multer file shape the upload handler receives (disk storage). */
+interface UploadedFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  path: string;
+  filename: string;
+}
+
 @Controller('notes')
 export class NotesController {
   constructor(private readonly notes: NotesService) {}
@@ -98,7 +107,11 @@ export class NotesController {
       limits: { fileSize: 25 * 1024 * 1024 },
     }),
   )
-  upload(@CurrentUser() user: AuthUser, @Param('id') id: string, @UploadedFile() file: any) {
+  upload(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @UploadedFile() file: UploadedFile,
+  ) {
     return this.notes.addAttachment(user.userId, id, file);
   }
 

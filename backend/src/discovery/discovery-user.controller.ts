@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import {
   Controller,
   Get,
@@ -13,7 +14,6 @@ import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { DiscoveryService } from './discovery.service';
-import type { z } from 'zod';
 
 /**
  * User-facing Discovery API — Discovery Service §7.
@@ -34,7 +34,7 @@ export class DiscoveryUserController {
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
-    @Req() req: any,
+    @Req() req: Request,
     @Query('event_type') eventType?: string,
     @Query('max_distance_km') maxDistanceKm?: string,
     @Query('max_price') maxPrice?: string,
@@ -54,7 +54,7 @@ export class DiscoveryUserController {
         hasDiscount: hasDiscount === 'true',
         dateFrom: dateFrom ? new Date(dateFrom) : undefined,
         dateTo: dateTo ? new Date(dateTo) : undefined,
-        sort: (sort as any) ?? 'match_score',
+        sort: (sort as 'match_score' | 'start_at' | 'distance' | 'price' | undefined) ?? 'match_score',
         limit: limit ? parseInt(limit, 10) : 10,
         cursor,
       },
@@ -89,7 +89,7 @@ export class DiscoveryUserController {
     try {
       const result = await this.discovery.accept(id, user.userId, body);
       return { success: true, data: result };
-    } catch (err: any) {
+    } catch (err) {
       if (err.status === 404) throw new NotFoundException();
       throw err;
     }

@@ -9,10 +9,9 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
-import { ServiceTokenGuard, Scopes } from '../integrations/service-token.guard';
+import { ServiceTokenGuard, Scopes, type ServiceTokenRequest } from '../integrations/service-token.guard';
 import { IngestionService } from './ingestion.service';
 import { Public } from '../common/auth/public.decorator';
-import type { z } from 'zod';
 
 /**
  * Inbound ingestion endpoints — Discovery Service §6.
@@ -43,7 +42,7 @@ export class DiscoveryInboundController {
   @Scopes('events.suggested.ingest')
   @Throttle({ minute: { limit: 60, ttl: 60_000 } })
   async ingest(
-    @Req() req: any,
+    @Req() req: ServiceTokenRequest,
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -81,7 +80,7 @@ export class DiscoveryInboundController {
   @UseGuards(ServiceTokenGuard)
   @Scopes('events.suggested.ingest')
   @Throttle({ minute: { limit: 30, ttl: 60_000 } })
-  async ingestBatch(@Req() req: any, @Body() body: unknown) {
+  async ingestBatch(@Req() req: ServiceTokenRequest, @Body() body: unknown) {
     const result = await this.ingestion.ingestBatch(
       req.serviceToken.source_id,
       body,

@@ -38,8 +38,8 @@ export class CustomHttpConnector implements DiscoveryConnector {
         timeoutMs: 10_000,
       });
       return { success: result.status >= 200 && result.status < 300, statusCode: result.status };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 

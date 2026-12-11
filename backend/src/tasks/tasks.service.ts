@@ -207,7 +207,7 @@ export class TasksService {
           ? await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date ?? current.due_date })
           : undefined;
 
-    const updated = await this.prisma.tasks.update({
+    await this.prisma.tasks.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),

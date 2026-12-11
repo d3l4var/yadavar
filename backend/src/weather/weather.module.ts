@@ -62,6 +62,25 @@ export function weatherKey(code: number): string {
 const CACHE_TTL_SECONDS = 15 * 60;
 const FETCH_TIMEOUT_MS = 5000;
 
+/** The slice of the open-meteo response this service reads. */
+interface OpenMeteoResponse {
+  timezone?: string;
+  current?: {
+    temperature_2m?: number;
+    apparent_temperature?: number;
+    weather_code?: number;
+    is_day?: number;
+    wind_speed_10m?: number;
+    relative_humidity_2m?: number;
+  };
+  daily?: {
+    sunrise?: string[];
+    sunset?: string[];
+    temperature_2m_max?: number[];
+    temperature_2m_min?: number[];
+  };
+}
+
 @Injectable()
 export class WeatherService {
   private readonly logger = new Logger(WeatherService.name);
@@ -93,7 +112,7 @@ export class WeatherService {
     try {
       const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error(`open-meteo responded ${res.status}`);
-      const data: any = await res.json();
+      const data = (await res.json()) as OpenMeteoResponse;
       const c = data.current ?? {};
       const d = data.daily ?? {};
       const snapshot: WeatherSnapshot = {

@@ -131,8 +131,11 @@ export class EventsService {
     const updated = await this.get(userId, id);
     if (updated.calendar_entry_id && (dto.start_at || dto.end_at)) {
       await this.calendar.updateEntry(userId, updated.calendar_entry_id, {
-        start_at: updated.start_at,
-        end_at: updated.end_at,
+        // An event without a start has nothing to move; sending `null` would be
+        // rejected by the calendar schema (and used to be silently accepted
+        // because the parameter was `any`).
+        ...(updated.start_at ? { start_at: updated.start_at } : {}),
+        ...(updated.end_at ? { end_at: updated.end_at } : {}),
         // The user explicitly edited the event, so this is the confirmation the
         // fixed-commitment guard asks for; keep the entry type in sync too.
         requires_confirmation: true,

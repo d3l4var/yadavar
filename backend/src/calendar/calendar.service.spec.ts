@@ -39,7 +39,7 @@ describe('CalendarService', () => {
       prisma.calendar_entries.create.mockImplementation(async ({ data }: any) => ({ id: ENTRY, ...data }));
       prisma.calendar_entries.findFirst.mockResolvedValue(row());
 
-      for (const type of ['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT']) {
+      for (const type of ['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT'] as const) {
         await service.createEntry(USER, {
           calendar_id: CAL,
           entry_type: type,

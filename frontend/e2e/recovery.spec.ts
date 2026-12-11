@@ -12,6 +12,33 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
 const PASSWORD = 'E2eRecovery123!';
+
+/**
+ * A zone whose local clock is near 08:00.
+ *
+ * The disruption card only exists when the *user's* day still has hours left in
+ * it. Registering with a fixed `Asia/Tehran` made this suite fail between 20:30
+ * and 24:00 UTC — Tehran is already at 23:00+, the day has minutes left, nothing
+ * can be rebuilt and the card never renders. Picking the zone by the local hour
+ * keeps the fixture meaningful at any time of day.
+ */
+function timezoneWithLocalHour(targetHour = 8): string {
+  const now = new Date();
+  const hourIn = (timeZone: string) =>
+    Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hour12: false }).format(now)) % 24;
+  let best = 'UTC';
+  let bestDelta = 24;
+  for (const zone of Intl.supportedValuesOf('timeZone')) {
+    const delta = Math.abs(hourIn(zone) - targetHour);
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      best = zone;
+    }
+  }
+  return best;
+}
+
+const TZ = timezoneWithLocalHour();
 const ALL_DAYS = Object.fromEntries(
   ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((day) => [day, [{ start: '00:00', end: '23:59' }]]),
 );
@@ -27,7 +54,7 @@ const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 async function session(request: APIRequestContext): Promise<Session> {
   const email = `e2e-recovery-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
   const registered = await request.post(`${API}/auth/register`, {
-    data: { email, password: PASSWORD, display_name: 'Recovery E2E', timezone: 'Asia/Tehran' },
+    data: { email, password: PASSWORD, display_name: 'Recovery E2E', timezone: TZ },
   });
   expect(registered.ok(), await registered.text()).toBeTruthy();
   const body = (await registered.json()).data;
@@ -44,7 +71,7 @@ async function ensureWorkingHours(request: APIRequestContext, token: string) {
     data: {
       name: 'e2e working hours',
       is_active: true,
-      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: 'Asia/Tehran', days: ALL_DAYS, daily_max_minutes: 720 } }],
+      rules: [{ rule_type: 'WORKING_HOURS', rule_value: { timezone: TZ, days: ALL_DAYS, daily_max_minutes: 720 } }],
     },
   });
   expect(profile.ok(), await profile.text()).toBeTruthy();

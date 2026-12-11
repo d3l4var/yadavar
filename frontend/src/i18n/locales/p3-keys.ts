@@ -114,6 +114,7 @@ export const p3Keys = {
       viewAll: 'مشاهده همهٔ فعالیت‌ها',
       exportCsv: 'خروجی CSV',
       noActivity: 'فعالیتی ثبت نشده',
+      loading: 'در حال بارگذاری گزارش…',
     },
     suggestedEventTypes: {
       CINEMA: 'سینما',
@@ -269,6 +270,7 @@ export const p3Keys = {
       viewAll: 'View all activity',
       exportCsv: 'Export CSV',
       noActivity: 'No activity recorded',
+      loading: 'Loading activity…',
     },
     suggestedEventTypes: {
       CINEMA: 'Cinema',
@@ -424,6 +426,7 @@ export const p3Keys = {
       viewAll: 'عرض كل النشاط',
       exportCsv: 'تصدير CSV',
       noActivity: 'لا يوجد نشاط مسجل',
+      loading: 'جارٍ تحميل السجل…',
     },
     suggestedEventTypes: {
       CINEMA: 'سينما',

@@ -476,6 +476,7 @@ const en = {
     server: 'Server error ({{status}})',
     unknown: 'Unknown error',
     noLines: 'No lines found to process.',
+    rateLimited: 'Too many requests — wait a moment and try again.',
   },
   a11y: {
     closeModal: 'Close',

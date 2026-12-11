@@ -21,7 +21,7 @@ export default tseslint.config(
   },
   ...tseslint.configs.recommended,
   {
-    files: ['src/**/*.ts', 'test/**/*.ts'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'prisma/**/*.ts'],
     languageOptions: {
       parserOptions: {
         // Type-aware linting: required for no-floating-promises to see through
@@ -56,12 +56,10 @@ export default tseslint.config(
     },
   },
   {
-    // `prisma/seed.ts` is a script run with `ts-node --transpile-only` and is not
-    // part of either tsconfig project, so it is linted without type information.
-    // Untyped rules still catch unused variables and stray console calls.
+    // `prisma/seed.ts` is a CLI script: its console output is its interface.
+    // It is type-checked and type-linted like the rest of the code.
     files: ['prisma/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-explicit-any': 'warn',
       'no-console': 'off',
     },
   },

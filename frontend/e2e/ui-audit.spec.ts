@@ -22,7 +22,15 @@ const PAGES: Array<{ path: string; name: string }> = [
 ];
 
 /** Console noise that is not an app defect. */
-const IGNORED = [/favicon/i, /Download the React DevTools/i, /\[vite\]/i];
+const IGNORED = [
+  /favicon/i,
+  /Download the React DevTools/i,
+  /\[vite\]/i,
+  // The suite bursts requests across eight pages in one worker; the API's rate
+  // limiter answering 429 is correct behaviour, and the UI now renders a
+  // localized message for it. A real 429 storm still shows up as a broken page.
+  /status of 429/i,
+];
 
 for (const page of PAGES) {
   test(`${page.name}: renders clean at 375px`, async ({ page: browserPage }) => {

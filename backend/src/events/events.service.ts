@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { Prisma, type events } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
@@ -41,9 +42,9 @@ export class EventsService {
     const rows = await this.prisma.events.findMany({
       where: {
         user_id: userId,
-        ...(q.origin ? { origin: q.origin as any } : {}),
-        ...(q.commitment_status ? { commitment_status: q.commitment_status as any } : {}),
-        ...(q.status ? { status: q.status as any } : {}),
+        ...(q.origin ? { origin: q.origin as Prisma.eventsWhereInput['origin'] } : {}),
+        ...(q.commitment_status ? { commitment_status: q.commitment_status as Prisma.eventsWhereInput['commitment_status'] } : {}),
+        ...(q.status ? { status: q.status as Prisma.eventsWhereInput['status'] } : {}),
         ...(q.start_date ? { start_at: { gte: new Date(q.start_date) } } : {}),
         ...(q.end_date ? { start_at: { lte: new Date(q.end_date) } } : {}),
         ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'EVENT' } } } : {}),
@@ -66,7 +67,7 @@ export class EventsService {
     return { ...row, labels: labelMap.get(id) ?? [] };
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: z.infer<typeof EventCreateSchema>) {
     if (dto.start_at && dto.end_at && dto.end_at <= dto.start_at) throw AppError.validation('end_at must be > start_at');
     const event = await this.prisma.events.create({
       data: {
@@ -82,7 +83,7 @@ export class EventsService {
         all_day: dto.all_day ?? false,
         location: dto.location ?? null,
         ...(dto.attendees?.length
-          ? { event_attendees: { create: dto.attendees.map((a: any) => ({ name: a.name, email: a.email ?? null })) } }
+          ? { event_attendees: { create: dto.attendees.map((a) => ({ name: a.name, email: a.email ?? null })) } }
           : {}),
       },
       include: { event_attendees: true },
@@ -96,7 +97,7 @@ export class EventsService {
     return this.get(userId, event.id);
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: z.infer<typeof EventUpdateSchema>) {
     const current = await this.get(userId, id);
     if (
       current.commitment_status === 'CONFIRMED' &&
@@ -175,14 +176,22 @@ export class EventsService {
     return this.get(userId, id);
   }
 
-  async addToCalendar(userId: string, id: string, dto: any) {
+  async addToCalendar(userId: string, id: string, dto: z.infer<typeof AddToCalendarSchema>) {
     const event = await this.get(userId, id);
     if (event.calendar_entry_id) return this.calendar.getEntry(userId, event.calendar_entry_id);
     if (!event.start_at || !event.end_at) throw AppError.validation('Event has no start/end time to schedule');
     return this.attachCalendarEntry(userId, event, dto?.calendar_id);
   }
 
-  private async attachCalendarEntry(userId: string, event: any, calendarId?: string) {
+  private async attachCalendarEntry(userId: string, event: events, calendarId?: string) {
+    // A calendar entry needs both ends. `events.start_at`/`end_at` are nullable
+    // (an event can be captured before it has a time), and the calendar schema
+    // rejects null — so say so instead of failing inside Prisma.
+    if (!event.start_at || !event.end_at) {
+      throw AppError.validation('Event needs a start and end time before it can be added to the calendar', {
+        event_id: event.id,
+      });
+    }
     const cal = calendarId ? await this.calendar.assertCalendar(userId, calendarId) : (await this.calendar.listCalendars(userId))[0];
     if (!cal) throw AppError.validation('No calendar available for user');
     const entry = await this.calendar.createEntry(userId, {
@@ -224,14 +233,14 @@ export class EventsService {
       event_type: s.event_type as never,
       commitment_status: 'TENTATIVE',
       start_at: s.start_at,
-      end_at: s.end_at,
+      end_at: s.end_at ?? undefined,
       location: s.location_name ?? undefined,
     });
     return { decision, suggested_event_id: id, event };
   }
 
   // ---------- Preparation / follow-up ----------
-  async addPreparation(userId: string, id: string, dto: any) {
+  async addPreparation(userId: string, id: string, dto: z.infer<typeof PreparationSchema>) {
     await this.get(userId, id);
     return this.prisma.event_preparations.upsert({
       where: { event_id_template_type: { event_id: id, template_type: dto.template_type } },
@@ -240,7 +249,7 @@ export class EventsService {
     });
   }
 
-  async addFollowup(userId: string, id: string, dto: any) {
+  async addFollowup(userId: string, id: string, dto: z.infer<typeof PreparationSchema>) {
     await this.get(userId, id);
     return this.prisma.event_followups.upsert({
       where: { event_id_template_type: { event_id: id, template_type: dto.template_type } },

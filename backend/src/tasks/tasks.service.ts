@@ -264,7 +264,11 @@ export class TasksService {
   }
 
   // ---------- Breakdown (F03) ----------
-  async breakdown(userId: string, id: string, dto: any) {
+  async breakdown(
+    userId: string,
+    id: string,
+    dto: { mode?: 'ai_suggested' | 'manual'; subtasks?: Array<{ title: string; estimated_duration_minutes?: number | null }> },
+  ) {
     const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!task) throw AppError.notFound('Task', id);
 

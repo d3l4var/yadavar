@@ -937,6 +937,20 @@ model ai_provider_health {
   @@id([provider_id, model_revision_id])
 }
 
+/// Durable audit queue (migration 0009). A failed `ai_audit_log` insert is
+/// enqueued here and drained by `AuditOutboxService` with exponential backoff.
+/// The partial index `idx_audit_outbox_pending` lives in SQL: Prisma cannot
+/// express `WHERE dispatched_at IS NULL`.
+model audit_outbox {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payload         Json
+  attempts        Int       @default(0) @db.SmallInt
+  last_error      String?   @db.VarChar(500)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz(6)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  dispatched_at   DateTime? @db.Timestamptz(6)
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model task_dependencies {
   id                                                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

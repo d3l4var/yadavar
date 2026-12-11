@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { AiEventBus, type AiEvent } from './events';
+import { AuditOutboxService } from './audit-outbox.service';
 
 /**
  * P3.1 — layer three: the audit trail (Cross-Module Oversight §۱۰).
@@ -49,9 +50,16 @@ export class AiAuditService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: AiEventBus,
+    private readonly outbox: AuditOutboxService,
   ) {}
 
-  /** Records one access. Never throws: a broken audit must not break the caller. */
+  /**
+   * Records one access. Never throws: a broken audit must not break the caller.
+   *
+   * A failed insert is not dropped. It goes to the outbox, which the dispatcher
+   * drains with backoff — the trail keeps its record even when the audit table is
+   * the thing that is failing.
+   */
   async record(entry: AuditEntry): Promise<void> {
     try {
       await this.prisma.ai_audit_log.create({
@@ -70,6 +78,7 @@ export class AiAuditService {
       });
     } catch (error) {
       this.logger.warn(`audit write failed (${entry.action} ${entry.target_entity}): ${(error as Error).message}`);
+      await this.outbox.enqueue(entry);
     }
     // The bus is for other consumers; the write above is what the user can read.
     this.events.publish({

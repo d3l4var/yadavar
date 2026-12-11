@@ -15,7 +15,7 @@
 
 1. `0008` **افزایشی** است: فقط `CREATE TABLE`، `ADD COLUMN`، `CREATE TYPE`، ایندکس و Backfill. هیچ `DROP`ای در آن نیست.
 2. مسیر قدیمی تا پایان فاز T2 فعال و تست‌شده می‌ماند؛ Resolver جدید فقط پس از عبور تست parity جایگزین می‌شود.
-3. حذف ساختار قدیمی، مهاجرت `0009` جداگانه با پیش‌شرط «پایدار بودن T2 در یک دورهٔ کامل» است.
+3. حذف ساختار قدیمی، مهاجرت `0010` جداگانه با پیش‌شرط «پایدار بودن T2 در یک دورهٔ کامل» است.
 
 ---
 
@@ -106,7 +106,7 @@
 | `data_class` | `hard_constraints.dataClassesAllowed` | انتقال |
 | جدول `ai_routing_rules` | — | تا T3 می‌ماند؛ Resolver قدیمی از آن می‌خواند |
 
-**تصمیم طراحی:** `ai_routing_rules` به‌عنوان «پل گذار» حفظ می‌شود و در T2 فقط برای مقایسهٔ parity خوانده می‌شود. حذف آن در `0009`.
+**تصمیم طراحی:** `ai_routing_rules` به‌عنوان «پل گذار» حفظ می‌شود و در T2 فقط برای مقایسهٔ parity خوانده می‌شود. حذف آن در `0010`.
 
 ### ۳.۵ Entitlement
 
@@ -349,22 +349,22 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 - شرط عبور: ۱۰۰٪ هم‌ارزی انتخاب مدل روی کاتالوگ فعلی + همهٔ تست‌های پذیرش بند ۱۰.
 - Adapter جدید (`ProviderAdapter`) در کنار Adapter قدیمی ثبت می‌شود؛ `local-extractive` هر دو را دارد.
 
-### ۸.۴ فاز T3 — حذف تدریجی (مهاجرت `0009`)
+### ۸.۴ فاز T3 — حذف تدریجی (مهاجرت `0010`)
 
-**اسکریپت Rollback به‌تنهایی تضمین ایمنی نیست.** پیش‌شرط‌های `0009` صریح‌اند:
+**اسکریپت Rollback به‌تنهایی تضمین ایمنی نیست.** پیش‌شرط‌های `0010` صریح‌اند:
 
 | پیش‌شرط | معیار قابل سنجش |
 |---|---|
 | پایداری T2 | دست‌کم یک دورهٔ کامل بدون اختلاف parity و بدون رگرسیون Ledger |
 | نسخهٔ پشتیبان | `scripts/backup-db.sh` با `.sha256` و **اثبات بازیابی** (`scripts/backup-drill.sh`) روی همان نسخه |
 | معیار نگهداری داده | `ai_model_invocations` و `note_ai_analysis` هرگز حذف نمی‌شوند؛ فقط ستون‌های تکراری |
-| قابلیت بازیابی | `scripts/rollback-0009.sh` روی یک کپی از دیتابیس تولیدی آزموده شده و زمان بازیابی ثبت شده |
+| قابلیت بازیابی | `scripts/rollback-0010.sh` روی یک کپی از دیتابیس تولیدی آزموده شده و زمان بازیابی ثبت شده |
 | شرط توقف | اگر در پنجرهٔ مهاجرت هر یک از این‌ها رخ دهد، مهاجرت متوقف و بازگردانی می‌شود: خطای FK، اختلاف تعداد ردیف Ledger، یا نبود نسخهٔ پشتیبان معتبر |
 
-اجرای `0009` بدون این پنج مورد **مجاز نیست**، حتی اگر CI سبز باشد.
+اجرای `0010` بدون این پنج مورد **مجاز نیست**، حتی اگر CI سبز باشد.
 - حذف `ai_routing_rules`، `ai_model_capabilities`، ستون‌های تکراری (`is_enabled`, `base_url`, `cost_*`, `tokens_in/out`, `error_code`, `cost_usd`).
 - حذف `ModelAdapter` قدیمی و `LocalExtractiveAdapter` نسخهٔ PS1.
-- `0009` تنها مهاجرت مخرب این مسیر است و اسکریپت `scripts/rollback-0009.sh` همراه آن می‌آید.
+- `0010` تنها مهاجرت مخرب این مسیر است و اسکریپت `scripts/rollback-0010.sh` همراه آن می‌آید. (`0009` به outbox ممیزی اختصاص یافت.)
 
 ---
 
@@ -424,7 +424,7 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 | دو منبع حقیقت در T1/T2 (rules و profiles) | انتخاب متفاوت مدل | parity gate + لاگ اختلاف |
 | Backfill ادعای `data_policy` برای Provider خارجی | ادعای نادرست حریم خصوصی | فقط Provider محلی `VERIFIED`؛ بقیه `DRAFT` |
 | `note_ai_analysis` قدیمی بدون Revision | نمایش «مدل نامشخص» | پذیرفته‌شده؛ حدس نمی‌زنیم |
-| حذف `ai_routing_rules` زودهنگام | شکستن Resolver قدیمی | `0009` جداگانه با پیش‌شرط T2 |
+| حذف `ai_routing_rules` زودهنگام | شکستن Resolver قدیمی | `0010` جداگانه با پیش‌شرط T2 |
 | افزودن `EMBEDDING_GENERATION` به واژگان | واژگان سند ناقص است | تغییر نسخه‌دار واژگان (Registry Spec §۳.۴) |
 
 **تصمیم‌های باز که همچنان نیازمند شماست** (از Registry Spec §۱۳ و این سند):
@@ -454,7 +454,7 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 
 ### ۱۲.۱ تصمیم‌هایی که در حین پیاده‌سازی گرفته شد
 
-1. **ستون‌ها تغییر نام ندادند.** `code`, `status`, `tokens_in/out`, `error_code` دست‌نخورده ماندند تا شرط «Resolver قدیمی قابل بازگشت» با هزینهٔ صفر برقرار باشد؛ نام‌گذاری مقصد در `0009` انجام می‌شود. این انحراف از بند ۳ سند است و آگاهانه است.
+1. **ستون‌ها تغییر نام ندادند.** `code`, `status`, `tokens_in/out`, `error_code` دست‌نخورده ماندند تا شرط «Resolver قدیمی قابل بازگشت» با هزینهٔ صفر برقرار باشد؛ نام‌گذاری مقصد در `0010` انجام می‌شود. این انحراف از بند ۳ سند است و آگاهانه است.
 2. **`ai_provider_health.model_revision_id` اجباری شد**، چون بخشی از کلید اصلی است؛ سلامت همیشه برای یک Revision مشاهده می‌شود، نه برای یک Provider به‌طور کلی.
 3. **`is_active` پروفایل‌ها `true` است.** معنای آن «این نسخهٔ پروفایل قابل استفاده است» است، نه «قابلیت روشن است». گیت روشن‌کردن، پرچم `AI_REGISTRY_V2_ENABLED` است. اگر `is_active=false` می‌ماند، Resolver جدید هیچ پروفایلی پیدا نمی‌کرد.
 4. **`dataClassesAllowed` در Resolver اعمال می‌شود** و `PRIVATE_LOCAL_ONLY` هم در پروفایل‌های Seed مجاز است؛ در غیر این صورت Parity با مسیر فعلی می‌شکست. قید «هرگز Provider خارجی» جداگانه و سخت‌گیرانه‌تر اعمال می‌شود.
@@ -466,7 +466,7 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 - Envelope کامل Adapter (`fundingSource`, `idempotencyKey`, `workflowId`, streaming, cancellation) — PS2.
 - `ai_approval_policies` جدول دارد ولی هیچ endpointی آن را اعمال نمی‌کند.
 - `ai_provider_health` جدول دارد ولی هیچ probeی آن را پر نمی‌کند.
-- بازنشستگی Resolver قدیمی و `0009` — مشروط به پنج پیش‌شرط بند ۸.۴.
+- بازنشستگی Resolver قدیمی و `0010` — مشروط به پنج پیش‌شرط بند ۸.۴.
 
 ## ۱۳. گام بعدی
 

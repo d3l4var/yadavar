@@ -30,6 +30,8 @@ import { ModelAdapterError, type ModelAdapter } from './adapter';
 
 export interface EntitlementFacts {
   plan_code: string;
+  /** Immutable for the request: a fallback must not switch who pays. */
+  funding_source: 'SUBSCRIPTION' | 'BYOK';
   allows_external: boolean;
   allowed_capabilities: AiCapability[];
   daily_call_quota: number | null;
@@ -48,6 +50,7 @@ export interface ResolvedModel {
 
 interface EntitlementRow {
   plan_code: string;
+  funding_source: 'SUBSCRIPTION' | 'BYOK';
   allow_external_override: boolean | null;
   daily_call_quota_override: number | null;
   effective_from: Date;
@@ -80,14 +83,13 @@ export class ModelResolverService {
     private readonly adapters: ModelAdapterRegistry,
   ) {}
 
-  async resolve(
-    userId: string,
-    request: { capability: AiCapability; data_class: AiDataClass; estimated_input_tokens?: number },
-  ): Promise<ResolvedModel> {
-    const entitlement = await this.entitlementFor(userId);
-
-    // Quota is checked before any candidate is considered: spending the last
-    // call on a model that will then be refused is worse than refusing early.
+  /**
+   * Quota is checked before any candidate is considered: spending the last call
+   * on a model that will then be refused is worse than refusing early.
+   *
+   * Shared with the revision resolver (V2) so the two paths cannot drift.
+   */
+  assertQuota(entitlement: EntitlementFacts): void {
     if (entitlement.daily_call_quota !== null && entitlement.calls_today >= entitlement.daily_call_quota) {
       throw AppError.quotaExceeded('Daily AI call quota exhausted', {
         reason: 'QUOTA_EXHAUSTED',
@@ -104,6 +106,14 @@ export class ModelResolverService {
         tokens_this_month: entitlement.tokens_this_month,
       });
     }
+  }
+
+  async resolve(
+    userId: string,
+    request: { capability: AiCapability; data_class: AiDataClass; estimated_input_tokens?: number },
+  ): Promise<ResolvedModel> {
+    const entitlement = await this.entitlementFor(userId);
+    this.assertQuota(entitlement);
 
     const candidates = await this.registry.candidatesFor(request.capability, request.data_class);
     const outcome = resolveModel(candidates, {
@@ -185,6 +195,7 @@ export class ModelResolverService {
   async entitlementFor(userId: string): Promise<EntitlementFacts> {
     const rows = await this.prisma.$queryRaw<EntitlementRow[]>`
       SELECT e.plan_code,
+             e.funding_source,
              e.allow_external_override,
              e.daily_call_quota_override,
              e.effective_from,
@@ -206,6 +217,7 @@ export class ModelResolverService {
 
     return {
       plan_code: plan.plan_code,
+      funding_source: plan.funding_source ?? 'SUBSCRIPTION',
       allows_external: row?.allow_external_override ?? plan.allows_external,
       allowed_capabilities: plan.allowed_capabilities ?? [],
       daily_call_quota: row?.daily_call_quota_override ?? plan.daily_call_quota,
@@ -218,6 +230,7 @@ export class ModelResolverService {
   private async defaultPlan(): Promise<EntitlementRow> {
     const rows = await this.prisma.$queryRaw<EntitlementRow[]>`
       SELECT 'FREE'::varchar AS plan_code,
+             'SUBSCRIPTION'::ai_funding_source AS funding_source,
              NULL::boolean   AS allow_external_override,
              NULL::integer   AS daily_call_quota_override,
              now()           AS effective_from,

@@ -135,12 +135,24 @@
 
 ## ۴. نگاشت واژگان قابلیت
 
-| PS1 (محصولی) | واژگان استاندارد | یادداشت |
+### ۴.۰ تفکیک Capability از Feature (تصمیم قطعی)
+
+مرز معماری: **Capability یک توانایی مدل است** و در Registry ثبت می‌شود؛ **Feature یک قابلیت محصول است** و در Profile/Workflow بیان می‌شود. این دو هرگز در یک سطح قرار نمی‌گیرند.
+
+- `EMBEDDING_GENERATION` **به واژگان Capability اضافه می‌شود** (تغییر نسخه‌دار واژگان، Registry Spec §۳.۴).
+- `SEMANTIC_INDEX` **از واژگان Capability حذف می‌شود**؛ این یک Feature محصول است که در آینده از `EMBEDDING_GENERATION` + ذخیره‌سازی برداری + بازیابی معنایی ساخته می‌شود.
+- نتیجه: Registry هرگز نام یک Feature محصول را نمی‌شناسد. افزودن Feature جدید نیازی به تغییر واژگان Capability ندارد.
+
+واژگان نسخه‌دار در جدول `ai_capability_vocabulary` نگهداری می‌شود (`key`, `version`, `kind`, `description`, `is_active`)، و `ai_capability_assertions.capability_key` به آن ارجاع می‌دهد. افزودن کلید = ردیف جدید با `version` بالاتر، نه `ALTER TYPE`.
+
+### ۴.۱ نگاشت واژگان
+
+| PS1 (محصولی) | واژگان Capability | یادداشت |
 |---|---|---|
-| `SUMMARY` | `SUMMARIZATION` | قابلیت اصلی؛ `PERSIAN_QUALITY` به‌عنوان الزام کیفیت Profile اضافه می‌شود |
+| `SUMMARY` | `SUMMARIZATION` | `PERSIAN_QUALITY` به‌عنوان الزام کیفیت Profile اضافه می‌شود |
 | `SUGGESTED_LABELS` | `CLASSIFICATION` | برچسب‌گذاری = طبقه‌بندی |
 | `SUGGESTED_ACTIONS` | `STRUCTURED_OUTPUT` | استخراج عمل از جمله = خروجی ساختاریافته |
-| `SEMANTIC_INDEX` | `EMBEDDING_GENERATION` (**کلید جدید**) | واژگان سند این کلید را ندارد؛ افزودن آن یک تغییر نسخه‌دار واژگان است (Registry Spec §۳.۴) |
+| `SEMANTIC_INDEX` | `EMBEDDING_GENERATION` | **Feature → Capability**؛ نام Feature حفظ نمی‌شود |
 | `PLANNING` | `GENERAL_REASONING` + `STRUCTURED_OUTPUT` | ترکیب Profile، نه یک کلید |
 | `TOOL_CALLING` | `TOOL_CALLING` | یکسان |
 | `VISION` | `IMAGE_INPUT` | یکسان‌سازی نام |
@@ -155,6 +167,21 @@
 | `semantic_indexing` | `EMBEDDING_GENERATION=SUPPORTED` | TEXT، نیازمند entitlement `BACKGROUND_EXECUTION` |
 
 `PRIVATE_LOCAL_ONLY` در PS1 به `PRIVATE` در سند نگاشت می‌شود، **ولی قید «هرگز Provider خارجی» حفظ می‌شود** — این قید در سند به‌صورت `dataClassesAllowed` بیان شده و ما آن را به `hard_constraints.localOnly = true` برای طبقهٔ PRIVATE تبدیل می‌کنیم تا رفتار امروز عوض نشود.
+
+### ۴.۲ شش تصمیم باز به‌صورت سیاست قابل پیکربندی
+
+هیچ‌کدام از این شش مورد «عدد قطعی» نمی‌گیرد؛ هر کدام یک **ساختار قابل تغییر و نسخه‌دار** می‌گیرد تا بدون مهاجرت جدید قابل تنظیم باشد. اعداد اولیه Seed و غیرتجاری‌اند.
+
+| تصمیم | ساختار | محل تنظیم | پیش‌فرض Seed |
+|---|---|---|---|
+| آستانهٔ کیفیت و وزن‌های ranking | `ai_capability_profiles.ranking_weights` + `ai_capability_profile_requirements.minimum_score` | هر Profile، نسخه‌دار | وزن‌ها ۰٫۴۵/۰٫۲۰/۰٫۲۰/۰٫۱۵؛ `minimum_score` = NULL (بدون آستانه تا سنجش) |
+| انقضای شواهد | `ai_capability_assertions.expires_at` + `ai_registry_settings['evidence.expiry_days']` | هر Assertion + تنظیم سراسری | `expiry_days = NULL` (بدون انقضا تا تعیین سیاست) |
+| ماتریس منطقه/سیاست داده | `ai_model_revisions.data_policy` + `region_constraints` + `ai_registry_settings['policy.required_data_properties']` | هر Revision + تنظیم سراسری | برای Provider خارجی **خالی** ⇒ هرگز `VERIFIED` نمی‌شود |
+| Health و Circuit Breaker | `ai_provider_health` + `ai_registry_settings['health.*']` | جدول وضعیت + تنظیم سراسری | `degraded_error_rate = NULL`, `open_after_failures = NULL` (خاموش تا تنظیم) |
+| نقش‌ها و حد نصاب تأیید | `ai_approval_policies(action, required_role, quorum)` | جدول مستقل از Resolver | `verify_revision → REGISTRY_REVIEWER, quorum 1`؛ `suspend_revision → INCIDENT_RESPONDER, quorum 1` |
+| بازآوری قیمت | `ai_pricing_records.effective_from/retrieved_at/source_url` + `ai_registry_settings['pricing.refresh_days']` | هر رکورد + تنظیم سراسری | `refresh_days = NULL` (بدون بازآوری خودکار) |
+
+**قاعده:** `ai_registry_settings` یک جدول کلید/مقدار JSONB با `version` و `updated_by` است. Resolver هرگز مقدار ثابت ندارد؛ اگر کلیدی غایب باشد، رفتار «محافظه‌کارانه» است (مثلاً آستانهٔ نامعلوم ⇒ کاندیدا واجد شرایط نیست)، نه رفتار سهل‌گیرانه.
 
 ---
 
@@ -190,6 +217,9 @@ ai_pricing_records            (id, provider_id, model_revision_id, unit_type, ra
                                billing_unit, effective_from, effective_to, retrieved_at,
                                source_url, verification_status, verified_by, region, service_mode)
 ai_provider_health            (provider_id, model_revision_id, state, observed_at, reason, source)
+ai_capability_vocabulary      (key, version, kind, description, is_active)   -- واژگان نسخه‌دار
+ai_registry_settings          (key, value, version, updated_by, updated_at)  -- سیاست‌های قابل پیکربندی
+ai_approval_policies          (action, required_role, quorum, is_active)     -- مستقل از Resolver
 
 -- ستون‌های جدید روی جدول‌های موجود (بدون DROP)
 ai_providers    += status, endpoint_profile_id, supported_regions, documentation_url, terms_evidence
@@ -320,7 +350,18 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 - Adapter جدید (`ProviderAdapter`) در کنار Adapter قدیمی ثبت می‌شود؛ `local-extractive` هر دو را دارد.
 
 ### ۸.۴ فاز T3 — حذف تدریجی (مهاجرت `0009`)
-پیش‌شرط: T2 دست‌کم یک دورهٔ کامل پایدار بوده و هیچ اختلاف parity ثبت نشده.
+
+**اسکریپت Rollback به‌تنهایی تضمین ایمنی نیست.** پیش‌شرط‌های `0009` صریح‌اند:
+
+| پیش‌شرط | معیار قابل سنجش |
+|---|---|
+| پایداری T2 | دست‌کم یک دورهٔ کامل بدون اختلاف parity و بدون رگرسیون Ledger |
+| نسخهٔ پشتیبان | `scripts/backup-db.sh` با `.sha256` و **اثبات بازیابی** (`scripts/backup-drill.sh`) روی همان نسخه |
+| معیار نگهداری داده | `ai_model_invocations` و `note_ai_analysis` هرگز حذف نمی‌شوند؛ فقط ستون‌های تکراری |
+| قابلیت بازیابی | `scripts/rollback-0009.sh` روی یک کپی از دیتابیس تولیدی آزموده شده و زمان بازیابی ثبت شده |
+| شرط توقف | اگر در پنجرهٔ مهاجرت هر یک از این‌ها رخ دهد، مهاجرت متوقف و بازگردانی می‌شود: خطای FK، اختلاف تعداد ردیف Ledger، یا نبود نسخهٔ پشتیبان معتبر |
+
+اجرای `0009` بدون این پنج مورد **مجاز نیست**، حتی اگر CI سبز باشد.
 - حذف `ai_routing_rules`، `ai_model_capabilities`، ستون‌های تکراری (`is_enabled`, `base_url`, `cost_*`, `tokens_in/out`, `error_code`, `cost_usd`).
 - حذف `ModelAdapter` قدیمی و `LocalExtractiveAdapter` نسخهٔ PS1.
 - `0009` تنها مهاجرت مخرب این مسیر است و اسکریپت `scripts/rollback-0009.sh` همراه آن می‌آید.
@@ -362,6 +403,18 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 9. مستند `12_IMPLEMENTATION/PS1_Model_Registry_Audit_and_Data_Model_v1.0.md` با مدل مرجع هم‌راستا شده و بخش «تصمیم‌های باز» آن بسته شده است.
 10. CI سبز روی PR؛ Merge به `main` تصمیم جداگانهٔ شماست.
 
+### ۱۰.۱ شروط هفت‌گانهٔ تأیید `0008` و تست متناظر
+
+| # | شرط | تست |
+|---|---|---|
+| ۱ | Idempotency: اجرای دوبارهٔ Backfill رکورد تکراری یا وضعیت متناقض نمی‌سازد | `scripts/test-migration-0008.mjs` — بخش «backfill re-run»: تعداد Revision/Assertion/Pricing پس از اجرای دوم تغییر نمی‌کند |
+| ۲ | Data preservation: تعداد و شناسهٔ رکوردهای قدیمی قبل/بعد قابل مقایسه است | همان اسکریپت — snapshot شناسه‌ها قبل از `0008` و مقایسهٔ مجموعه‌ای بعد از آن |
+| ۳ | Historical integrity: تحلیل‌های قدیمی `model_revision_id = NULL` می‌مانند | همان اسکریپت — هیچ `UPDATE` روی `note_ai_analysis` انجام نمی‌شود و شمارش `NOT NULL` صفر است |
+| ۴ | Provider isolation: هیچ مسیر اجرایی Provider خارجی تأییدنشده را انتخاب نمی‌کند | تست واحد Resolver + پروب زنده: Revision خارجی `DRAFT` هرگز کاندیدا نمی‌شود |
+| ۵ | Compatibility: Resolver قدیمی تا Parity Gate قابل بازگشت است | `AI_REGISTRY_V2_ENABLED=false` کل مسیر قدیمی را برمی‌گرداند؛ تست parity هر دو را مقایسه می‌کند |
+| ۶ | Rollback safety: Rollback سابقهٔ مصرف و تحلیل‌ها را از بین نمی‌برد | `scripts/rollback-0008.sql` + تست: تعداد ردیف `ai_model_invocations` و `note_ai_analysis` قبل و بعد یکسان |
+| ۷ | No real provider: فقط Provider محلی و Adapter آزمایشی | هیچ ردیف `EXTERNAL` با `VERIFIED` در Seed نیست؛ تست بازرسی کاتالوگ |
+
 ---
 
 ## ۱۱. ریسک‌ها و تصمیم‌های باز باقی‌مانده
@@ -385,6 +438,36 @@ buildEnvelope → resolver.resolve(profile, context) → gateway.generate(envelo
 
 ---
 
-## ۱۲. گام بعدی
+## ۱۲. وضعیت پیاده‌سازی (به‌روزرسانی همین سند)
+
+`0008` نوشته و اعمال شد؛ Resolver جدید پشت پرچم آمد. آنچه واقعاً ساخته شد:
+
+| جزء | فایل | وضعیت |
+|---|---|---|
+| مهاجرت `0008` | `backend/prisma/migrations/0008_ps1_model_revisions/migration.sql` | اعمال‌شده؛ صفر عملیات مخرب |
+| Backfill مستقل و idempotent | `scripts/backfill-ps1-revisions.sql` | دوبار اجرا شد؛ بدون تکرار |
+| Rollback | `scripts/rollback-0008.sql` | سابقهٔ مصرف و تحلیل‌ها دست‌نخورده |
+| تست مهاجرت | `scripts/test-migration-0008.mjs` | ۲۶ بررسی، همه پاس |
+| هستهٔ انتخاب Revision | `backend/src/ai/registry/resolver.v2.ts` | pure، ۲۹ تست |
+| Resolver V2 | `backend/src/ai/registry/resolver-v2.service.ts` | پشت `AI_REGISTRY_V2_ENABLED` (پیش‌فرض خاموش) |
+| Parity Gate | `backend/test/app.e2e-spec.ts` | ۳ قابلیت × ۳ طبقهٔ داده، ۱۰۰٪ یکسان |
+
+### ۱۲.۱ تصمیم‌هایی که در حین پیاده‌سازی گرفته شد
+
+1. **ستون‌ها تغییر نام ندادند.** `code`, `status`, `tokens_in/out`, `error_code` دست‌نخورده ماندند تا شرط «Resolver قدیمی قابل بازگشت» با هزینهٔ صفر برقرار باشد؛ نام‌گذاری مقصد در `0009` انجام می‌شود. این انحراف از بند ۳ سند است و آگاهانه است.
+2. **`ai_provider_health.model_revision_id` اجباری شد**، چون بخشی از کلید اصلی است؛ سلامت همیشه برای یک Revision مشاهده می‌شود، نه برای یک Provider به‌طور کلی.
+3. **`is_active` پروفایل‌ها `true` است.** معنای آن «این نسخهٔ پروفایل قابل استفاده است» است، نه «قابلیت روشن است». گیت روشن‌کردن، پرچم `AI_REGISTRY_V2_ENABLED` است. اگر `is_active=false` می‌ماند، Resolver جدید هیچ پروفایلی پیدا نمی‌کرد.
+4. **`dataClassesAllowed` در Resolver اعمال می‌شود** و `PRIVATE_LOCAL_ONLY` هم در پروفایل‌های Seed مجاز است؛ در غیر این صورت Parity با مسیر فعلی می‌شکست. قید «هرگز Provider خارجی» جداگانه و سخت‌گیرانه‌تر اعمال می‌شود.
+5. **هزینه در امتیاز جمع نمی‌شود.** ابتدا به‌صورت جریمهٔ ۰٫۲ در یک عدد جمع می‌شد و باعث می‌شد مدل ارزان‌تر با کیفیت کمتر برنده شود؛ اکنون مرتب‌سازی سه‌مرحله‌ای است: کیفیت → هزینه → محلی‌بودن → شناسه. هزینهٔ نامعلوم آخر صف می‌ایستد، نه صفر.
+6. **`ai_model_invocations` اکنون `model_revision_id` را می‌نویسد** (وقتی Resolver آن را بداند) به‌همراه `funding_source`, `adapter_version`, `cost_status`. با پرچم روشن، ردیف زنده این را نشان داد؛ با پرچم خاموش، `NULL` می‌ماند — که خودش گواهی است بر اینکه کدام مسیر پاسخ داده.
+
+### ۱۲.۲ آنچه هنوز انجام نشده (و عمداً)
+
+- Envelope کامل Adapter (`fundingSource`, `idempotencyKey`, `workflowId`, streaming, cancellation) — PS2.
+- `ai_approval_policies` جدول دارد ولی هیچ endpointی آن را اعمال نمی‌کند.
+- `ai_provider_health` جدول دارد ولی هیچ probeی آن را پر نمی‌کند.
+- بازنشستگی Resolver قدیمی و `0009` — مشروط به پنج پیش‌شرط بند ۸.۴.
+
+## ۱۳. گام بعدی
 
 با تأیید این سند: نوشتن `0008_ps1_model_revisions/migration.sql` + تست‌های Migration، سپس `ModelResolverServiceV2` پشت پرچم و تست parity. هیچ Provider واقعی در این مسیر انتخاب یا متصل نمی‌شود.

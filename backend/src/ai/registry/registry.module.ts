@@ -3,6 +3,7 @@ import { PrismaModule } from '../../common/prisma/prisma.module';
 import { ModelAdapterRegistry } from './adapter-registry';
 import { ModelCapabilityRegistryService } from './registry.service';
 import { ModelResolverService } from './resolver.service';
+import { ModelResolverServiceV2 } from './resolver-v2.service';
 import { AiOrchestratorService } from './orchestrator.service';
 import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
 
@@ -19,6 +20,7 @@ import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
   providers: [
     ModelCapabilityRegistryService,
     ModelResolverService,
+    ModelResolverServiceV2,
     AiOrchestratorService,
     {
       provide: ModelAdapterRegistry,
@@ -29,6 +31,12 @@ import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
       },
     },
   ],
-  exports: [ModelCapabilityRegistryService, ModelResolverService, ModelAdapterRegistry, AiOrchestratorService],
+  exports: [
+    ModelCapabilityRegistryService,
+    ModelResolverService,
+    ModelResolverServiceV2,
+    ModelAdapterRegistry,
+    AiOrchestratorService,
+  ],
 })
 export class ModelRegistryModule {}

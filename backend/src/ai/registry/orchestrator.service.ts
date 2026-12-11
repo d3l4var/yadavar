@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AppError } from '../../common/http/app-error';
-import { ModelResolverService } from './resolver.service';
+import { ModelResolverService, type ResolvedModel } from './resolver.service';
+import { ModelResolverServiceV2 } from './resolver-v2.service';
 import { ModelCapabilityRegistryService } from './registry.service';
 import {
   ModelAdapterError,
@@ -52,16 +53,43 @@ export class AiOrchestratorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resolver: ModelResolverService,
+    private readonly resolverV2: ModelResolverServiceV2,
     private readonly registry: ModelCapabilityRegistryService,
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * PS1.5 — the switch between the two resolvers.
+   *
+   * `AI_REGISTRY_V2_ENABLED` defaults to false: the revision resolver ships
+   * dark, the old one keeps serving, and the parity gate compares them before
+   * anything is retired. Both return the same shape, so nothing downstream
+   * knows which one answered.
+   */
+  private useRevisionResolver(): boolean {
+    return String(this.config.get<string | boolean>('AI_REGISTRY_V2_ENABLED') ?? 'false') === 'true';
+  }
+
+  private resolveModel(
+    userId: string,
+    request: { capability: AiCapability; data_class: AiDataClass; estimated_input_tokens?: number },
+  ): Promise<ResolvedModel> {
+    return this.useRevisionResolver()
+      ? this.resolverV2.resolve(userId, request)
+      : this.resolver.resolve(userId, request);
+  }
+
   async run(userId: string, request: OrchestrationRequest): Promise<OrchestrationResult> {
-    const resolved = await this.resolver.resolve(userId, {
+    const resolved = await this.resolveModel(userId, {
       capability: request.capability,
       data_class: request.data_class,
       estimated_input_tokens: estimateTokens(`${request.input.title ?? ''} ${request.input.text}`),
     });
+
+    // The revision resolver knows which immutable revision answered; the rule
+    // resolver does not. Recording it when present is what makes the ledger
+    // usable for the model-version display and for the parity window.
+    const revisionId = (resolved as { revision_id?: string }).revision_id ?? null;
 
     const deadline = this.timeoutMs();
     const started = Date.now();
@@ -75,12 +103,14 @@ export class AiOrchestratorService {
 
       await this.record(userId, {
         model_id: resolved.model.model_id,
+        model_revision_id: revisionId,
         capability: request.capability,
         data_class: request.data_class,
         outcome: 'OK',
         usage: result.usage,
         latency_ms: latency,
         trace_id: request.trace_id,
+        funding_source: resolved.entitlement.funding_source ?? 'SUBSCRIPTION',
       });
 
       return {
@@ -99,6 +129,7 @@ export class AiOrchestratorService {
 
       await this.record(userId, {
         model_id: resolved.model.model_id,
+        model_revision_id: revisionId,
         capability: request.capability,
         data_class: request.data_class,
         outcome: code === 'TIMEOUT' ? 'TIMEOUT' : 'ERROR',
@@ -106,6 +137,7 @@ export class AiOrchestratorService {
         latency_ms: latency,
         trace_id: request.trace_id,
         error_code: code,
+        funding_source: resolved.entitlement.funding_source ?? 'SUBSCRIPTION',
       });
 
       // 5xx responses never echo internal messages (error-contract rule).
@@ -135,6 +167,7 @@ export class AiOrchestratorService {
     userId: string,
     entry: {
       model_id: string;
+      model_revision_id?: string | null;
       capability: AiCapability;
       data_class: AiDataClass;
       outcome: 'OK' | 'ERROR' | 'TIMEOUT';
@@ -142,6 +175,7 @@ export class AiOrchestratorService {
       latency_ms: number;
       trace_id?: string;
       error_code?: string;
+      funding_source?: 'SUBSCRIPTION' | 'BYOK';
     },
   ): Promise<void> {
     try {
@@ -149,6 +183,7 @@ export class AiOrchestratorService {
         data: {
           user_id: userId,
           model_id: entry.model_id,
+          model_revision_id: entry.model_revision_id ?? null,
           capability: entry.capability,
           data_class: entry.data_class,
           outcome: entry.outcome,
@@ -158,6 +193,9 @@ export class AiOrchestratorService {
           latency_ms: Math.max(0, Math.trunc(entry.latency_ms)),
           trace_id: entry.trace_id ?? null,
           error_code: entry.error_code ?? null,
+          funding_source: entry.funding_source ?? 'SUBSCRIPTION',
+          adapter_version: 'v1',
+          cost_status: 'ADAPTER_ESTIMATED',
         },
       });
     } catch (error) {

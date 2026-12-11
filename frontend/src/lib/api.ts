@@ -153,7 +153,13 @@ export const patch = apiPatch;
 export const del = apiDelete;
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError) {
+    // Rate limiting is the API protecting itself, not a failure the user can
+    // debug. Showing the raw Nest message ("ThrottlerException: Too Many
+    // Requests") in a Persian UI is worse than saying what to do next.
+    if (error.status === 429 || error.code === 'RATE_LIMIT_EXCEEDED') return i18n.t('errors.rateLimited');
+    return error.message;
+  }
   if (error instanceof Error) return error.message;
   return i18n.t('errors.unknown');
 }

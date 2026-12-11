@@ -51,8 +51,8 @@ export class CalendarExportService {
       orderBy: { start_at: 'asc' },
     });
 
-    const vevents = entries.map((e) => this.formatVEvent(e)).join('\r\n');
-    return [
+    const vevents = entries.map((e) => this.formatVEvent(e, timezone)).join('\r\n');
+    const raw = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//Yadavar//Calendar//FA',
@@ -64,6 +64,14 @@ export class CalendarExportService {
       'END:VCALENDAR',
     ]
       .filter(Boolean)
+      .join('\r\n');
+
+    // RFC 5545 §3.1: fold every content line at 75 octets. Google and Apple
+    // both choke on long unfolded lines — a Persian description is easily 200
+    // octets because each character is two.
+    return raw
+      .split('\r\n')
+      .map((line) => foldLine(line))
       .join('\r\n') + '\r\n';
   }
 
@@ -136,15 +144,18 @@ export class CalendarExportService {
   /**
    * Format a single calendar entry as a VEVENT block.
    */
-  private formatVEvent(entry: calendar_entries): string {
+  private formatVEvent(entry: calendar_entries, timezone: string): string {
     const lines = ['BEGIN:VEVENT', `UID:${entry.id}@yadavar.app`];
 
     if (entry.all_day) {
       // RFC 5545 §3.6.1: all-day events use DATE values, and DTEND is
       // exclusive — the day after the last day. A UTC timestamp here is wrong
       // and makes Google/Apple render an all-day event at 03:30 Tehran time.
-      const startDay = formatICSDateOnly(entry.start_at);
-      const endDay = formatICSDateOnly(addOneDayIfSameOrBefore(entry.start_at, entry.end_at));
+      // All-day dates are *local* dates. Formatting them from the UTC instant
+      // puts an entry that starts at 00:30 Tehran (21:00Z the day before) on the
+      // wrong day.
+      const startDay = formatICSDateOnly(entry.start_at, timezone);
+      const endDay = formatICSDateOnly(addOneDayIfSameOrBefore(entry.start_at, entry.end_at, timezone), timezone);
       lines.push(`DTSTART;VALUE=DATE:${startDay}`);
       lines.push(`DTEND;VALUE=DATE:${endDay}`);
     } else {
@@ -171,6 +182,39 @@ export class CalendarExportService {
   }
 }
 
+/** RFC 5545 §3.1 line length limit, in octets (not characters). */
+const MAX_LINE_OCTETS = 75;
+
+/**
+ * Fold one content line at 75 octets, continuation lines starting with a single
+ * space.
+ *
+ * The split is made on a UTF-8 boundary: cutting inside a multi-byte character
+ * produces mojibake, which is exactly what happens to Persian text if you slice
+ * the string by code units instead of bytes.
+ */
+export function foldLine(line: string): string {
+  const bytes = Buffer.from(line, 'utf8');
+  if (bytes.length <= MAX_LINE_OCTETS) return line;
+
+  const parts: string[] = [];
+  let offset = 0;
+  let limit = MAX_LINE_OCTETS;
+
+  while (offset < bytes.length) {
+    let end = Math.min(offset + limit, bytes.length);
+    // 0b10xxxxxx is a continuation byte — step back to the character start.
+    while (end > offset && end < bytes.length && (bytes[end] & 0xc0) === 0x80) end -= 1;
+    if (end === offset) end = Math.min(offset + limit, bytes.length);
+    parts.push(bytes.subarray(offset, end).toString('utf8'));
+    offset = end;
+    // Continuation lines lose one octet to the leading space.
+    limit = MAX_LINE_OCTETS - 1;
+  }
+
+  return parts.join('\r\n ');
+}
+
 /**
  * Format a Date as an iCalendar UTC timestamp: YYYYMMDDTHHMMSSZ
  */
@@ -179,19 +223,39 @@ function formatICSDate(date: Date): string {
 }
 
 /**
- * Format a Date as an iCalendar DATE value: YYYYMMDD (no time, no Z).
+ * Format a Date as an iCalendar DATE value: YYYYMMDD in the *user's* timezone.
+ *
+ * `toISOString()` is UTC, so an entry at 00:30 Tehran (21:00Z the day before)
+ * was exported one day early. `en-CA` formats as YYYY-MM-DD.
  */
-function formatICSDateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10).replace(/-/g, '');
+function formatICSDateOnly(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTimeZone(timeZone),
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(date)
+    .replace(/-/g, '');
+}
+
+/** An invalid IANA zone throws inside Intl; fall back to UTC rather than 500. */
+function safeTimeZone(timeZone: string): string {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+    return timeZone;
+  } catch {
+    return 'UTC';
+  }
 }
 
 /**
  * For all-day events DTEND is exclusive, so it must be strictly after DTSTART's
  * day. If the stored end is the same day (or earlier), advance it by one day.
  */
-function addOneDayIfSameOrBefore(start: Date, end: Date): Date {
-  const startDay = formatICSDateOnly(start);
-  const endDay = formatICSDateOnly(end);
+function addOneDayIfSameOrBefore(start: Date, end: Date, timeZone: string): Date {
+  const startDay = formatICSDateOnly(start, timeZone);
+  const endDay = formatICSDateOnly(end, timeZone);
   if (endDay > startDay) return end;
   const d = new Date(start);
   d.setUTCDate(d.getUTCDate() + 1);
@@ -204,6 +268,8 @@ function addOneDayIfSameOrBefore(start: Date, end: Date): Date {
  */
 function escapeICS(text: string): string {
   return text
+    // A raw CR inside a value ends the line for every parser; normalise first.
+    .replace(/\r\n?/g, '\n')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')

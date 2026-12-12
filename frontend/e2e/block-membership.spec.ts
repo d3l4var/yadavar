@@ -18,12 +18,20 @@ test('view switcher is ordered day → week → month → season → year, each 
     await expect(buttons.nth(i).locator('svg')).toHaveCount(1);
   }
 
-  // the selected view is filled with the palette's primary colour
+  // The selected view is filled with the palette's primary colour. The button
+  // carries `transition`, so reading the computed background immediately after
+  // the click can catch the first frame of the fade (transparent) — poll until
+  // the fill has actually landed instead of racing the animation.
   await buttons.nth(0).click();
   await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(async () => buttons.nth(0).evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 5_000 })
+    .not.toBe('rgba(0, 0, 0, 0)');
+
   const activeBg = await buttons.nth(0).evaluate((el) => getComputedStyle(el).backgroundColor);
   const inactiveBg = await buttons.nth(2).evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(activeBg).not.toBe(inactiveBg);
+  expect(inactiveBg).toBe('rgba(0, 0, 0, 0)');
   await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'false');
 });
 

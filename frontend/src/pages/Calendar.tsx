@@ -430,10 +430,7 @@ export default function CalendarPage() {
                   setAnchor(day);
                   setView('day');
                 }}
-                className={clsx(
-                  'card min-h-[200px] cursor-pointer p-3 transition hover:bg-ink-50/60 dark:hover:bg-white/5',
-                  isToday && 'ring-2 ring-primary-200',
-                )}
+                className="card min-h-[200px] cursor-pointer p-3 transition hover:bg-ink-50/60 dark:hover:bg-white/5"
                 style={
                   allDay
                     ? {
@@ -460,8 +457,29 @@ export default function CalendarPage() {
                   aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
                   data-testid={`cal-open-day-${dayKey(day)}`}
                 >
-                  <span className="text-xs font-medium text-ink-500">{fmtWeekday(day)}</span>
-                  <span className={clsx('text-sm', isToday ? 'font-bold text-primary-700' : 'text-ink-700')}>
+                  <span
+                    className={clsx(
+                      'text-xs font-medium',
+                      isToday ? 'font-semibold text-primary-700 dark:text-primary-400' : 'text-ink-500',
+                    )}
+                  >
+                    {fmtWeekday(day)}
+                  </span>
+                  {/* Today is a filled chip in the project palette, not a ring
+                      around the whole cell — the ring belongs to the all-day
+                      plan now, and two rings on one card read as noise. */}
+                  <span
+                    className={clsx(
+                      'inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm',
+                      // Accent-on-tint, the pattern the rest of the app uses: a
+                      // filled primary chip cannot clear AA in both palettes
+                      // (white on the winter blue is 3.98:1).
+                      isToday
+                        ? 'bg-primary-50 font-bold text-primary-700 dark:bg-primary-500/15 dark:text-primary-400'
+                        : 'text-ink-700',
+                    )}
+                    data-testid={isToday ? 'cal-today-chip' : undefined}
+                  >
                     {fmtDayNumber(day)}
                   </span>
                 </button>

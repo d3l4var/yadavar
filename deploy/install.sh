@@ -85,11 +85,15 @@ chown -R ubuntu:ubuntu /srv/yadavar/var"
 
 say "schema (canonical DDL + migrations)"
 incus exec "$C" -- bash -lc '
-set -e
+set -euo pipefail
 cd /srv/yadavar
 set -a; . backend/.env; set +a
 bash scripts/migrate.sh
-psql "${DATABASE_URL%%\?*}" -tAc "select count(*) from information_schema.tables where table_schema = current_schema() and table_type = $q$BASE TABLE$q$" | sed "s/^/tables: /"
+# `pg_tables` needs no quoted literal inside the SQL: the previous
+# `table_type = $q$BASE TABLE$q$` was expanded by this shell ($q is empty) into
+# `table_type = TABLE$`, so the count always failed — and `| sed` hid the exit
+# code. pipefail is on now, so a failing psql fails the install.
+psql "${DATABASE_URL%%\?*}" -tAc "select count(*) from pg_tables where schemaname = current_schema()" | sed "s/^/tables: /"
 '
 
 say "dependencies + build"

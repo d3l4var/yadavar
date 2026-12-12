@@ -34,6 +34,7 @@ import { PrivacyModule } from './privacy/privacy.module';
 import { AuditModule } from './audit/audit.module';
 import { EventBusModule } from './common/event-bus/event-bus.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+import { CalDavModule } from './caldav/caldav.module';
 import { DiscoveryModule } from './discovery/discovery.module';
 
 @Module({
@@ -91,6 +92,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
     AiModule,
     // P3.1 — External Integration (Service Token, Webhook, Calendar Export)
     IntegrationsModule,
+    CalDavModule,
   ],
   controllers: [HealthController],
   providers: [

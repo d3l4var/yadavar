@@ -2814,6 +2814,49 @@ paths:
         '200':
           description: ابطال شد
 
+  /caldav/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        schema:
+          type: string
+    options:
+      tags: [Integrations]
+      summary: قابلیت‌های CalDAV (P3.4)
+      description: |
+        CalDAV فقط‌خواندنی برای Apple Calendar و Thunderbird. احراز هویت
+        Basic است و رمز آن همان توکن فید تقویم
+        (`POST /calendar/feed-token`)؛ با ابطال توکن، همگام‌سازی قطع می‌شود.
+        پاسخ‌ها XML (207 Multi-Status) هستند، نه JSON.
+      operationId: caldavOptions
+      responses:
+        '200':
+          description: هدرهای DAV
+        '401':
+          description: نیاز به Basic auth
+    get:
+      tags: [Integrations]
+      summary: دریافت تقویم به‌صورت text/calendar
+      operationId: caldavGet
+      responses:
+        '200':
+          description: VCALENDAR
+    propfind:
+      tags: [Integrations]
+      summary: کشف principal و مجموعهٔ تقویم
+      operationId: caldavPropfind
+      responses:
+        '207':
+          description: Multi-Status
+    report:
+      tags: [Integrations]
+      summary: فهرست رویدادهای مجموعه (calendar-query)
+      operationId: caldavReport
+      responses:
+        '207':
+          description: Multi-Status با etag
+
   /oauth/scopes:
     get:
       tags: [Integrations]

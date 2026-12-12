@@ -1391,4 +1391,83 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('CalDAV, read-only (P3.4)', () => {
+    let feedToken = '';
+
+    const basic = () => ({ Authorization: `Basic ${Buffer.from(`user:${feedToken}`).toString('base64')}` });
+
+    it('issues a feed token that CalDAV can use as a password', async () => {
+      const res = await request(http).post('/api/v1/calendar/feed-token').set(auth()).expect(201);
+      feedToken = res.body.data.token ?? res.body.data.feed_token ?? res.body.data;
+      expect(typeof feedToken).toBe('string');
+      expect(feedToken.startsWith('ydv_feed_')).toBe(true);
+    });
+
+    it('answers OPTIONS with the DAV capabilities a client looks for', async () => {
+      const res = await request(http).options('/api/v1/caldav/').set(basic()).expect(200);
+      expect(res.headers.dav).toContain('calendar-access');
+    });
+
+    it('refuses an unauthenticated request, and says how to authenticate', async () => {
+      const res = await request(http).options('/api/v1/caldav/').expect(401);
+      expect(res.headers['www-authenticate']).toContain('Basic');
+    });
+
+    it('serves the principal and the calendar collection', async () => {
+      const principal = await request(http)
+        .propfind('/api/v1/caldav/')
+        .set(basic())
+        .set('Depth', '0')
+        .expect(207);
+      expect(principal.headers['content-type']).toContain('application/xml');
+      expect(principal.text).toContain('current-user-principal');
+      expect(principal.text).toContain('calendar-home-set');
+
+      const listing = await request(http)
+        .propfind('/api/v1/caldav/')
+        .set(basic())
+        .set('Depth', '1')
+        .expect(207);
+      expect(listing.text).toContain('/api/v1/caldav/calendars/');
+      expect(listing.text).toContain('<c:calendar/>');
+      expect(listing.text).toContain('getctag');
+    });
+
+    it('reports the collection as one resource with an etag', async () => {
+      const res = await request(http)
+        .report('/api/v1/caldav/calendars/' + calendarId + '/')
+        .set(basic())
+        .set('Content-Type', 'application/xml')
+        .send('<?xml version="1.0"?><c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav"/>')
+        .expect(207);
+      expect(res.text).toContain('getetag');
+      expect(res.text).toContain('calendar.ics');
+    });
+
+    it('serves the calendar as text/calendar', async () => {
+      const res = await request(http)
+        .get('/api/v1/caldav/calendars/' + calendarId + '/calendar.ics')
+        .set(basic())
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/calendar');
+      expect(res.text).toContain('BEGIN:VCALENDAR');
+      expect(res.text).toContain('END:VCALENDAR');
+    });
+
+    it('is read-only: a write verb is refused instead of half-done', async () => {
+      await request(http)
+        .put('/api/v1/caldav/calendars/' + calendarId + '/x.ics')
+        .set(basic())
+        .set('Content-Type', 'text/calendar')
+        .send('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
+        .expect(403);
+    });
+
+    it('stops working when the feed token is revoked', async () => {
+      await request(http).delete('/api/v1/calendar/feed-token').set(auth()).expect(200);
+      await request(http).options('/api/v1/caldav/').set(basic()).expect(401);
+    });
+  });
+
 });

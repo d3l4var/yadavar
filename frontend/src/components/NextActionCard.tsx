@@ -265,7 +265,7 @@ export default function NextActionCard({
           {others.map((item) => (
             <li key={item.id}>
               <button
-                className="w-full rounded-xl border border-ink-100 p-2.5 text-right text-sm hover:border-primary-300"
+                className="w-full rounded-xl border border-ink-100 p-2.5 text-end text-sm hover:border-primary-300"
                 onClick={() => feedback.mutate({ action: 'PICK_OTHER', picked_task_id: item.id })}
                 disabled={feedback.isPending}
                 type="button"
@@ -323,25 +323,25 @@ export default function NextActionCard({
           <dd dir="ltr">{top.rank}</dd>
           <dt className="text-ink-500">{t('nextAction.weightsVersion')}</dt>
           <dd dir="ltr">{data?.weights_version ?? '—'}</dd>
-          <dt className="text-ink-500">engine</dt>
+          <dt className="text-ink-500">{t('nextAction.engine')}</dt>
           <dd dir="ltr">{data?.engine_version ?? '—'}</dd>
         </dl>
         <table className="mt-3 w-full text-[11px]" dir="ltr">
           <thead>
             <tr className="text-ink-500">
-              <th className="text-left font-medium">factor</th>
-              <th className="text-right font-medium">value</th>
-              <th className="text-right font-medium">weight</th>
-              <th className="text-right font-medium">state</th>
+              <th className="text-start font-medium">{t('nextAction.factor')}</th>
+              <th className="text-end font-medium">{t('nextAction.value')}</th>
+              <th className="text-end font-medium">{t('nextAction.weight')}</th>
+              <th className="text-end font-medium">{t('nextAction.state')}</th>
             </tr>
           </thead>
           <tbody>
             {(Object.keys(top.components) as Array<keyof typeof top.components>).map((key) => (
               <tr key={key}>
                 <td>{key}</td>
-                <td className="text-right">{top.components[key].value}</td>
-                <td className="text-right">{top.components[key].weight}</td>
-                <td className="text-right">{top.components[key].state}</td>
+                <td className="text-end">{top.components[key].value}</td>
+                <td className="text-end">{top.components[key].weight}</td>
+                <td className="text-end">{top.components[key].state}</td>
               </tr>
             ))}
           </tbody>

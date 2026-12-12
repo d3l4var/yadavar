@@ -207,7 +207,7 @@ export default function Events() {
                 <button
                   type="button"
                   onClick={() => openEdit(event)}
-                  className="block max-w-full truncate text-right text-sm font-medium hover:text-primary-700"
+                  className="block max-w-full truncate text-end text-sm font-medium hover:text-primary-700"
                   title={t('events.edit', { defaultValue: 'ویرایش رویداد' })}
                   data-testid={`event-edit-${event.id}`}
                 >

@@ -408,7 +408,7 @@ export default function Tasks() {
                   >
                     <CheckCircle2 size={20} />
                   </button>
-                  <button className="min-w-0 flex-1 text-right" onClick={() => openTask(item.id)} type="button">
+                  <button className="min-w-0 flex-1 text-end" onClick={() => openTask(item.id)} type="button">
                     <p className={clsx('truncate text-sm', item.status === 'COMPLETED' ? 'text-ink-400 line-through' : 'font-medium')}>
                       {item.title}
                     </p>
@@ -461,7 +461,7 @@ export default function Tasks() {
                 {nextActions.data?.next_actions.map((action) => (
                   <li key={action.id}>
                     <button
-                      className="w-full rounded-lg bg-ink-50 px-2 py-1.5 text-right text-xs hover:bg-ink-100"
+                      className="w-full rounded-lg bg-ink-50 px-2 py-1.5 text-end text-xs hover:bg-ink-100"
                       onClick={() => openTask(action.id)}
                       type="button"
                     >
@@ -495,7 +495,7 @@ export default function Tasks() {
                       onChange={() => complete.mutate(item.id)}
                       aria-label={t('tasks.completeAria', { title: item.title })}
                     />
-                    <button className="min-w-0 flex-1 truncate text-right text-xs" onClick={() => openTask(item.id)} type="button">
+                    <button className="min-w-0 flex-1 truncate text-end text-xs" onClick={() => openTask(item.id)} type="button">
                       {item.title}
                     </button>
                   </li>

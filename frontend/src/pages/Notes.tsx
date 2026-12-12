@@ -317,7 +317,7 @@ export default function Notes() {
         <div className="relative min-w-[220px] flex-1">
           <Search size={16} className="absolute right-3 top-2.5 text-ink-400" />
           <input
-            className="input pr-9"
+            className="input pe-9"
             placeholder={t('notes.searchPlaceholder')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -363,7 +363,7 @@ export default function Notes() {
             </button>
           </div>
           <button
-            className={clsx('w-full rounded-lg px-2 py-1.5 text-right text-sm', !folderId ? 'bg-primary-50 text-primary-700' : 'hover:bg-ink-50')}
+            className={clsx('w-full rounded-lg px-2 py-1.5 text-end text-sm', !folderId ? 'bg-primary-50 text-primary-700' : 'hover:bg-ink-50')}
             onClick={() => setFolderId('')}
             type="button"
           >
@@ -373,7 +373,7 @@ export default function Notes() {
             <button
               key={folder.id}
               className={clsx(
-                'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-right text-sm',
+                'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-end text-sm',
                 folderId === folder.id ? 'bg-primary-50 text-primary-700' : 'hover:bg-ink-50',
               )}
               onClick={() => setFolderId(folder.id)}
@@ -397,7 +397,7 @@ export default function Notes() {
                   <button
                     key={hit.note_id}
                     onClick={() => selectNote(hit.note_id)}
-                    className={clsx('card w-full p-3 text-right', selectedId === hit.note_id && 'ring-2 ring-primary-200')}
+                    className={clsx('card w-full p-3 text-end', selectedId === hit.note_id && 'ring-2 ring-primary-200')}
                     type="button"
                   >
                     <p className="truncate text-sm font-medium">{hit.title ?? t('notes.noTitle')}</p>
@@ -417,7 +417,7 @@ export default function Notes() {
               <button
                 key={item.id}
                 onClick={() => selectNote(item.id)}
-                className={clsx('card w-full p-3 text-right transition hover:shadow-md', selectedId === item.id && 'ring-2 ring-primary-200')}
+                className={clsx('card w-full p-3 text-end transition hover:shadow-md', selectedId === item.id && 'ring-2 ring-primary-200')}
                 type="button"
               >
                 <div className="flex items-center justify-between gap-2">

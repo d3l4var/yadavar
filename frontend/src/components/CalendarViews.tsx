@@ -90,7 +90,7 @@ export function MonthView({ summary, onPickDay }: { summary: CalendarSummary; on
               type="button"
               onClick={() => onPickDay(bucket.key)}
               className={clsx(
-                'flex min-h-[64px] flex-col items-start justify-between rounded-lg border p-1.5 text-right transition hover:border-primary-400',
+                'flex min-h-[64px] flex-col items-start justify-between rounded-lg border p-1.5 text-end transition hover:border-primary-400',
                 today ? 'border-primary-500 ring-1 ring-primary-300' : 'border-ink-200',
               )}
               style={intensity > 0 ? { background: `rgb(var(--primary-500) / ${0.06 + intensity * 0.22})` } : undefined}
@@ -148,7 +148,7 @@ export function SeasonView({ summary, onPickMonth }: { summary: CalendarSummary;
               key={bucket.key}
               type="button"
               onClick={() => onPickMonth(`${bucket.key}-01`)}
-              className="card p-4 text-right transition hover:border-primary-300"
+              className="card p-4 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.16})` }}
             >
               <p className="text-sm font-medium text-ink-800">{MONTH_LABEL(bucket.key)}</p>
@@ -207,7 +207,7 @@ export function YearView({ summary, onPickMonth }: { summary: CalendarSummary; o
               key={bucket.key}
               type="button"
               onClick={() => onPickMonth(`${bucket.key}-01`)}
-              className="rounded-xl border border-ink-200 p-3 text-right transition hover:border-primary-300"
+              className="rounded-xl border border-ink-200 p-3 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.3})` }}
             >
               <p className="text-xs font-medium text-ink-700">{SHORT_MONTH(bucket.key)}</p>

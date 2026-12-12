@@ -1195,4 +1195,88 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('AI module controls and the privacy dashboard (P3.3)', () => {
+    it('reports a switch for every module, with honest defaults', async () => {
+      const res = await request(http).get('/api/v1/ai/settings').set(auth()).expect(200);
+      expect(Object.keys(res.body.data.modules).sort()).toEqual(
+        ['DAILY_REVIEW', 'DISCOVERY_MATCH', 'EVENT_PREP', 'NOTES_ANALYSIS', 'TASK_PLANNING'],
+      );
+      // Matching third-party events is the one module that is off until asked for.
+      expect(res.body.data.modules.DISCOVERY_MATCH).toBe(false);
+      expect(res.body.data.modules.NOTES_ANALYSIS).toBe(true);
+    });
+
+    it('refuses analysis when the module is off, even with consent on, and records why', async () => {
+      await request(http).patch('/api/v1/ai/settings').set(auth()).send({ enabled: true }).expect(200);
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ content: 'جلسه تیم پروژه فردا ساعت ده.' }).expect(201);
+
+      await request(http)
+        .patch('/api/v1/ai/settings/modules')
+        .set(auth())
+        .send({ module: 'NOTES_ANALYSIS', enabled: false })
+        .expect(200);
+
+      const denied = await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(auth())
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(422);
+      expect(denied.body.error.code).toBe('PRIVACY_VIOLATION');
+      expect(denied.body.error.details.reason).toBe('MODULE_DISABLED');
+
+      const trail = await prisma.ai_audit_log.findFirst({
+        where: { user_id: userId, action: 'DENIED', target_id: note.body.data.id },
+        orderBy: { timestamp: 'desc' },
+      });
+      expect(trail).toBeTruthy();
+      expect((trail?.metadata as { reason_code?: string }).reason_code).toBe('MODULE_DISABLED');
+
+      // Switching it back on restores the work — the gate is a switch, not a trap.
+      await request(http)
+        .patch('/api/v1/ai/settings/modules')
+        .set(auth())
+        .send({ module: 'NOTES_ANALYSIS', enabled: true })
+        .expect(200);
+      await request(http)
+        .post(`/api/v1/notes/${note.body.data.id}/analyze`)
+        .set(auth())
+        .send({ analysis_type: 'SUMMARY' })
+        .expect(201);
+    });
+
+    it('rejects an unknown module instead of storing it', async () => {
+      await request(http)
+        .patch('/api/v1/ai/settings/modules')
+        .set(auth())
+        .send({ module: 'NOT_A_MODULE', enabled: false })
+        .expect(400);
+    });
+
+    it('counts the dashboard from the database, not from memory', async () => {
+      const privateNote = await request(http)
+        .post('/api/v1/notes')
+        .set(auth())
+        .send({ content: 'خصوصی', privacy_level: 'PRIVATE' })
+        .expect(201);
+      expect(privateNote.body.data.privacy_level).toBe('PRIVATE');
+
+      const res = await request(http).get('/api/v1/users/me/privacy-dashboard').set(auth()).expect(200);
+      const data = res.body.data;
+
+      expect(data.ai.enabled).toBe(true);
+      expect(Object.keys(data.ai.modules)).toHaveLength(5);
+      expect(data.notes.private).toBeGreaterThanOrEqual(1);
+      expect(data.notes.total).toBeGreaterThanOrEqual(data.notes.private);
+      // The refusal from the previous test is in the 30-day window.
+      expect(data.audit_30d.denials).toBeGreaterThanOrEqual(1);
+      expect(Array.isArray(data.recent_denials)).toBe(true);
+      expect(data.recent_denials[0]).toHaveProperty('reason');
+
+      // The numbers agree with a direct count.
+      const counted = await prisma.notes.count({ where: { user_id: userId, archived_at: null } });
+      expect(data.notes.total).toBe(counted);
+    });
+  });
+
 });

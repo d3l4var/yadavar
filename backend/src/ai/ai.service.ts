@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CryptoService } from '../common/crypto/crypto.service';
 import { AppError } from '../common/http/app-error';
 import { canProcess, denyMessage } from './privacy';
+import { AI_MODULES, canUseModule, moduleDenyMessage, resolveModules, type AiModule } from './modules';
 import { AiAuditService } from './audit.service';
 import { LocalExtractiveProvider, type AiProvider, type AnalysisType } from './provider';
 import { AiOrchestratorService } from './registry/orchestrator.service';
@@ -41,6 +42,9 @@ export class AiService {
     const selected = await this.describeSelection();
     return {
       enabled: ai.enabled === true,
+      // P3.3 — one switch per module, resolved over the defaults so the client
+      // never has to know which keys exist.
+      modules: resolveModules(ai),
       provider: selected.provider,
       model: selected.model,
       updated_at: ai.updated_at ?? null,
@@ -59,6 +63,81 @@ export class AiService {
              updated_at = now()
        WHERE id = ${userId}::uuid`;
     return this.settings(userId);
+  }
+
+  /**
+   * P3.3 — turn one module on or off. `jsonb_set` on the single key, so two
+   * toggles saved at once cannot overwrite each other.
+   */
+  async setModule(userId: string, module: AiModule, enabled: boolean) {
+    if (!AI_MODULES.includes(module)) throw AppError.validation(`Unknown AI module: ${module}`);
+    await this.prisma.$executeRaw`
+      UPDATE users
+         SET preferences = jsonb_set(
+               jsonb_set(
+                 coalesce(preferences, '{}'::jsonb),
+                 '{ai,modules}',
+                 coalesce(preferences -> 'ai' -> 'modules', '{}'::jsonb),
+                 true
+               ),
+               ARRAY['ai','modules', ${module}],
+               ${JSON.stringify(enabled)}::jsonb,
+               true
+             ),
+             updated_at = now()
+       WHERE id = ${userId}::uuid`;
+    return this.settings(userId);
+  }
+
+  /**
+   * P3.3 — the privacy dashboard: what the AI can see, what it has done, and what
+   * it was refused. Every number here is counted from the database rather than
+   * remembered in memory, so it cannot drift from the audit trail.
+   */
+  async privacyDashboard(userId: string) {
+    const settings = await this.settings(userId);
+    const [notes, audit, denials] = await Promise.all([
+      this.prisma.notes.groupBy({
+        by: ['privacy_level'],
+        where: { user_id: userId, archived_at: null },
+        _count: { _all: true },
+      }),
+      this.prisma.ai_audit_log.groupBy({
+        by: ['action'],
+        where: { user_id: userId, timestamp: { gte: new Date(Date.now() - 30 * 24 * 3600 * 1000) } },
+        _count: { _all: true },
+      }),
+      this.prisma.ai_audit_log.findMany({
+        where: { user_id: userId, action: 'DENIED' },
+        orderBy: { timestamp: 'desc' },
+        take: 5,
+        select: { timestamp: true, target_entity: true, reason: true, metadata: true },
+      }),
+    ]);
+
+    const byLevel = (level: string) => notes.find((row) => row.privacy_level === level)?._count?._all ?? 0;
+    const byAction = (action: string) => audit.find((row) => row.action === action)?._count?._all ?? 0;
+
+    return {
+      ai: { enabled: settings.enabled, modules: settings.modules, provider: settings.provider, model: settings.model },
+      notes: {
+        total: notes.reduce((sum, row) => sum + (row._count?._all ?? 0), 0),
+        private: byLevel('PRIVATE'),
+        standard: byLevel('STANDARD'),
+        public: byLevel('PUBLIC'),
+      },
+      audit_30d: {
+        reads: byAction('READ'),
+        writes: byAction('WRITE'),
+        denials: byAction('DENIED'),
+      },
+      recent_denials: denials.map((row) => ({
+        at: row.timestamp,
+        target: row.target_entity,
+        reason: row.reason,
+        code: (row.metadata as { reason_code?: string } | null)?.reason_code ?? null,
+      })),
+    };
   }
 
   async analyze(userId: string, noteId: string, type: AnalysisType = 'SUMMARY') {
@@ -86,6 +165,26 @@ export class AiService {
         metadata: { reason_code: decision.reason, analysis_type: type },
       });
       throw AppError.privacy(denyMessage(decision.reason), { reason: decision.reason, note_id: noteId });
+    }
+
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { preferences: true } });
+    // P3.3 — per-module switch. It runs *after* the note-level gate so the reason
+    // the user sees is the strongest one (consent, privacy) rather than the
+    // narrowest (one module).
+    const prefs = ((user?.preferences as Record<string, unknown> | null)?.ai ?? null) as Parameters<typeof canUseModule>[0];
+    const moduleDecision = canUseModule(prefs, 'NOTES_ANALYSIS');
+    if (!moduleDecision.allowed) {
+      await this.audit.record({
+        user_id: userId,
+        actor_type: 'AI_ENHANCEMENT',
+        action: 'DENIED',
+        target_entity: 'notes',
+        target_id: noteId,
+        privacy_level: note.privacy_level as 'PUBLIC' | 'STANDARD' | 'PRIVATE',
+        reason: moduleDenyMessage('NOTES_ANALYSIS'),
+        metadata: { reason_code: 'MODULE_DISABLED', module: 'NOTES_ANALYSIS', analysis_type: type },
+      });
+      throw AppError.privacy(moduleDenyMessage('NOTES_ANALYSIS'), { reason: 'MODULE_DISABLED', module: 'NOTES_ANALYSIS' });
     }
 
     // Defence in depth: the text is read from the view, so even if the decision

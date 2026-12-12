@@ -2178,6 +2178,48 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AiAuditEntry'
+  /ai/settings/modules:
+    patch:
+      tags: [AI]
+      summary: روشن/خاموش کردن یک ماژول هوش مصنوعی (P3.3)
+      description: |
+        رضایت کلی (`/ai/settings`) بر همهٔ ماژول‌ها مقدم است: تا وقتی خاموش
+        باشد، هیچ ماژولی اجرا نمی‌شود. خاموش‌بودن یک ماژول در سرور بررسی
+        می‌شود، نه فقط در رابط کاربری — تحلیل یادداشت با
+        `reason: MODULE_DISABLED` رد می‌شود و در audit ثبت می‌گردد.
+      operationId: setAiModule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [module, enabled]
+              properties:
+                module:
+                  type: string
+                  enum: [NOTES_ANALYSIS, TASK_PLANNING, DAILY_REVIEW, DISCOVERY_MATCH, EVENT_PREP]
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: تنظیمات جدید (شامل نقشهٔ همهٔ ماژول‌ها)
+        '400':
+          description: نام ماژول ناشناخته
+
+  /users/me/privacy-dashboard:
+    get:
+      tags: [AI]
+      summary: داشبورد حریم خصوصی (P3.3)
+      description: |
+        چه چیزی AI می‌تواند ببیند و چه کرده است: شمار یادداشت‌ها به تفکیک
+        سطح حریم، خواندن/نوشتن/رد در ۳۰ روز گذشته، و آخرین ردها با دلیل.
+        همهٔ اعداد از پایگاه داده شمرده می‌شوند، نه از حافظهٔ سرویس.
+      operationId: getPrivacyDashboard
+      responses:
+        '200':
+          description: داشبورد
+
   /ai/settings:
     get:
       tags: [AI]

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Sparkles } from 'lucide-react';
+import { EyeOff, ShieldCheck, Sparkles } from 'lucide-react';
+import clsx from 'clsx';
 import { errorMessage, get, patch } from '../lib/api';
 import { useToast } from './ui';
 
 /**
- * P2.6 — the consent switch.
+ * P2.6 consent, and P3.3 the switches underneath it.
  *
  * Off by default, and the text says plainly where the analysis happens: on the
  * server, by a local extractive method, with no text leaving the machine. A
@@ -15,12 +16,29 @@ import { useToast } from './ui';
  * The checkbox keeps its own state: it is controlled by a query, and a click
  * that only re-renders after the round trip looks ignored (React reverts the
  * native state, and a scripted click reports "did not change its state").
+ *
+ * The module switches exist because one switch for the whole account is honest
+ * but blunt: wanting note summaries is not the same as wanting an AI to decide
+ * the week. The dashboard beneath them reports what the AI actually did — counted
+ * from the audit log by the server, not remembered here.
  */
+
+type AiModule = 'NOTES_ANALYSIS' | 'TASK_PLANNING' | 'DAILY_REVIEW' | 'DISCOVERY_MATCH' | 'EVENT_PREP';
+
+const MODULES: AiModule[] = ['NOTES_ANALYSIS', 'TASK_PLANNING', 'DAILY_REVIEW', 'DISCOVERY_MATCH', 'EVENT_PREP'];
 
 interface AiSettings {
   enabled: boolean;
+  modules: Record<AiModule, boolean>;
   provider: string;
   updated_at: string | null;
+}
+
+interface PrivacyDashboard {
+  ai: { enabled: boolean; modules: Record<AiModule, boolean>; provider: string; model: string };
+  notes: { total: number; private: number; standard: number; public: number };
+  audit_30d: { reads: number; writes: number; denials: number };
+  recent_denials: { at: string; target: string | null; reason: string | null; code: string | null }[];
 }
 
 export default function AiSettingsCard() {
@@ -30,12 +48,17 @@ export default function AiSettingsCard() {
   const [pending, setPending] = useState<boolean | null>(null);
 
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<AiSettings>('/ai/settings') });
+  const dashboard = useQuery({
+    queryKey: ['privacy-dashboard'],
+    queryFn: () => get<PrivacyDashboard>('/users/me/privacy-dashboard'),
+  });
 
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => patch<AiSettings>('/ai/settings', { enabled }),
     onSuccess: (result) => {
       queryClient.setQueryData(['ai-settings'], result);
       setPending(null);
+      void queryClient.invalidateQueries({ queryKey: ['privacy-dashboard'] });
       notify(result.enabled ? t('ai.enabledToast') : t('ai.disabledToast'), 'success');
     },
     onError: (error) => {
@@ -44,7 +67,18 @@ export default function AiSettingsCard() {
     },
   });
 
+  const toggleModule = useMutation({
+    mutationFn: (input: { module: AiModule; enabled: boolean }) => patch<AiSettings>('/ai/settings/modules', input),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['ai-settings'], result);
+      void queryClient.invalidateQueries({ queryKey: ['privacy-dashboard'] });
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
   const enabled = pending ?? settings.data?.enabled ?? false;
+  const modules = settings.data?.modules;
+  const stats = dashboard.data;
 
   return (
     <section className="card p-5" data-testid="ai-settings">
@@ -71,6 +105,74 @@ export default function AiSettingsCard() {
       <p className="mt-2 text-[11px] text-ink-400" data-testid="ai-provider">
         {t('ai.provider', { provider: settings.data?.provider ?? 'local-extractive' })}
       </p>
+
+      <fieldset className="mt-4" data-testid="ai-modules">
+        <legend className="mb-1 text-xs text-ink-600">{t('ai.modulesTitle')}</legend>
+        <p className="mb-2 text-[10px] leading-4 text-ink-500">{t('ai.modulesHint')}</p>
+        <ul className="space-y-1.5">
+          {MODULES.map((module) => {
+            const on = modules?.[module] ?? false;
+            return (
+              <li key={module} className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-ink-700">{t(`ai.modules.${module}`)}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  aria-label={t(`ai.modules.${module}`)}
+                  data-testid={`ai-module-${module}`}
+                  disabled={!enabled || toggleModule.isPending}
+                  onClick={() => toggleModule.mutate({ module, enabled: !on })}
+                  className={clsx(
+                    'relative h-5 w-9 shrink-0 rounded-full transition',
+                    on ? 'bg-primary-600' : 'bg-ink-300',
+                    !enabled && 'opacity-40',
+                  )}
+                >
+                  <span
+                    className={clsx(
+                      'absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all',
+                      on ? 'start-4.5' : 'start-0.5',
+                    )}
+                  />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {!enabled && <p className="mt-2 text-[10px] text-ink-500">{t('ai.modulesNeedConsent')}</p>}
+      </fieldset>
+
+      {stats && (
+        <div className="mt-4 rounded-xl border border-ink-200 p-3" data-testid="privacy-dashboard">
+          <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-ink-700">
+            <ShieldCheck size={13} className="text-emerald-600" aria-hidden />
+            {t('ai.privacy.title')}
+          </h3>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <dt className="text-ink-500">{t('ai.privacy.notes')}</dt>
+            <dd className="text-end text-ink-700" data-testid="privacy-notes">
+              {t('ai.privacy.notesValue', { private: stats.notes.private, total: stats.notes.total })}
+            </dd>
+            <dt className="text-ink-500">{t('ai.privacy.reads')}</dt>
+            <dd className="text-end text-ink-700" data-testid="privacy-reads">
+              {stats.audit_30d.reads}
+            </dd>
+            <dt className="text-ink-500">{t('ai.privacy.writes')}</dt>
+            <dd className="text-end text-ink-700">{stats.audit_30d.writes}</dd>
+            <dt className="text-ink-500">{t('ai.privacy.denials')}</dt>
+            <dd className="text-end text-ink-700" data-testid="privacy-denials">
+              {stats.audit_30d.denials}
+            </dd>
+          </dl>
+          {stats.recent_denials.length > 0 && (
+            <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-ink-500" data-testid="privacy-last-denial">
+              <EyeOff size={11} className="mt-0.5 shrink-0" aria-hidden />
+              {t('ai.privacy.lastDenial', { reason: stats.recent_denials[0].reason ?? '—' })}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

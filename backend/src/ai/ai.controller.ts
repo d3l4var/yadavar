@@ -9,6 +9,12 @@ import { scaled } from '../common/http/throttle';
 
 const SettingsSchema = z.object({ enabled: z.boolean() });
 
+// P3.3 — one module per request: a partial map invites "which keys did I send?"
+const ModuleSchema = z.object({
+  module: z.enum(['NOTES_ANALYSIS', 'TASK_PLANNING', 'DAILY_REVIEW', 'DISCOVERY_MATCH', 'EVENT_PREP']),
+  enabled: z.boolean(),
+});
+
 const AnalyzeSchema = z.object({
   analysis_type: z.enum(['SUMMARY', 'SUGGESTED_LABELS', 'SUGGESTED_ACTIONS']).optional(),
 });
@@ -30,6 +36,21 @@ export class AiController {
   @Patch('ai/settings')
   updateSettings(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(SettingsSchema)) body: { enabled: boolean }) {
     return this.ai.setSettings(user.userId, body.enabled);
+  }
+
+  /** P3.3 — per-module switches. */
+  @Patch('ai/settings/modules')
+  setModule(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(ModuleSchema)) body: { module: 'NOTES_ANALYSIS' | 'TASK_PLANNING' | 'DAILY_REVIEW' | 'DISCOVERY_MATCH' | 'EVENT_PREP'; enabled: boolean }) {
+    return this.ai.setModule(user.userId, body.module, body.enabled);
+  }
+
+  /**
+   * P3.3 — the privacy dashboard: what the AI may see, what it did in the last
+   * 30 days, and the last refusals with their reason.
+   */
+  @Get('users/me/privacy-dashboard')
+  privacyDashboard(@CurrentUser() user: AuthUser) {
+    return this.ai.privacyDashboard(user.userId);
   }
 
   @Post('notes/:id/analyze')

@@ -17,6 +17,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { edgeTint, labelColor, solid } from '../lib/color';
 import { apiUpload, del, errorMessage, get, patch, post, qs } from '../lib/api';
 import {
   Badge,
@@ -418,6 +419,8 @@ export default function Notes() {
                 key={item.id}
                 onClick={() => selectNote(item.id)}
                 className={clsx('card w-full p-3 text-end transition hover:shadow-md', selectedId === item.id && 'ring-2 ring-primary-200')}
+                // The note's own label colour marks the row in the list.
+                style={edgeTint(labelColor(item.labels))}
                 type="button"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -425,6 +428,25 @@ export default function Notes() {
                   {item.privacy_level === 'PRIVATE' && <Lock size={13} className="text-ink-400" />}
                 </div>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{item.content}</p>
+                {!!item.labels?.length && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {item.labels.slice(0, 3).map((label) => (
+                      <span
+                        key={label.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-1.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                      >
+                        {label.color && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: solid(label.color) ?? undefined }}
+                            aria-hidden
+                          />
+                        )}
+                        {label.name}
+                      </span>
+                    ))}
+                  </p>
+                )}
                 <p className="mt-1 text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
               </button>
             ))
@@ -451,6 +473,25 @@ export default function Notes() {
                 <span className="text-[11px] text-ink-400">{fmtDateTime(note.updated_at)}</span>
                 {note.is_pinned && <Badge tone="amber">{t('notes.pinned')}</Badge>}
               </div>
+              {!!note.labels?.length && (
+                <div className="flex flex-wrap gap-1" data-testid="note-labels">
+                  {note.labels.map((label) => (
+                    <span
+                      key={label.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2 py-0.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                    >
+                      {label.color && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: solid(label.color) ?? undefined }}
+                          aria-hidden
+                        />
+                      )}
+                      {label.name}
+                    </span>
+                  ))}
+                </div>
+              )}
               <BlockLabelFields
                 value={editBlockLabels}
                 onChange={setEditBlockLabels}

@@ -149,6 +149,26 @@ export interface CalendarEntry {
   created_at?: string;
   updated_at?: string;
   labels: Label[];
+  /** Tasks and notes that sit inside this block (counted server-side). */
+  attached?: { tasks: number; notes: number };
+}
+
+/** Tasks and notes attached to one calendar block. */
+export interface BlockItems {
+  entry_id: string;
+  tasks: Array<{
+    id: string;
+    title: string;
+    status: string;
+    estimated_duration_minutes: number | null;
+    due_date: string | null;
+  }>;
+  notes: Array<{
+    id: string;
+    title: string | null;
+    template_type: NoteTemplateType;
+    updated_at: string;
+  }>;
 }
 
 export interface EventAttendee {
@@ -178,6 +198,9 @@ export interface Event {
   updated_at?: string;
   canceled_at?: string | null;
   event_attendees?: EventAttendee[];
+  /** Returned by `GET /events/:id` only. */
+  event_preparations?: Array<{ id: string; template_type: string; is_enabled: boolean }>;
+  event_followups?: Array<{ id: string; template_type: string; is_enabled: boolean }>;
   labels: Label[];
 }
 

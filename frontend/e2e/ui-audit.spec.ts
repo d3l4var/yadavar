@@ -23,6 +23,7 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/labels', name: 'labels' },
   { path: '/planning', name: 'planning' },
   { path: '/settings', name: 'settings' },
+  { path: '/ai', name: 'ai' },
 ];
 
 const LANGS = [

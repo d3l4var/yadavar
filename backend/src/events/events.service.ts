@@ -131,17 +131,32 @@ export class EventsService {
 
     const updated = await this.get(userId, id);
     if (updated.calendar_entry_id && (dto.start_at || dto.end_at)) {
-      await this.calendar.updateEntry(userId, updated.calendar_entry_id, {
-        // An event without a start has nothing to move; sending `null` would be
-        // rejected by the calendar schema (and used to be silently accepted
-        // because the parameter was `any`).
-        ...(updated.start_at ? { start_at: updated.start_at } : {}),
-        ...(updated.end_at ? { end_at: updated.end_at } : {}),
-        // The user explicitly edited the event, so this is the confirmation the
-        // fixed-commitment guard asks for; keep the entry type in sync too.
-        requires_confirmation: true,
-        entry_type: updated.commitment_status === 'CONFIRMED' ? 'FIXED_COMMITMENT' : 'FLEXIBLE_ACTIVITY',
-      });
+      // The event is the source of truth; its block is a mirror. The block can be
+      // gone without the event knowing (a calendar entry is deleted directly, an
+      // e2e cleanup wipes one), and `calendar_entry_id` then points at nothing.
+      // That must not turn an ordinary edit into a 404 — clear the link and let
+      // the edit through. Only a live block is moved.
+      const linked = await this.calendar
+        .updateEntry(userId, updated.calendar_entry_id, {
+          // An event without a start has nothing to move; sending `null` would be
+          // rejected by the calendar schema (and used to be silently accepted
+          // because the parameter was `any`).
+          ...(updated.start_at ? { start_at: updated.start_at } : {}),
+          ...(updated.end_at ? { end_at: updated.end_at } : {}),
+          // The user explicitly edited the event, so this is the confirmation the
+          // fixed-commitment guard asks for; keep the entry type in sync too.
+          requires_confirmation: true,
+          entry_type: updated.commitment_status === 'CONFIRMED' ? 'FIXED_COMMITMENT' : 'FLEXIBLE_ACTIVITY',
+        })
+        .then(() => true)
+        .catch((error: unknown) => {
+          if (error instanceof AppError && error.status === 404) return false;
+          throw error;
+        });
+      if (!linked) {
+        await this.prisma.events.update({ where: { id }, data: { calendar_entry_id: null } });
+        return this.get(userId, id);
+      }
     }
     return updated;
   }
@@ -162,7 +177,12 @@ export class EventsService {
       data: { commitment_status: 'CONFIRMED', status: 'CONFIRMED' },
     });
     if (event.calendar_entry_id) {
-      await this.prisma.calendar_entries.update({ where: { id: event.calendar_entry_id }, data: { entry_type: 'FIXED_COMMITMENT' } });
+      // A dangling link must not 500 the confirmation: `update` throws P2025
+      // when the block is gone, `updateMany` simply matches nothing.
+      await this.prisma.calendar_entries.updateMany({
+        where: { id: event.calendar_entry_id },
+        data: { entry_type: 'FIXED_COMMITMENT' },
+      });
     }
     return this.get(userId, id);
   }

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { registerAccount } from './register';
 
 /**
  * P2.3 — the day went off-plan, and the rebuild is proposed before it is
@@ -52,15 +53,15 @@ interface Session {
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
 async function session(request: APIRequestContext): Promise<Session> {
-  const email = `e2e-recovery-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
-  const registered = await request.post(`${API}/auth/register`, {
-    data: { email, password: PASSWORD, display_name: 'Recovery E2E', timezone: TZ },
+  // Eight tests register eight accounts; `/auth/*` allows ten a minute, so the
+  // helper waits out a 429 instead of turning a rate limit into a red test.
+  return registerAccount(request, {
+    api: API,
+    prefix: 'e2e-recovery',
+    password: PASSWORD,
+    timezone: TZ,
+    displayName: 'Recovery E2E',
   });
-  expect(registered.ok(), await registered.text()).toBeTruthy();
-  const body = (await registered.json()).data;
-  const tokens = body.tokens ?? body;
-
-  return { token: tokens.access_token, refreshToken: tokens.refresh_token, user: body.user ?? null };
 }
 
 /** Capacity is only knowable when a working-hours rule is active. Creating it
@@ -98,6 +99,10 @@ async function signIn(page: Page, current: Session) {
 }
 
 test.describe('recovery', () => {
+  // The hook may have to wait out the 10/min `/auth/*` window (61s) when the
+  // suite has already registered accounts; the default 45s would kill it.
+  test.describe.configure({ timeout: 150_000 });
+
   let current: Session;
   let api: APIRequestContext;
 

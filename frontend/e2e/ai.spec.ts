@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { registerAccount } from './register';
 
 /**
  * P2.6 — the AI layer, from the user's side.
@@ -19,14 +20,14 @@ interface Session {
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
 async function session(request: APIRequestContext): Promise<Session> {
-  const email = `e2e-ai-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`;
-  const registered = await request.post(`${API}/auth/register`, {
-    data: { email, password: PASSWORD, display_name: 'AI E2E', timezone: 'Asia/Tehran' },
+  // Waits out the 10/min `/auth/*` window instead of failing on a 429.
+  return registerAccount(request, {
+    api: API,
+    prefix: 'e2e-ai',
+    password: PASSWORD,
+    timezone: 'Asia/Tehran',
+    displayName: 'AI E2E',
   });
-  expect(registered.ok(), await registered.text()).toBeTruthy();
-  const body = (await registered.json()).data;
-  const tokens = body.tokens ?? body;
-  return { token: tokens.access_token, refreshToken: tokens.refresh_token, user: body.user ?? null };
 }
 
 async function signIn(page: Page, current: Session) {

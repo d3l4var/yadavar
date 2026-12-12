@@ -91,14 +91,40 @@ test('UJ05 — the daily note is reachable and editable', async ({ page }) => {
   await expect(page.locator('textarea, [contenteditable="true"]').first()).toBeVisible({ timeout: 10_000 });
 });
 
-test('calendar renders the seeded week with at least one block', async ({ page }) => {
-  await open(page);
-  await page.goto('/calendar');
+test('calendar renders the week with a timed block', async ({ page, request }) => {
+  // Self-contained: the seed only creates blocks for the day it ran, so "the
+  // seeded week" is empty from the next day on. Create one block that covers
+  // now, assert it renders with a time range, and remove it.
+  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
+  const token = (await login.json()).data.access_token;
+  const auth = { authorization: `Bearer ${token}` };
+  const calendars = await (await request.get('/api/v1/calendar/calendars', { headers: auth })).json();
+  const created = await request.post('/api/v1/calendar/entries', {
+    headers: auth,
+    data: {
+      calendar_id: calendars.data[0].id,
+      entry_type: 'FLEXIBLE_ACTIVITY',
+      title: `بلوک هفته ${Date.now()}`,
+      start_at: new Date(Date.now() - 30 * 60_000).toISOString(),
+      end_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const entryId = (await created.json()).data.id as string;
 
-  await expect(page.getByText(/تقویم با زندگی/).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /هفته/ }).first()).toBeVisible();
-  // at least one scheduled block renders with a time range
-  await expect(page.getByText(/\d{1,2}:\d{2}\s*[–-]/).first()).toBeVisible({ timeout: 10_000 });
+  try {
+    await open(page);
+    await page.goto('/calendar');
+
+    await expect(page.getByText(/تقویم با زندگی/).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /هفته/ }).first()).toBeVisible();
+    // the block renders with a concrete time range
+    await expect(page.getByTestId(`cal-entry-${entryId}`)).toContainText(/\d{1,2}:\d{2}\s*[–-]/, {
+      timeout: 15_000,
+    });
+  } finally {
+    await request.delete(`/api/v1/calendar/entries/${entryId}`, { headers: auth });
+  }
 });
 
 test('search finds a note and never returns a PRIVATE one', async ({ page }) => {

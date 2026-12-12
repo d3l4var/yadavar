@@ -104,14 +104,19 @@ test('a multi-day block shows on every day it covers and keeps its labels', asyn
     // and it must carry its labels
     await expect(page.getByText('چندروزه').first()).toBeVisible();
 
-    // open it again: the picker must come back with the saved labels
+    // open it again: its page shows the saved labels, and Edit brings the
+    // picker back with them already pressed
     await chips.first().click();
+    await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('entry-labels').locator('span.inline-flex').first()).toBeVisible();
+    await page.getByTestId('entry-edit').click();
     const pressed = page.locator('[data-testid^="label-"][aria-pressed="true"]');
     await expect.poll(async () => pressed.count()).toBeGreaterThan(0);
 
     // clean up through the UI
+    await page.getByRole('button', { name: 'انصراف' }).first().click();
     page.once('dialog', (dialog) => void dialog.accept());
-    await page.getByRole('button', { name: /حذف/ }).click();
+    await page.getByTestId('entry-delete').click();
     await expect(page.getByText(title, { exact: true })).toHaveCount(0, { timeout: 15_000 });
   } finally {
     // The UI delete is best-effort; this one is not. A block left behind breaks
@@ -136,8 +141,12 @@ test('an event can be edited and re-labelled', async ({ page, request }) => {
     await page.getByRole('button', { name: 'ثبت', exact: true }).click();
     await expect(page.getByText(title, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
 
-    // open the edit dialog from the row
-    await page.locator('[data-testid^="event-edit-"]').first().click();
+    // the row opens the event's own page; editing is an action on that page.
+    // Open *this* event's row, not whichever row happens to be first: the demo
+    // account accumulates events, and an old one can point at a deleted block.
+    await page.locator('li', { hasText: title }).locator('[data-testid^="event-open-"]').first().click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('event-edit-page').click();
     await expect(page.getByText('ویرایش رویداد')).toBeVisible();
 
     await page.getByLabel('عنوان').fill(edited);

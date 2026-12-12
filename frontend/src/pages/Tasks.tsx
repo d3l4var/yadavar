@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { edgeTint, labelColor, solid } from '../lib/color';
 import { del, errorMessage, get, patch, post, qs } from '../lib/api';
 import {
   Badge,
@@ -399,7 +400,12 @@ export default function Tasks() {
           ) : list.length ? (
             <ul className="space-y-2">
               {list.map((item) => (
-                <li key={item.id} className="card flex items-center gap-3 p-3">
+                <li
+                  key={item.id}
+                  className="card flex items-center gap-3 p-3"
+                  // The task's own label colour marks the row.
+                  style={edgeTint(labelColor(item.labels))}
+                >
                   <button
                     className={clsx('rounded-full p-1', item.status === 'COMPLETED' ? 'text-emerald-500' : 'text-ink-300 hover:text-emerald-600')}
                     onClick={() => complete.mutate(item.id)}
@@ -426,9 +432,21 @@ export default function Tasks() {
                     </Badge>
                   )}
                   {item.labels?.slice(0, 2).map((label) => (
-                    <Badge key={label.id} tone="brand">
+                    // The label's colour identifies it; the text keeps an ink
+                    // token so a pale colour cannot fail AA.
+                    <span
+                      key={label.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2 py-0.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                    >
+                      {label.color && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: solid(label.color) ?? undefined }}
+                          aria-hidden
+                        />
+                      )}
                       {label.name}
-                    </Badge>
+                    </span>
                   ))}
                 </li>
               ))}

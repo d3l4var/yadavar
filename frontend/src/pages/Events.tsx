@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarPlus, Check, Plus, Sparkles, X } from 'lucide-react';
@@ -14,18 +15,20 @@ import {
   useToast,
 } from '../components/ui';
 import { decisionLabel, eventStatusLabel, fmtDateTime, originLabel, toLocalInput } from '../lib/format';
-import LabelPicker from '../components/LabelPicker';
+import EventFields, { type EventDraft } from '../components/EventFields';
+import { edgeTint, labelColor } from '../lib/color';
 import { SuggestionList } from '../components/discovery/SuggestionList';
 import { currentLang } from '../i18n';
 import type { Calendar, Event, EventStatus, SuggestedEvent } from '../lib/types';
 
 export default function Events() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<EventDraft>({
     title: '',
     event_type: 'MEETING',
     commitment_status: 'TENTATIVE',
@@ -33,10 +36,10 @@ export default function Events() {
     end_at: toLocalInput(new Date(Date.now() + 60 * 60 * 1000)),
     location: '',
     description: '',
-    label_ids: [] as string[],
+    label_ids: [],
   });
   const [editing, setEditing] = useState<Event | null>(null);
-  const [editForm, setEditForm] = useState({
+  const [editForm, setEditForm] = useState<EventDraft>({
     title: '',
     event_type: 'MEETING',
     commitment_status: 'TENTATIVE',
@@ -44,7 +47,7 @@ export default function Events() {
     end_at: '',
     location: '',
     description: '',
-    label_ids: [] as string[],
+    label_ids: [],
   });
   const [addToCalendar, setAddToCalendar] = useState<Event | null>(null);
   const [calendarId, setCalendarId] = useState('');
@@ -202,14 +205,20 @@ export default function Events() {
       ) : eventList.length ? (
         <ul className="space-y-2">
           {eventList.map((event) => (
-            <li key={event.id} className="card flex flex-wrap items-center gap-3 p-3">
+            <li
+              key={event.id}
+              className="card flex flex-wrap items-center gap-3 p-3"
+              // The event's own colour marks the row, the same way a block's
+              // label colour marks its chip.
+              style={edgeTint(labelColor(event.labels))}
+            >
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => openEdit(event)}
+                  onClick={() => navigate(`/events/${event.id}`)}
                   className="block max-w-full truncate text-end text-sm font-medium hover:text-primary-700"
-                  title={t('events.edit', { defaultValue: 'ویرایش رویداد' })}
-                  data-testid={`event-edit-${event.id}`}
+                  title={t('eventDetail.open', { defaultValue: 'باز کردن رویداد' })}
+                  data-testid={`event-open-${event.id}`}
                 >
                   {event.title}
                 </button>
@@ -279,52 +288,12 @@ export default function Events() {
           </>
         }
       >
-        <div className="space-y-3">
-          <Field label={t('common.title')}>
-            <input className="input" data-autofocus value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('events.type')}>
-              <select className="input" value={form.event_type} onChange={(event) => setForm({ ...form, event_type: event.target.value })}>
-                {['MEETING', 'CLASS', 'SOCIAL', 'APPOINTMENT', 'OTHER'].map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('events.commitmentStatus')}>
-              <select
-                className="input"
-                value={form.commitment_status}
-                onChange={(event) => setForm({ ...form, commitment_status: event.target.value })}
-              >
-                <option value="TENTATIVE">{t('events.tentative')}</option>
-                <option value="CONFIRMED">{t('events.confirmed')}</option>
-              </select>
-            </Field>
-            <Field label={t('common.start')}>
-              <input type="datetime-local" className="input" value={form.start_at} onChange={(event) => setForm({ ...form, start_at: event.target.value })} />
-            </Field>
-            <Field label={t('common.end')}>
-              <input type="datetime-local" className="input" value={form.end_at} onChange={(event) => setForm({ ...form, end_at: event.target.value })} />
-            </Field>
-          </div>
-          <Field label={t('events.location')}>
-            <input className="input" value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} />
-          </Field>
-          <Field label={t('events.description')}>
-            <textarea
-              className="input min-h-[70px]"
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </Field>
-          <LabelPicker value={form.label_ids} onChange={(ids) => setForm({ ...form, label_ids: ids })} />
-          <p className="flex items-center gap-1 text-[11px] text-ink-400">
-            <CalendarPlus size={13} /> {t('events.eventHint')}
-          </p>
-        </div>
+        <EventFields
+          value={form}
+          autoFocus
+          onChange={setForm}
+          hint={t('events.eventHint')}
+        />
       </Modal>
 
       <Modal
@@ -347,72 +316,7 @@ export default function Events() {
           </>
         }
       >
-        <div className="space-y-3">
-          <Field label={t('common.title')}>
-            <input
-              className="input"
-              data-autofocus
-              value={editForm.title}
-              onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
-            />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('events.type')}>
-              <select
-                className="input"
-                value={editForm.event_type}
-                onChange={(event) => setEditForm({ ...editForm, event_type: event.target.value })}
-              >
-                {['MEETING', 'CLASS', 'SOCIAL', 'APPOINTMENT', 'OTHER'].map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('events.commitmentStatus')}>
-              <select
-                className="input"
-                value={editForm.commitment_status}
-                onChange={(event) => setEditForm({ ...editForm, commitment_status: event.target.value })}
-              >
-                <option value="TENTATIVE">{t('events.tentative')}</option>
-                <option value="CONFIRMED">{t('events.confirmed')}</option>
-              </select>
-            </Field>
-            <Field label={t('common.start')}>
-              <input
-                type="datetime-local"
-                className="input"
-                value={editForm.start_at}
-                onChange={(event) => setEditForm({ ...editForm, start_at: event.target.value })}
-              />
-            </Field>
-            <Field label={t('common.end')}>
-              <input
-                type="datetime-local"
-                className="input"
-                value={editForm.end_at}
-                onChange={(event) => setEditForm({ ...editForm, end_at: event.target.value })}
-              />
-            </Field>
-          </div>
-          <Field label={t('events.location')}>
-            <input
-              className="input"
-              value={editForm.location}
-              onChange={(event) => setEditForm({ ...editForm, location: event.target.value })}
-            />
-          </Field>
-          <Field label={t('events.description')}>
-            <textarea
-              className="input min-h-[70px]"
-              value={editForm.description}
-              onChange={(event) => setEditForm({ ...editForm, description: event.target.value })}
-            />
-          </Field>
-          <LabelPicker value={editForm.label_ids} onChange={(ids) => setEditForm({ ...editForm, label_ids: ids })} />
-        </div>
+        <EventFields value={editForm} autoFocus onChange={setEditForm} />
       </Modal>
 
       <Modal

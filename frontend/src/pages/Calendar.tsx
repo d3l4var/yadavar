@@ -1,11 +1,22 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Leaf, List, Plus, Sun, Trash2 } from 'lucide-react';
-import clsx from 'clsx';
-import { del, errorMessage, get, patch, post, qs } from '../lib/api';
 import {
-  Badge,
+  CalendarDays,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  Leaf,
+  List,
+  ListTodo,
+  Plus,
+  StickyNote,
+  Sun,
+} from 'lucide-react';
+import clsx from 'clsx';
+import { errorMessage, get, post, qs } from '../lib/api';
+import {
   EmptyState,
   ErrorState,
   Field,
@@ -14,12 +25,11 @@ import {
   PageHeader,
   useToast,
 } from '../components/ui';
+import EntryFields, { type EntryDraft } from '../components/EntryFields';
+import { chipTint, labelColor } from '../lib/color';
 import {
-  ENTRY_TONES,
-  ENTRY_TYPES,
   addDays,
   endOfDay,
-  entryLabel,
   fmtDayNumber,
   fmtDate,
   fmtDateTime,
@@ -34,7 +44,6 @@ import {
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
-import LabelPicker from '../components/LabelPicker';
 
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
@@ -71,16 +80,8 @@ const VIEWS: Array<{ key: ViewMode; icon: typeof List; labelKey: string }> = [
   { key: 'year', icon: CalendarRange, labelKey: 'calendar.year' },
 ];
 
-interface EntryForm {
+interface EntryForm extends EntryDraft {
   calendar_id: string;
-  entry_type: EntryType;
-  title: string;
-  description: string;
-  start_at: string;
-  end_at: string;
-  all_day: boolean;
-  location: string;
-  label_ids: string[];
 }
 
 const defaultStart = (): Date => {
@@ -104,14 +105,13 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
 
 export default function CalendarPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
   const [anchor, setAnchor] = useState(() => new Date());
   const [createOpen, setCreateOpen] = useState(false);
-  const [editing, setEditing] = useState<CalendarEntry | null>(null);
   const [form, setForm] = useState<EntryForm>(emptyForm(''));
-  const [editForm, setEditForm] = useState<EntryForm>(emptyForm(''));
   const [error, setError] = useState<string | null>(null);
 
   const rangeStart = view === 'week' ? startOfWeek(anchor) : startOfDay(anchor);
@@ -161,22 +161,6 @@ export default function CalendarPage() {
     setCreateOpen(true);
   };
 
-  const openEdit = (entry: CalendarEntry) => {
-    setError(null);
-    setEditing(entry);
-    setEditForm({
-      calendar_id: entry.calendar_id,
-      entry_type: entry.entry_type,
-      title: entry.title,
-      description: entry.description ?? '',
-      start_at: toLocalInput(new Date(entry.start_at)),
-      end_at: toLocalInput(new Date(entry.end_at)),
-      all_day: entry.all_day,
-      location: entry.location ?? '',
-      label_ids: (entry.labels ?? []).map((label) => label.id),
-    });
-  };
-
   const create = useMutation({
     mutationFn: () =>
       post<CalendarEntry>('/calendar/entries', {
@@ -194,35 +178,6 @@ export default function CalendarPage() {
       void queryClient.invalidateQueries();
       setCreateOpen(false);
       notify(t('calendar.createdToast'), 'success');
-    },
-    onError: (err) => setError(errorMessage(err)),
-  });
-
-  const update = useMutation({
-    mutationFn: () =>
-      patch<CalendarEntry>(`/calendar/entries/${editing?.id}`, {
-        entry_type: editForm.entry_type,
-        title: editForm.title,
-        description: editForm.description || undefined,
-        start_at: new Date(editForm.start_at).toISOString(),
-        end_at: new Date(editForm.end_at).toISOString(),
-        location: editForm.location || undefined,
-        label_ids: editForm.label_ids,
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries();
-      setEditing(null);
-      notify(t('calendar.savedToast'), 'success');
-    },
-    onError: (err) => setError(errorMessage(err)),
-  });
-
-  const remove = useMutation({
-    mutationFn: (id: string) => del(`/calendar/entries/${id}`),
-    onSuccess: () => {
-      void queryClient.invalidateQueries();
-      setEditing(null);
-      notify(t('calendar.deletedToast'), 'info');
     },
     onError: (err) => setError(errorMessage(err)),
   });
@@ -245,23 +200,26 @@ export default function CalendarPage() {
     const endDay = new Date(endMs > new Date(entry.start_at).getTime() ? endMs - 1 : endMs).toDateString();
     const multiDay = startDay !== endDay;
     const continuation = multiDay && !!dayKey && dayKey !== startDay;
+    // The user's own label colour is the block's colour; the entry type is only
+    // the fallback, so an unlabelled block is never colourless.
+    const accent = labelColor(entry.labels) ?? ALL_DAY_FALLBACK[entry.entry_type];
+    const attachedTasks = entry.attached?.tasks ?? 0;
+    const attachedNotes = entry.attached?.notes ?? 0;
     return (
     <button
       key={`${entry.id}-${dayKey ?? ''}`}
       // The day cell is clickable too; opening an entry must not also navigate.
       onClick={(event) => {
         event.stopPropagation();
-        openEdit(entry);
+        navigate(`/calendar/entries/${entry.id}`);
       }}
-      className={clsx(
-        'w-full rounded-lg border p-2 text-end text-[11px] leading-5 transition hover:shadow-sm',
-        // Light tints in light mode, translucent tints in dark mode — a solid
-        // emerald-50 chip would swallow the near-white dark-mode text.
-        entry.entry_type === 'FIXED_COMMITMENT' && 'border-primary-100 bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/15',
-        entry.entry_type === 'FLEXIBLE_ACTIVITY' && 'border-emerald-100 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/15',
-        entry.entry_type === 'PROTECTED_TIME' && 'border-amber-100 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/15',
-        entry.entry_type === 'SHARED_COMMITMENT' && 'border-violet-100 bg-violet-50 dark:border-violet-500/30 dark:bg-violet-500/15',
-      )}
+      // The surface and border come from the entry's colour as an alpha tint
+      // (inline: the colour is data, not a palette token). Text stays on an ink
+      // token, so a pale label colour cannot break AA in either mode.
+      className="w-full rounded-lg border p-2 text-end text-[11px] leading-5 transition hover:shadow-sm"
+      style={chipTint(accent)}
+      data-entry-color={accent}
+      data-testid={`cal-entry-${entry.id}`}
     >
       <span className="block truncate font-medium text-ink-800">{entry.title}</span>
       {multiDay && (
@@ -298,6 +256,24 @@ export default function CalendarPage() {
               {label.name}
             </span>
           ))}
+        </span>
+      )}
+      {(attachedTasks > 0 || attachedNotes > 0) && (
+        // What lives inside the block, at a glance — the counts come from the
+        // server, so the chip never guesses from a client-side list.
+        <span className="mt-1 flex items-center gap-2 text-[9px] text-ink-500" data-testid="cal-entry-attached">
+          {attachedTasks > 0 && (
+            <span className="inline-flex items-center gap-0.5" data-testid="cal-entry-tasks">
+              <ListTodo size={10} aria-hidden />
+              {attachedTasks}
+            </span>
+          )}
+          {attachedNotes > 0 && (
+            <span className="inline-flex items-center gap-0.5" data-testid="cal-entry-notes">
+              <StickyNote size={10} aria-hidden />
+              {attachedNotes}
+            </span>
+          )}
         </span>
       )}
     </button>
@@ -560,30 +536,12 @@ export default function CalendarPage() {
           </>
         }
       >
-        <div className="space-y-3">
-          <Field label={t('common.title')}>
-            <input
-              className="input"
-              data-autofocus
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-              placeholder={t('calendar.titlePlaceholder')}
-            />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('common.type')}>
-              <select
-                className="input"
-                value={form.entry_type}
-                onChange={(event) => setForm({ ...form, entry_type: event.target.value as EntryType })}
-              >
-                {ENTRY_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {entryLabel(value)}
-                  </option>
-                ))}
-              </select>
-            </Field>
+        <EntryFields
+          value={form}
+          autoFocus
+          showAllDay
+          onChange={(next) => setForm((current) => ({ ...current, ...next }))}
+          extraField={
             <Field label={t('common.calendar')}>
               <select
                 className="input"
@@ -597,148 +555,11 @@ export default function CalendarPage() {
                 ))}
               </select>
             </Field>
-            <Field label={t('common.start')}>
-              <input
-                type="datetime-local"
-                className="input"
-                value={form.start_at}
-                onChange={(event) => setForm({ ...form, start_at: event.target.value })}
-              />
-            </Field>
-            <Field label={t('common.end')}>
-              <input
-                type="datetime-local"
-                className="input"
-                value={form.end_at}
-                onChange={(event) => setForm({ ...form, end_at: event.target.value })}
-              />
-            </Field>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-primary-500"
-              checked={form.all_day}
-              onChange={(event) => setForm({ ...form, all_day: event.target.checked })}
-            />
-            {t('common.allDay')}
-          </label>
-          <Field label={`${t('common.description')} (${t('common.optional')})`}>
-            <textarea
-              className="input min-h-[70px]"
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </Field>
-          <Field label={`${t('common.location')} (${t('common.optional')})`}>
-            <input
-              className="input"
-              value={form.location}
-              onChange={(event) => setForm({ ...form, location: event.target.value })}
-            />
-          </Field>
-          <LabelPicker value={form.label_ids} onChange={(ids) => setForm({ ...form, label_ids: ids })} />
-          {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
-        </div>
+          }
+        />
+        {error && <p className="mt-3 text-xs text-red-600" role="alert">{error}</p>}
       </Modal>
 
-      <Modal
-        open={!!editing}
-        onClose={() => setEditing(null)}
-        title={editing?.title ?? t('calendar.editBlock')}
-        footer={
-          <>
-            <button
-              className="btn-danger"
-              onClick={() => {
-                if (editing && window.confirm(t('calendar.deleteConfirm'))) remove.mutate(editing.id);
-              }}
-              disabled={remove.isPending}
-              type="button"
-            >
-              <Trash2 size={15} /> {t('common.delete')}
-            </button>
-            <div className="flex-1" />
-            <button className="btn-ghost" onClick={() => setEditing(null)} type="button">
-              {t('common.close')}
-            </button>
-            <button className="btn-primary" onClick={() => update.mutate()} disabled={update.isPending} type="button">
-              {t('common.save')}
-            </button>
-          </>
-        }
-      >
-        {editing && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <Badge tone={ENTRY_TONES[editing.entry_type]}>{entryLabel(editing.entry_type)}</Badge>
-              <Badge tone="ink">{editing.origin === 'user' ? t('calendar.manual') : t('calendar.planner')}</Badge>
-              {editing.source_entity_type && <Badge tone="violet">{t('calendar.fromSource', { source: editing.source_entity_type })}</Badge>}
-            </div>
-            <Field label={t('common.title')}>
-              <input
-                className="input"
-                data-autofocus
-                value={editForm.title}
-                onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
-              />
-            </Field>
-            <Field label={t('common.type')}>
-              <select
-                className="input"
-                value={editForm.entry_type}
-                onChange={(event) => setEditForm({ ...editForm, entry_type: event.target.value as EntryType })}
-              >
-                {ENTRY_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {entryLabel(value)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t('common.start')}>
-                <input
-                  type="datetime-local"
-                  className="input"
-                  value={editForm.start_at}
-                  onChange={(event) => setEditForm({ ...editForm, start_at: event.target.value })}
-                />
-              </Field>
-              <Field label={t('common.end')}>
-                <input
-                  type="datetime-local"
-                  className="input"
-                  value={editForm.end_at}
-                  onChange={(event) => setEditForm({ ...editForm, end_at: event.target.value })}
-                />
-              </Field>
-            </div>
-            <Field label={t('common.location')}>
-              <input
-                className="input"
-                value={editForm.location}
-                onChange={(event) => setEditForm({ ...editForm, location: event.target.value })}
-              />
-            </Field>
-            <Field label={t('common.description')}>
-              <textarea
-                className="input min-h-[70px]"
-                value={editForm.description}
-                onChange={(event) => setEditForm({ ...editForm, description: event.target.value })}
-              />
-            </Field>
-            <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
-              {t('calendar.moveHint')}
-            </p>
-            <LabelPicker
-              value={editForm.label_ids}
-              onChange={(ids) => setEditForm({ ...editForm, label_ids: ids })}
-            />
-            {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }

@@ -321,6 +321,43 @@ describe('Yadavar API (e2e)', () => {
       expect(entry!.entry_type).toBe('FIXED_COMMITMENT');
     });
 
+    it('edits an event whose calendar block was deleted instead of 404ing', async () => {
+      // The block is a mirror, and it can be deleted on its own. The event then
+      // points at nothing; an ordinary edit must still land (and drop the link)
+      // rather than fail with "CalendarEntry … not found".
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد با بلوک حذف‌شده',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          start_at: '2026-12-13T10:00:00Z',
+          end_at: '2026-12-13T11:00:00Z',
+        })
+        .expect(201);
+      const entryId = created.body.data.calendar_entry_id as string;
+      expect(entryId).toBeTruthy();
+
+      await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+
+      const patched = await request(http)
+        .patch(`/api/v1/events/${created.body.data.id}`)
+        .set(auth())
+        .send({ title: 'رویداد با بلوک حذف‌شده — ویرایش', start_at: '2026-12-13T12:00:00Z', end_at: '2026-12-13T13:00:00Z' })
+        .expect(200);
+
+      expect(patched.body.data.title).toBe('رویداد با بلوک حذف‌شده — ویرایش');
+      expect(patched.body.data.calendar_entry_id).toBeNull();
+
+      // Confirming it afterwards must not 500 on the same dangling link.
+      const confirmed = await request(http)
+        .post(`/api/v1/events/${created.body.data.id}/confirm`)
+        .set(auth())
+        .expect(201);
+      expect(confirmed.body.data.commitment_status).toBe('CONFIRMED');
+    });
+
     it('decides suggested events: accept creates an event, reject and save-for-later do not', async () => {
       const make = (title: string) =>
         prisma.suggested_events.create({

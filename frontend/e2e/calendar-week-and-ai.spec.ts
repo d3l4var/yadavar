@@ -186,17 +186,39 @@ test('a plain day is hoverable and the whole cell opens it', async ({ page }) =>
   await expect(page.getByTestId('cal-view-day')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('opening an entry inside a day cell edits it instead of navigating', async ({ page }) => {
-  await page.goto('/calendar');
-  const chip = page.locator('[data-testid^="cal-week-day-"] button').filter({ hasNotText: /^$/ }).nth(2);
-  // Fall back to any entry inside the grid.
-  const entry = (await chip.count()) ? chip : page.locator('.week-grid button').nth(1);
-  await expect(entry).toBeVisible({ timeout: 15_000 });
-  await entry.click();
+test('opening an entry inside a day cell opens its page, not the day view', async ({ page, request }) => {
+  // Self-contained: the demo account's week may be empty, so create one block
+  // that covers "now" and remove it afterwards.
+  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
+  const token = (await login.json()).data.access_token;
+  const auth = { authorization: `Bearer ${token}` };
+  const calendars = await (await request.get('/api/v1/calendar/calendars', { headers: auth })).json();
+  const created = await request.post('/api/v1/calendar/entries', {
+    headers: auth,
+    data: {
+      calendar_id: calendars.data[0].id,
+      entry_type: 'FLEXIBLE_ACTIVITY',
+      title: `بلوک ناوبری ${Date.now()}`,
+      start_at: new Date(Date.now() - 30 * 60_000).toISOString(),
+      end_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const entryId = (await created.json()).data.id as string;
 
-  // The edit dialog opens; the view does not switch to the day.
-  await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+  try {
+    await page.goto('/calendar');
+    const chip = page.getByTestId(`cal-entry-${entryId}`);
+    await expect(chip).toBeVisible({ timeout: 20_000 });
+    await chip.click();
+
+    // The block's own page opens — the week cell does not switch to the day.
+    await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('entry-back').click();
+    await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await request.delete(`/api/v1/calendar/entries/${entryId}`, { headers: auth });
+  }
 });
 
 test('today is a palette chip in the header, not a ring around the cell', async ({ page }) => {

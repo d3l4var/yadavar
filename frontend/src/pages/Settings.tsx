@@ -336,7 +336,8 @@ export default function Settings() {
       </div>
 
       {/* P3.1 — AI Audit Log panel (lazy-loaded per P3 UI/UX §13.5) */}
-      <section className="card mt-4 p-5" data-testid="audit-log-panel">
+      {/* The panel owns its own testid now that it is used on two pages. */}
+      <section className="card mt-4 p-5">
         <Suspense fallback={<LoadingBlock />}>
           <AuditLogPanel />
         </Suspense>

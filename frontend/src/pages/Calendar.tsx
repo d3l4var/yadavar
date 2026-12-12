@@ -39,6 +39,30 @@ import LabelPicker from '../components/LabelPicker';
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
 /** Ask-order: هفته، روز، ماه، فصل، سال — each view owns one icon. */
+/**
+ * The border colour a day earns from its all-day entries.
+ *
+ * The first all-day entry's first label colour wins — that is the colour the
+ * user chose for the plan. Without a label, the entry type's own colour is used,
+ * so an all-day block is never invisible.
+ */
+/** YYYY-MM-DD from the *local* parts: `toISOString()` shifts the day in Tehran. */
+const dayKey = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const ALL_DAY_FALLBACK: Record<EntryType, string> = {
+  FIXED_COMMITMENT: '#4A90E2',
+  FLEXIBLE_ACTIVITY: '#27AE60',
+  PROTECTED_TIME: '#F2C94C',
+  SHARED_COMMITMENT: '#9B51E0',
+};
+
+function allDayColor(list: CalendarEntry[]): string | null {
+  const allDay = list.find((entry) => entry.all_day);
+  if (!allDay) return null;
+  return allDay.labels?.[0]?.color ?? ALL_DAY_FALLBACK[allDay.entry_type] ?? '#4A90E2';
+}
+
 const VIEWS: Array<{ key: ViewMode; icon: typeof List; labelKey: string }> = [
   { key: 'week', icon: List, labelKey: 'calendar.week' },
   { key: 'day', icon: Sun, labelKey: 'calendar.day' },
@@ -383,14 +407,32 @@ export default function CalendarPage() {
           {days.map((day) => {
             const list = byDay.get(day.toDateString()) ?? [];
             const isToday = sameDay(day, new Date());
+            const allDay = allDayColor(list);
             return (
-              <div key={day.toISOString()} className={clsx('card min-h-[200px] p-3', isToday && 'ring-2 ring-primary-200')}>
-                <div className="mb-2 flex items-baseline justify-between">
+              <div
+                key={day.toISOString()}
+                className={clsx('card min-h-[200px] p-3', isToday && 'ring-2 ring-primary-200')}
+                // A day that holds an all-day plan keeps a fixed border in that
+                // plan's colour, so the week reads at a glance.
+                style={allDay ? { borderColor: allDay, borderWidth: 2 } : undefined}
+                data-testid={`cal-week-day-${dayKey(day)}`}
+                data-all-day-color={allDay ?? undefined}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnchor(day);
+                    setView('day');
+                  }}
+                  className="mb-2 flex w-full items-baseline justify-between rounded-lg px-1 py-0.5 transition hover:bg-ink-50 dark:hover:bg-white/5"
+                  aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
+                  data-testid={`cal-open-day-${dayKey(day)}`}
+                >
                   <span className="text-xs font-medium text-ink-500">{fmtWeekday(day)}</span>
                   <span className={clsx('text-sm', isToday ? 'font-bold text-primary-700' : 'text-ink-700')}>
                     {fmtDayNumber(day)}
                   </span>
-                </div>
+                </button>
                 <div className="space-y-1.5">
                   {list.map((entry) => renderEntry(entry, false, day.toDateString()))}
                   {!list.length && <p className="py-6 text-center text-[11px] text-ink-400">{t('calendar.emptyCell')}</p>}

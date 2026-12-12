@@ -13,6 +13,7 @@ import {
   Tag,
   Ticket,
   Zap,
+  Bot,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuth } from '../store/auth';
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/events', labelKey: 'nav.events', icon: Ticket },
   { to: '/labels', labelKey: 'nav.labels', icon: Tag },
   { to: '/planning', labelKey: 'nav.planning', icon: Sparkles },
+  { to: '/ai', labelKey: 'nav.ai', icon: Bot },
   { to: '/settings', labelKey: 'nav.settings', icon: Settings },
 ];
 

@@ -432,6 +432,60 @@ paths:
   # ============================================================
   # TASKS
   # ============================================================
+  /tasks/bulk:
+    post:
+      tags: [Tasks]
+      summary: حذف یا تغییر وضعیت گروهی
+      description: |
+        برای انتخاب چندتایی در لیست وظایف. یک دستور، یک تراکنش: یا همهٔ ردیف‌های
+        مجاز تغییر می‌کنند یا هیچ‌کدام. شناسه‌ای که مال کاربر نباشد بی‌اثر است و
+        در `affected` شمرده نمی‌شود.
+      operationId: bulkTasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, ids]
+              properties:
+                action:
+                  type: string
+                  enum: [delete, status]
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+                status:
+                  $ref: '#/components/schemas/TaskStatus'
+      responses:
+        '200':
+          description: نتیجهٔ عملیات گروهی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      action:
+                        type: string
+                        enum: [delete, status]
+                      status:
+                        $ref: '#/components/schemas/TaskStatus'
+                      requested:
+                        type: integer
+                      affected:
+                        type: integer
+        '400':
+          description: شناسه نامعتبر یا نبود status برای action=status
+
   /tasks:
     get:
       tags: [Tasks]
@@ -1070,6 +1124,65 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/NoteSearchHit'
+  /notes/bulk:
+    post:
+      tags: [Notes]
+      summary: حذف (بایگانی) یا انتقال گروهی یادداشت‌ها
+      description: |
+        عمل گروهی روی انتخاب چندتایی. `delete` یادداشت‌ها را بایگانی می‌کند
+        (`archived_at`)؛ `folder` آن‌ها را به یک پوشه منتقل می‌کند و `folder_id: null`
+        یعنی «بدون پوشه».
+      operationId: bulkNotes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, ids]
+              properties:
+                action:
+                  type: string
+                  enum: [delete, folder]
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+                folder_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: برای action=folder الزامی است؛ null یعنی بدون پوشه.
+      responses:
+        '200':
+          description: نتیجهٔ عملیات گروهی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      action:
+                        type: string
+                        enum: [delete, folder]
+                      folder_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      requested:
+                        type: integer
+                      affected:
+                        type: integer
+        '404':
+          description: پوشه پیدا نشد
+
   /notes/folders:
     get:
       tags: [Notes]
@@ -2728,6 +2841,157 @@ paths:
 # NEW SCHEMAS — insert at the end of the schemas section in openapi.yaml
 # =============================================================================
 
+  /places/search:
+    get:
+      tags: [Places]
+      summary: جست‌وجوی شهر با مختصات
+      description: |
+        پروکسی geocoding اوپن‌متئو. عمومی است تا انتخابگر موقعیت پیش از ورود هم کار
+        کند. وقتی upstream در دسترس نباشد ۲۰۰ با `available: false` برمی‌گردد، نه ۵۰۰.
+      operationId: searchPlaces
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 120
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 8
+        - name: lang
+          in: query
+          schema:
+            type: string
+            default: fa
+      responses:
+        '200':
+          description: پیشنهادها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      available:
+                        type: boolean
+                      cached:
+                        type: boolean
+                      results:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PlaceSuggestion'
+        '400':
+          description: q بیش از حد بلند
+  /places/saved:
+    get:
+      tags: [Places]
+      summary: موقعیت‌های ذخیره‌شدهٔ کاربر
+      operationId: listSavedPlaces
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedPlace'
+    post:
+      tags: [Places]
+      summary: ذخیرهٔ یک موقعیت
+      operationId: savePlace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedPlaceCreate'
+      responses:
+        '201':
+          description: فهرست تازه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedPlace'
+        '409':
+          description: این موقعیت از قبل ذخیره شده است
+  /places/saved/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Places]
+      summary: حذف یک موقعیت ذخیره‌شده
+      operationId: removeSavedPlace
+      responses:
+        '200':
+          description: فهرست تازه
+        '404':
+          description: پیدا نشد
+  /places/saved/{id}/activate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Places]
+      summary: انتخاب یک موقعیت ذخیره‌شده به‌عنوان موقعیت فعلی
+      description: مقدار `preferences.manual_location` را می‌نویسد؛ همان کلیدی که تم و هوا می‌خوانند.
+      operationId: activateSavedPlace
+      responses:
+        '200':
+          description: موقعیت فعال‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      activated:
+                        type: string
+                        format: uuid
+                      manual_location:
+                        type: object
+                        nullable: true
+                      saved:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SavedPlace'
+        '404':
+          description: پیدا نشد
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2930,6 +3194,82 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    PlaceSuggestion:
+      type: object
+      required: [id, name, latitude, longitude]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        admin1:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        country_code:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+        longitude:
+          type: number
+        timezone:
+          type: string
+          nullable: true
+        population:
+          type: integer
+          nullable: true
+    SavedPlace:
+      type: object
+      required: [id, name, latitude, longitude]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        admin1:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+        longitude:
+          type: number
+        timezone:
+          type: string
+          nullable: true
+        saved_at:
+          type: string
+          format: date-time
+    SavedPlaceCreate:
+      type: object
+      required: [name, latitude, longitude]
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        admin1:
+          type: string
+          maxLength: 120
+        country:
+          type: string
+          maxLength: 120
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        timezone:
+          type: string
+          maxLength: 50
     Patterns:
       type: object
       required: [state, samples, minimum_samples, hourly, weekday, start_delay_minutes]

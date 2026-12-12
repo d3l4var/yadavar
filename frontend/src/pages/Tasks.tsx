@@ -84,6 +84,10 @@ export default function Tasks() {
   const [context, setContext] = useState('');
   const [energy, setEnergy] = useState('');
   const [quickTitle, setQuickTitle] = useState('');
+  // A ticked selection: the list is the only place where acting on many rows at
+  // once makes sense, so the checkbox lives on the row and the bar appears above.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState<TaskStatus | ''>('');
   const [createOpen, setCreateOpen] = useState(searchParams.get('new') === '1');
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('task'));
   const [edit, setEdit] = useState<TaskEdit | null>(null);
@@ -292,7 +296,49 @@ export default function Tasks() {
     setScheduleOpen(true);
   };
 
+  const bulk = useMutation({
+    mutationFn: (payload: { action: 'delete' | 'status'; status?: string }) =>
+      post<{ affected: number }>('/tasks/bulk', {
+        action: payload.action,
+        ids: [...selected],
+        ...(payload.status ? { status: payload.status } : {}),
+      }),
+    onSuccess: (result, payload) => {
+      void queryClient.invalidateQueries();
+      setSelected(new Set());
+      notify(
+        payload.action === 'delete'
+          ? t('tasks.bulkDeletedToast', { count: result.affected })
+          : t('tasks.bulkStatusToast', { count: result.affected }),
+        'success',
+      );
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
   const list = tasks.data ?? [];
+
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allSelected = list.length > 0 && list.every((item) => selected.has(item.id));
+  const selectAll = () => setSelected(new Set(list.map((item) => item.id)));
+
+  // A selection must not survive a filter change or a refetch that dropped rows:
+  // acting on an id that is no longer on screen would be acting on something the
+  // user cannot see.
+  useEffect(() => {
+    setSelected((current) => {
+      const visible = new Set(list.map((item) => item.id));
+      const next = new Set([...current].filter((id) => visible.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [list]);
+
   const task = detail.data;
 
   // Seed the label/block picker from the task being edited.
@@ -398,59 +444,153 @@ export default function Tasks() {
           ) : tasks.isError ? (
             <ErrorState message={errorMessage(tasks.error)} onRetry={() => void tasks.refetch()} />
           ) : list.length ? (
+            <>
+            {list.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2">
+                <label className="flex items-center gap-2 text-xs text-ink-600">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-primary-500"
+                    checked={allSelected}
+                    ref={(node) => {
+                      if (node) node.indeterminate = selected.size > 0 && !allSelected;
+                    }}
+                    onChange={(event) => (event.target.checked ? selectAll() : setSelected(new Set()))}
+                    aria-label={t('tasks.selectAll')}
+                    data-testid="tasks-select-all"
+                  />
+                  {t('tasks.selectAll')}
+                </label>
+
+                {selected.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-2" data-testid="tasks-bulk-bar">
+                    <span className="text-xs font-medium text-ink-700">
+                      {t('tasks.selectedCount', { count: selected.size })}
+                    </span>
+                    <select
+                      className="input h-8 max-w-[150px] py-1 text-xs"
+                      value={bulkStatus}
+                      onChange={(event) => setBulkStatus(event.target.value as TaskStatus | '')}
+                      aria-label={t('tasks.bulkStatus')}
+                      data-testid="tasks-bulk-status"
+                    >
+                      <option value="">{t('tasks.bulkStatus')}</option>
+                      {STATUS_OPTIONS.map((value) => (
+                        <option key={value} value={value}>
+                          {statusLabel(value)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="btn-soft px-2 py-1 text-xs"
+                      onClick={() => bulkStatus && bulk.mutate({ action: 'status', status: bulkStatus })}
+                      disabled={!bulkStatus || bulk.isPending}
+                      type="button"
+                      data-testid="tasks-bulk-apply"
+                    >
+                      {t('tasks.bulkApply')}
+                    </button>
+                    <button
+                      className="btn-danger px-2 py-1 text-xs"
+                      onClick={() => {
+                        if (window.confirm(t('tasks.bulkDeleteConfirm', { count: selected.size }))) {
+                          bulk.mutate({ action: 'delete' });
+                        }
+                      }}
+                      disabled={bulk.isPending}
+                      type="button"
+                      data-testid="tasks-bulk-delete"
+                    >
+                      <Trash2 size={14} /> {t('common.delete')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <ul className="space-y-2">
               {list.map((item) => (
                 <li
                   key={item.id}
-                  className="card flex items-center gap-3 p-3"
+                  className={clsx(
+                    'card p-3 transition',
+                    selected.has(item.id) && 'ring-1 ring-primary-300',
+                  )}
                   // The task's own label colour marks the row.
                   style={edgeTint(labelColor(item.labels))}
                 >
-                  <button
-                    className={clsx('rounded-full p-1', item.status === 'COMPLETED' ? 'text-emerald-500' : 'text-ink-300 hover:text-emerald-600')}
-                    onClick={() => complete.mutate(item.id)}
-                    aria-label={t('tasks.completeAria', { title: item.title })}
-                    type="button"
-                  >
-                    <CheckCircle2 size={20} />
-                  </button>
-                  <button className="min-w-0 flex-1 text-end" onClick={() => openTask(item.id)} type="button">
-                    <p className={clsx('truncate text-sm', item.status === 'COMPLETED' ? 'text-ink-400 line-through' : 'font-medium')}>
-                      {item.title}
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-400">
-                      <span>{statusLabel(item.status)}</span>
-                      {item.context && <span>· {item.context}</span>}
-                      <span>· {relativeDay(item.due_date)}</span>
-                      {item.estimated_duration_minutes ? <span>· {minutesLabel(item.estimated_duration_minutes)}</span> : null}
-                    </p>
-                  </button>
-                  {item.energy_level && <Badge tone="violet">{energyLabel(item.energy_level)}</Badge>}
-                  {item.user_priority && (
-                    <Badge tone={item.user_priority === 'HIGH' ? 'red' : item.user_priority === 'LOW' ? 'ink' : 'amber'}>
-                      {priorityLabel(item.user_priority)}
-                    </Badge>
-                  )}
-                  {item.labels?.slice(0, 2).map((label) => (
-                    // The label's colour identifies it; the text keeps an ink
-                    // token so a pale colour cannot fail AA.
-                    <span
-                      key={label.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2 py-0.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
-                    >
-                      {label.color && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: solid(label.color) ?? undefined }}
-                          aria-hidden
-                        />
+                  {/* One row, three zones: selection, the completion toggle, and
+                      the content. Badges sit under the title instead of beside
+                      it — beside it they squeezed the title to a few characters
+                      on a narrow column, which is what made the list look broken. */}
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
+                      checked={selected.has(item.id)}
+                      onChange={() => toggle(item.id)}
+                      aria-label={t('tasks.selectAria', { title: item.title })}
+                      data-testid={`task-select-${item.id}`}
+                    />
+                    <button
+                      className={clsx(
+                        'shrink-0 rounded-full p-1',
+                        item.status === 'COMPLETED' ? 'text-emerald-500' : 'text-ink-300 hover:text-emerald-600',
                       )}
-                      {label.name}
-                    </span>
-                  ))}
+                      onClick={() => complete.mutate(item.id)}
+                      aria-label={t('tasks.completeAria', { title: item.title })}
+                      type="button"
+                    >
+                      <CheckCircle2 size={20} />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <button className="block w-full min-w-0 text-end" onClick={() => openTask(item.id)} type="button">
+                        <p
+                          className={clsx(
+                            'truncate text-sm',
+                            item.status === 'COMPLETED' ? 'text-ink-400 line-through' : 'font-medium text-ink-800',
+                          )}
+                          title={item.title}
+                        >
+                          {item.title}
+                        </p>
+                      </button>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-400">
+                        <span>{statusLabel(item.status)}</span>
+                        {item.context && <span>· {item.context}</span>}
+                        <span>· {relativeDay(item.due_date)}</span>
+                        {item.estimated_duration_minutes ? <span>· {minutesLabel(item.estimated_duration_minutes)}</span> : null}
+                      </p>
+                      {(item.energy_level || item.user_priority || item.labels?.length) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {item.energy_level && <Badge tone="violet">{energyLabel(item.energy_level)}</Badge>}
+                          {item.user_priority && (
+                            <Badge tone={item.user_priority === 'HIGH' ? 'red' : item.user_priority === 'LOW' ? 'ink' : 'amber'}>
+                              {priorityLabel(item.user_priority)}
+                            </Badge>
+                          )}
+                          {item.labels?.slice(0, 3).map((label) => (
+                            <span
+                              key={label.id}
+                              className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2 py-0.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                            >
+                              {label.color && (
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: solid(label.color) ?? undefined }}
+                                  aria-hidden
+                                />
+                              )}
+                              {label.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
+            </>
           ) : (
             <EmptyState
               title={t('tasks.allDone')}

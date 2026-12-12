@@ -73,6 +73,11 @@ export class AuthService {
           display_name: input.display_name ?? null,
           timezone: input.timezone ?? 'Asia/Tehran',
           locale: input.locale ?? 'fa',
+          // The client resolves its language from `preferences.language`; leaving
+          // it unset made a fresh account fall back to the *browser's* language,
+          // so the same account spoke English in an English browser and Persian
+          // in a Persian one. Write the locale the account was created with.
+          preferences: { language: input.locale ?? 'fa' },
         },
       });
       // Every user gets a default calendar and an active planning profile (MVP bootstrap).

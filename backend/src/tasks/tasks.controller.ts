@@ -5,6 +5,7 @@ import {
   ProgressStepCreateSchema,
   ProgressStepUpdateSchema,
   ScheduleTaskSchema,
+  TaskBulkSchema,
   TaskCreateSchema,
   TaskUpdateSchema,
   TasksService,
@@ -24,6 +25,12 @@ export class TasksController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(TaskCreateSchema)) body: z.infer<typeof TaskCreateSchema>) {
     return this.tasks.create(user.userId, body);
+  }
+
+  /** Bulk delete / re-status for a ticked selection. */
+  @Post('bulk')
+  bulk(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(TaskBulkSchema)) body: z.infer<typeof TaskBulkSchema>) {
+    return this.tasks.bulk(user.userId, body);
   }
 
   @Get('next-actions')

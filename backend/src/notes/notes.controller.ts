@@ -9,6 +9,7 @@ import {
   ConvertAndScheduleSchema,
   ConvertToTaskSchema,
   FolderCreateSchema,
+  NoteBulkSchema,
   NoteCreateSchema,
   NoteLinkSchema,
   NoteUpdateSchema,
@@ -46,6 +47,12 @@ export class NotesController {
   @Get('search')
   search(@CurrentUser() user: AuthUser, @Query('q') q: string) {
     return this.notes.search(user.userId, q);
+  }
+
+  /** Bulk archive / re-folder for a ticked selection. */
+  @Post('bulk')
+  bulk(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NoteBulkSchema)) body: z.infer<typeof NoteBulkSchema>) {
+    return this.notes.bulk(user.userId, body);
   }
 
   @Get('folders')

@@ -82,6 +82,139 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+  describe('bulk selection and saved places', () => {
+    it('deletes and re-statuses a task selection in one call, and ignores foreign ids', async () => {
+      const [a, b, c] = await Promise.all(
+        ['الف', 'ب', 'ج'].map((name) =>
+          request(http).post('/api/v1/tasks').set(auth()).send({ title: `گروهی ${name} ${Date.now()}` }).expect(201),
+        ),
+      );
+      const ids = [a.body.data.id, b.body.data.id];
+
+      const statused = await request(http)
+        .post('/api/v1/tasks/bulk')
+        .set(auth())
+        .send({ action: 'status', ids, status: 'COMPLETED' })
+        .expect(201);
+      expect(statused.body.data.affected).toBe(2);
+
+      const completed = await request(http).get(`/api/v1/tasks/${ids[0]}`).set(auth()).expect(200);
+      expect(completed.body.data.status).toBe('COMPLETED');
+      expect(completed.body.data.completed_at).toBeTruthy();
+
+      // A foreign id in the selection is not affected, and is not counted. The
+      // second account is written straight to the database: `/auth/*` allows ten
+      // registrations a minute and this suite already spends most of them.
+      const stranger = await prisma.users.create({
+        data: { email: `bulk-intruder-${Date.now()}@yadavar.test`, password_hash: 'x' },
+      });
+      const foreign = await prisma.tasks.create({
+        data: { user_id: stranger.id, title: 'کار غریبه' },
+      });
+
+      const deleted = await request(http)
+        .post('/api/v1/tasks/bulk')
+        .set(auth())
+        .send({ action: 'delete', ids: [...ids, foreign.id] })
+        .expect(201);
+      expect(deleted.body.data.requested).toBe(3);
+      expect(deleted.body.data.affected).toBe(2);
+
+      const untouched = await prisma.tasks.findUnique({ where: { id: foreign.id } });
+      expect(untouched?.deleted_at).toBeNull();
+      await request(http).get(`/api/v1/tasks/${c.body.data.id}`).set(auth()).expect(200);
+    });
+
+    it('moves a note selection into a folder and archives it in bulk', async () => {
+      const folder = await request(http).post('/api/v1/notes/folders').set(auth()).send({ name: `پوشهٔ گروهی ${Date.now()}` }).expect(201);
+      const [a, b] = await Promise.all(
+        ['یک', 'دو'].map((name) =>
+          request(http).post('/api/v1/notes').set(auth()).send({ content: `یادداشت گروهی ${name} ${Date.now()}` }).expect(201),
+        ),
+      );
+      const ids = [a.body.data.id, b.body.data.id];
+
+      const moved = await request(http)
+        .post('/api/v1/notes/bulk')
+        .set(auth())
+        .send({ action: 'folder', ids, folder_id: folder.body.data.id })
+        .expect(201);
+      expect(moved.body.data.affected).toBe(2);
+
+      const inFolder = await request(http).get(`/api/v1/notes?folder_id=${folder.body.data.id}`).set(auth()).expect(200);
+      expect(inFolder.body.data.map((n: any) => n.id).sort()).toEqual([...ids].sort());
+
+      // Moving out again uses null, not "no field".
+      const cleared = await request(http)
+        .post('/api/v1/notes/bulk')
+        .set(auth())
+        .send({ action: 'folder', ids, folder_id: null })
+        .expect(201);
+      expect(cleared.body.data.folder_id).toBeNull();
+
+      const archived = await request(http).post('/api/v1/notes/bulk').set(auth()).send({ action: 'delete', ids }).expect(201);
+      expect(archived.body.data.affected).toBe(2);
+      // Archiving is a soft delete: the row still exists, but it is out of the list.
+      const visible = await request(http).get('/api/v1/notes?limit=100').set(auth()).expect(200);
+      expect(visible.body.data.some((n: any) => n.id === ids[0])).toBe(false);
+    });
+
+    it('saves, activates and removes a place, and refuses a duplicate', async () => {
+      const place = { name: 'هامبورگ', country: 'آلمان', latitude: 53.55, longitude: 9.99, timezone: 'Europe/Berlin' };
+
+      const saved = await request(http).post('/api/v1/places/saved').set(auth()).send(place).expect(201);
+      const row = saved.body.data.find((p: any) => p.name === 'هامبورگ');
+      expect(row).toBeTruthy();
+      expect(row.latitude).toBeCloseTo(53.55, 2);
+
+      // The same coordinates twice is a conflict, not a second row.
+      await request(http).post('/api/v1/places/saved').set(auth()).send(place).expect(409);
+
+      const activated = await request(http).post(`/api/v1/places/saved/${row.id}/activate`).set(auth()).expect(201);
+      expect(activated.body.data.manual_location.city).toBe('هامبورگ');
+      expect(activated.body.data.manual_location.latitude).toBeCloseTo(53.55, 2);
+
+      // The theme provider reads this key, so it must be the user's own row.
+      const me = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      expect(me.body.data.preferences.manual_location.city).toBe('هامبورگ');
+
+      const removed = await request(http).delete(`/api/v1/places/saved/${row.id}`).set(auth()).expect(200);
+      expect(removed.body.data.some((p: any) => p.id === row.id)).toBe(false);
+
+      await request(http).delete(`/api/v1/places/saved/${row.id}`).set(auth()).expect(404);
+    });
+
+    it('merges preferences instead of replacing them', async () => {
+      // A client sends only the keys it changed. Writing a whole snapshot read at
+      // sign-in deleted keys other screens had added — saving a place and then
+      // switching the theme lost the place.
+      await request(http).patch('/api/v1/users/me').set(auth()).send({ preferences: { probe_key: { keep: true } } }).expect(200);
+      await request(http).patch('/api/v1/users/me').set(auth()).send({ preferences: { theme_mode: 'dark' } }).expect(200);
+
+      const merged = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      expect(merged.body.data.preferences.theme_mode).toBe('dark');
+      expect(merged.body.data.preferences.probe_key).toEqual({ keep: true });
+
+      // `null` clears one key and leaves the rest alone.
+      await request(http).patch('/api/v1/users/me').set(auth()).send({ preferences: { theme_mode: null } }).expect(200);
+      const cleared = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      expect(cleared.body.data.preferences.theme_mode).toBeUndefined();
+      expect(cleared.body.data.preferences.probe_key).toEqual({ keep: true });
+    });
+
+    it('answers a place search with a shape the picker can render', async () => {
+      // The upstream may be unreachable in CI; both outcomes are valid contracts.
+      const res = await request(http).get('/api/v1/places/search?q=Hamburg&limit=3').expect(200);
+      expect(typeof res.body.data.available).toBe('boolean');
+      expect(Array.isArray(res.body.data.results)).toBe(true);
+      for (const row of res.body.data.results) {
+        expect(typeof row.name).toBe('string');
+        expect(Number.isFinite(row.latitude)).toBe(true);
+        expect(Number.isFinite(row.longitude)).toBe(true);
+      }
+    });
+  });
+
   describe('ownership isolation (OWASP API1)', () => {
     it('never exposes another user\'s task, note, event or calendar entry', async () => {
       const mine = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار خصوصی من' }).expect(201);

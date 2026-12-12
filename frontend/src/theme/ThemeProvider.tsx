@@ -207,9 +207,10 @@ export function ThemeProvider({ children, initialPreferences }: { children: Reac
       /* storage may be unavailable (private mode) — the in-memory choice still applies */
     }
     // Server-side persistence is best-effort: a failure must not break the UI.
-    // Merge with the current preferences so the language choice is preserved.
-    const preferences = (useAuth.getState().user?.preferences ?? {}) as Record<string, unknown>;
-    void patch('/users/me', { preferences: { ...preferences, ...next } }).catch(() => undefined);
+    // Send only the keys that changed — the API merges them into the stored
+    // object. Sending a whole snapshot read at sign-in used to delete keys other
+    // screens had written since (saved locations, AI consent).
+    void patch('/users/me', { preferences: next }).catch(() => undefined);
   }, []);
 
   const setMode = useCallback(

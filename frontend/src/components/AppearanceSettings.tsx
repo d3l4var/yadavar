@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Globe2, MapPin, Moon, Palette, Sun, SunMoon } from 'lucide-react';
+import { Check, Moon, Palette, Sun, SunMoon } from 'lucide-react';
 import { useTheme } from '../theme/ThemeProvider';
 import type { SeasonMode, ThemeMode } from '../theme/ThemeProvider';
 import { Field } from './ui';
@@ -44,12 +43,12 @@ function Segmented<T extends string>({
   );
 }
 
-/** Appearance controls: theme mode, seasonal palette, and the detected location. */
+/** Appearance controls: theme mode and the seasonal palette. */
 export default function AppearanceSettings() {
   const { t } = useTranslation();
-  const { mode, seasonMode, resolvedMode, resolvedSeason, geo, weather, geoLoading, setMode, setSeasonMode, setManualCoordinates } = useTheme();
-  const [coords, setCoords] = useState({ latitude: '', longitude: '', city: '' });
-  const [editingLocation, setEditingLocation] = useState(false);
+  // The location picker is its own section now (LocationSettings); this card is
+  // only about how the app looks.
+  const { mode, seasonMode, resolvedMode, resolvedSeason, geo, weather, setMode, setSeasonMode } = useTheme();
 
   const MODES: Array<{ value: ThemeMode; label: string; icon: typeof Sun }> = [
     { value: 'auto', label: t('appearance.modeAuto'), icon: SunMoon },
@@ -64,14 +63,6 @@ export default function AppearanceSettings() {
     { value: 'autumn', label: t('seasons.autumn'), swatch: '#c2622d' },
     { value: 'winter', label: t('seasons.winter'), swatch: '#4a7fd4' },
   ];
-
-  const applyManual = () => {
-    const lat = Number(coords.latitude);
-    const lon = Number(coords.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    setManualCoordinates({ latitude: lat, longitude: lon, city: coords.city || undefined });
-    setEditingLocation(false);
-  };
 
   return (
     <section className="card p-5">
@@ -102,64 +93,6 @@ export default function AppearanceSettings() {
           </p>
         </Field>
 
-        <Field label={t('appearance.locationTitle')}>
-          <div className="rounded-xl border border-ink-200 bg-ink-50 p-3 text-xs text-ink-600">
-            {geoLoading ? (
-              t('appearance.detecting')
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin size={13} aria-hidden />
-                  {geo?.city ?? t('appearance.unknown')}
-                  {geo?.country ? `، ${geo.country}` : ''}
-                </span>
-                <span className="inline-flex items-center gap-1 text-ink-400">
-                  <Globe2 size={13} aria-hidden />
-                  {geo?.timezone ?? '—'}
-                </span>
-                {geo?.latitude != null && (
-                  <span dir="ltr" className="text-ink-400">
-                    {geo.latitude.toFixed(2)}, {geo.longitude?.toFixed(2)}
-                  </span>
-                )}
-                <span className="text-ink-400">{t('common.source', { source: geo?.source ?? '—' })}</span>
-              </div>
-            )}
-            {weather?.current && (
-              <p className="mt-1.5 text-ink-400">
-                {Math.round(weather.current.temperature_c)}° — {t('appearance.sunrise', { time: weather.today.sunrise?.slice(11, 16) ?? '—' })} /{' '}
-                {t('appearance.sunset', { time: weather.today.sunset?.slice(11, 16) ?? '—' })}
-              </p>
-            )}
-          </div>
-
-          {editingLocation ? (
-            <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <input className="input" dir="ltr" placeholder="lat" value={coords.latitude} onChange={(e) => setCoords({ ...coords, latitude: e.target.value })} aria-label={t('a11y.lat')} />
-              <input className="input" dir="ltr" placeholder="lon" value={coords.longitude} onChange={(e) => setCoords({ ...coords, longitude: e.target.value })} aria-label={t('a11y.lon')} />
-              <input className="input" placeholder={t('appearance.cityOptional')} value={coords.city} onChange={(e) => setCoords({ ...coords, city: e.target.value })} aria-label={t('a11y.city')} />
-              <div className="flex gap-2 sm:col-span-3">
-                <button type="button" className="btn-primary" onClick={applyManual}>
-                  {t('appearance.applyLocation')}
-                </button>
-                <button type="button" className="btn-ghost" onClick={() => setEditingLocation(false)}>
-                  {t('appearance.cancel')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className="btn-soft" onClick={() => setEditingLocation(true)}>
-                {t('appearance.manualLocation')}
-              </button>
-              {geo?.source === 'manual' && (
-                <button type="button" className="btn-ghost" onClick={() => setManualCoordinates(null)}>
-                  {t('appearance.backToAuto')}
-                </button>
-              )}
-            </div>
-          )}
-        </Field>
       </div>
     </section>
   );

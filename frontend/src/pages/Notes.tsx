@@ -59,6 +59,9 @@ export default function Notes() {
   const [search, setSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [folderId, setFolderId] = useState('');
+  // Ticked rows for a bulk action (archive / move to a folder).
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkFolder, setBulkFolder] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('note'));
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -295,6 +298,45 @@ export default function Notes() {
   };
 
   const list = useMemo(() => notes.data ?? [], [notes.data]);
+
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allSelected = list.length > 0 && list.every((item) => selected.has(item.id));
+  const selectAll = () => setSelected(new Set(list.map((item) => item.id)));
+
+  // A ticked note that the filter or a refetch removed is not actionable.
+  useEffect(() => {
+    setSelected((current) => {
+      const visible = new Set(list.map((item) => item.id));
+      const next = new Set([...current].filter((id) => visible.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [list]);
+
+  const bulk = useMutation({
+    mutationFn: (payload: { action: 'delete' | 'folder' }) =>
+      post<{ affected: number }>('/notes/bulk', {
+        action: payload.action,
+        ids: [...selected],
+        ...(payload.action === 'folder' ? { folder_id: bulkFolder || null } : {}),
+      }),
+    onSuccess: (result, payload) => {
+      void queryClient.invalidateQueries();
+      setSelected(new Set());
+      notify(
+        payload.action === 'delete'
+          ? t('notes.bulkDeletedToast', { count: result.affected })
+          : t('notes.bulkMovedToast', { count: result.affected }),
+        'success',
+      );
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
   const note = detail.data;
 
   return (
@@ -414,42 +456,118 @@ export default function Notes() {
           ) : notes.isError ? (
             <ErrorState message={errorMessage(notes.error)} onRetry={() => void notes.refetch()} />
           ) : list.length ? (
-            list.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => selectNote(item.id)}
-                className={clsx('card w-full p-3 text-end transition hover:shadow-md', selectedId === item.id && 'ring-2 ring-primary-200')}
-                // The note's own label colour marks the row in the list.
-                style={edgeTint(labelColor(item.labels))}
-                type="button"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium">{item.title || t('notes.noTitle')}</p>
-                  {item.privacy_level === 'PRIVATE' && <Lock size={13} className="text-ink-400" />}
-                </div>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{item.content}</p>
-                {!!item.labels?.length && (
-                  <p className="mt-1 flex flex-wrap gap-1">
-                    {item.labels.slice(0, 3).map((label) => (
-                      <span
-                        key={label.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-1.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
-                      >
-                        {label.color && (
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: solid(label.color) ?? undefined }}
-                            aria-hidden
-                          />
-                        )}
-                        {label.name}
-                      </span>
-                    ))}
-                  </p>
+            <>
+              <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2">
+                <label className="flex items-center gap-2 text-xs text-ink-600">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-primary-500"
+                    checked={allSelected}
+                    ref={(node) => {
+                      if (node) node.indeterminate = selected.size > 0 && !allSelected;
+                    }}
+                    onChange={(event) => (event.target.checked ? selectAll() : setSelected(new Set()))}
+                    aria-label={t('notes.selectAll')}
+                    data-testid="notes-select-all"
+                  />
+                  {t('notes.selectAll')}
+                </label>
+
+                {selected.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-2" data-testid="notes-bulk-bar">
+                    <span className="text-xs font-medium text-ink-700">
+                      {t('notes.selectedCount', { count: selected.size })}
+                    </span>
+                    <select
+                      className="input h-8 max-w-[170px] py-1 text-xs"
+                      value={bulkFolder}
+                      onChange={(event) => setBulkFolder(event.target.value)}
+                      aria-label={t('notes.bulkFolder')}
+                      data-testid="notes-bulk-folder"
+                    >
+                      <option value="">{t('notes.noFolder')}</option>
+                      {(folders.data ?? []).map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="btn-soft px-2 py-1 text-xs"
+                      onClick={() => bulk.mutate({ action: 'folder' })}
+                      disabled={bulk.isPending}
+                      type="button"
+                      data-testid="notes-bulk-apply"
+                    >
+                      {t('notes.bulkApply')}
+                    </button>
+                    <button
+                      className="btn-danger px-2 py-1 text-xs"
+                      onClick={() => {
+                        if (window.confirm(t('notes.bulkDeleteConfirm', { count: selected.size }))) {
+                          bulk.mutate({ action: 'delete' });
+                        }
+                      }}
+                      disabled={bulk.isPending}
+                      type="button"
+                      data-testid="notes-bulk-delete"
+                    >
+                      <Trash2 size={14} /> {t('common.delete')}
+                    </button>
+                  </div>
                 )}
-                <p className="mt-1 text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
-              </button>
-            ))
+              </div>
+
+              {list.map((item) => (
+                <div
+                  key={item.id}
+                  className={clsx(
+                    'card flex items-start gap-2 p-3 transition hover:shadow-md',
+                    selectedId === item.id && 'ring-2 ring-primary-200',
+                    selected.has(item.id) && 'ring-1 ring-primary-300',
+                  )}
+                  // The note's own label colour marks the row in the list.
+                  style={edgeTint(labelColor(item.labels))}
+                  data-testid={`note-row-${item.id}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
+                    checked={selected.has(item.id)}
+                    onChange={() => toggle(item.id)}
+                    aria-label={t('notes.selectAria', { title: item.title || t('notes.noTitle') })}
+                    data-testid={`note-select-${item.id}`}
+                  />
+                  <button className="min-w-0 flex-1 text-end" onClick={() => selectNote(item.id)} type="button">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-medium">{item.title || t('notes.noTitle')}</p>
+                      {item.privacy_level === 'PRIVATE' && <Lock size={13} className="text-ink-400" />}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{item.content}</p>
+                    {!!item.labels?.length && (
+                      <p className="mt-1 flex flex-wrap gap-1">
+                        {item.labels.slice(0, 3).map((label) => (
+                          <span
+                            key={label.id}
+                            className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-1.5 text-[10px] text-ink-600 dark:border-white/20 dark:text-ink-600"
+                          >
+                            {label.color && (
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: solid(label.color) ?? undefined }}
+                                aria-hidden
+                              />
+                            )}
+                            {label.name}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                    <p className="mt-1 text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
+                  </button>
+                </div>
+              ))}
+            </>
           ) : (
             <EmptyState title={t('notes.firstNote')} hint={t('notes.firstNoteHint')} />
           )}

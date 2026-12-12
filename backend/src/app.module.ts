@@ -26,6 +26,7 @@ import { CaptureModule } from './capture/capture.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { GeoModule } from './geo/geo.module';
 import { WeatherModule } from './weather/weather.module';
+import { PlacesModule } from './places/places.module';
 import { RankingModule } from './ranking/ranking.module';
 import { AiModule } from './ai/ai.module';
 // P3.1 — Discovery Foundation + External Integration + Privacy/Audit
@@ -85,6 +86,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
     MetricsModule,
     GeoModule,
     WeatherModule,
+    PlacesModule,
     RankingModule,
     AiModule,
     // P3.1 — External Integration (Service Token, Webhook, Calendar Export)

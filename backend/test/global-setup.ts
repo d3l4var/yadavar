@@ -29,4 +29,13 @@ export default function globalSetup() {
   }
 
   process.env.DATABASE_URL = url;
+
+  // The throttler counts `/auth/*` per IP in Redis and the suite registers several
+  // accounts; a run that follows another within the same minute would start with
+  // the window half-spent and fail on a 429 that has nothing to do with the code.
+  try {
+    execFileSync('bash', ['-lc', "redis-cli --scan --pattern 'throttle:*' | xargs -r redis-cli del >/dev/null"], { env });
+  } catch {
+    /* no redis-cli on this host: the suite still runs, it just may inherit a window */
+  }
 }

@@ -42,6 +42,26 @@ export const TaskUpdateSchema = z.object({
   block_id: z.string().uuid().nullable().optional(),
 });
 
+/**
+ * Bulk operations on a selection.
+ *
+ * The list pages let the user tick rows and act on them at once; doing that as N
+ * single requests would be N round trips against a 100/min limit and would leave
+ * the selection half-applied when one of them failed. One statement per action,
+ * scoped by `user_id`, returns how many rows it actually touched — a foreign id
+ * in the selection is simply not affected, and the caller is told so.
+ */
+export const TaskBulkSchema = z
+  .object({
+    action: z.enum(['delete', 'status']),
+    ids: z.array(z.string().uuid()).min(1).max(100),
+    status: TaskStatus.optional(),
+  })
+  .refine((value) => value.action !== 'status' || !!value.status, {
+    message: 'status is required when action is "status"',
+    path: ['status'],
+  });
+
 export const ScheduleTaskSchema = z.object({
   calendar_id: z.string().uuid(),
   start_at: z.coerce.date(),
@@ -234,6 +254,31 @@ export class TasksService {
     });
     await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id);
     return this.get(userId, id);
+  }
+
+  /** Delete or re-status a selection in one statement. */
+  async bulk(userId: string, dto: z.infer<typeof TaskBulkSchema>) {
+    const ids = [...new Set(dto.ids)];
+    if (dto.action === 'delete') {
+      const { count } = await this.prisma.tasks.updateMany({
+        where: { id: { in: ids }, user_id: userId, deleted_at: null },
+        data: { deleted_at: new Date() },
+      });
+      return { action: 'delete' as const, requested: ids.length, affected: count };
+    }
+
+    const status = dto.status!;
+    const { count } = await this.prisma.tasks.updateMany({
+      where: { id: { in: ids }, user_id: userId, deleted_at: null },
+      data: {
+        status,
+        // Completing in bulk stamps the time; re-opening clears it. Per-task
+        // actual duration is not invented here — one task at a time still is the
+        // only place that measures it.
+        completed_at: status === 'COMPLETED' ? new Date() : null,
+      },
+    });
+    return { action: 'status' as const, status, requested: ids.length, affected: count };
   }
 
   async remove(userId: string, id: string) {

@@ -41,9 +41,13 @@ function storedUserLanguage(): Lang | null {
   try {
     const raw = localStorage.getItem('yadavar-auth');
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { state?: { user?: { preferences?: { language?: unknown } } } };
+    const parsed = JSON.parse(raw) as { state?: { user?: { locale?: unknown; preferences?: { language?: unknown } } } };
     const value = parsed?.state?.user?.preferences?.language;
-    return isLang(value) ? value : null;
+    if (isLang(value)) return value;
+    // An account always carries a locale; it is the honest fallback when the
+    // preference was never written (older accounts).
+    const locale = parsed?.state?.user?.locale;
+    return isLang(locale) ? locale : null;
   } catch {
     return null;
   }
@@ -51,7 +55,7 @@ function storedUserLanguage(): Lang | null {
 
 /**
  * Resolution order: localStorage (`yadavar.lang`) → user preference
- * (`preferences.language`, read from the persisted auth store) →
+ * (`preferences.language`, then the account's `locale`) →
  * navigator.language → 'fa'.
  */
 export function detectLanguage(): Lang {

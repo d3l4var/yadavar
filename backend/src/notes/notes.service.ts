@@ -28,6 +28,24 @@ export const NoteCreateSchema = z.object({
   block_id: z.string().uuid().nullable().optional(),
 });
 
+/**
+ * Bulk operations on a ticked selection: archive (the note equivalent of a
+ * delete — notes are soft-deleted via `archived_at`) or move to a folder in one
+ * statement. Scoped by `user_id`, so a foreign id in the selection is untouched
+ * and simply not counted.
+ */
+export const NoteBulkSchema = z
+  .object({
+    action: z.enum(['delete', 'folder']),
+    ids: z.array(z.string().uuid()).min(1).max(100),
+    /** `null` moves the selection out of any folder ("no folder"). */
+    folder_id: z.string().uuid().nullable().optional(),
+  })
+  .refine((value) => value.action !== 'folder' || value.folder_id !== undefined, {
+    message: 'folder_id is required when action is "folder" (use null for none)',
+    path: ['folder_id'],
+  });
+
 export const NoteUpdateSchema = z.object({
   title: z.string().trim().max(500).nullable().optional(),
   content: z.string().trim().min(1).optional(),
@@ -197,6 +215,30 @@ export class NotesService {
     });
     await this.labels.replaceMany(userId, dto.label_ids, 'NOTE', id);
     return this.get(userId, updated.id);
+  }
+
+  /** Archive or re-file a selection in one statement. */
+  async bulk(userId: string, dto: z.infer<typeof NoteBulkSchema>) {
+    const ids = [...new Set(dto.ids)];
+    if (dto.action === 'delete') {
+      const { count } = await this.prisma.notes.updateMany({
+        where: { id: { in: ids }, user_id: userId, archived_at: null },
+        data: { archived_at: new Date() },
+      });
+      return { action: 'delete' as const, requested: ids.length, affected: count };
+    }
+
+    const folderId = dto.folder_id ?? null;
+    if (folderId) {
+      // A folder from another account must not become a destination.
+      const folder = await this.prisma.note_folders.findFirst({ where: { id: folderId, user_id: userId } });
+      if (!folder) throw AppError.notFound('NoteFolder', folderId);
+    }
+    const { count } = await this.prisma.notes.updateMany({
+      where: { id: { in: ids }, user_id: userId, archived_at: null },
+      data: { folder_id: folderId },
+    });
+    return { action: 'folder' as const, folder_id: folderId, requested: ids.length, affected: count };
   }
 
   async remove(userId: string, id: string) {

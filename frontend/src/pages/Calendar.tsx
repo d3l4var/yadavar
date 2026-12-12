@@ -28,6 +28,7 @@ import EntryFields, { type EntryDraft } from '../components/EntryFields';
 import EntryDetailPanel from '../components/EntryDetailPanel';
 import { FIVE_NEUTRAL_COLORS, UNLABELED_COLOR } from '../lib/palette';
 import { chipTint, labelColor } from '../lib/color';
+import { useTheme } from '../theme/ThemeProvider';
 import {
   addDays,
   endOfDay,
@@ -112,6 +113,8 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
 
 export default function CalendarPage() {
   const { t } = useTranslation();
+  const { resolvedMode } = useTheme();
+  const isDark = resolvedMode === 'dark';
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
@@ -447,10 +450,25 @@ export default function CalendarPage() {
                   // a filled primary button fails in the winter blue (3.98:1).
                   className={clsx(
                     'mb-2 flex w-full items-baseline justify-between rounded-xl px-2 py-1 transition',
-                    isToday
-                      ? 'bg-primary-50 font-semibold text-primary-700 ring-1 ring-primary-200 dark:bg-primary-500/15 dark:text-primary-400 dark:ring-primary-500/30'
-                      : 'text-ink-500 hover:bg-ink-50 dark:hover:bg-white/5',
+                    !isToday && 'text-ink-500 hover:bg-ink-50 dark:hover:bg-white/5',
                   )}
+                  // Today's colours are inline, resolved through the very tokens
+                  // the test reads: a `text-primary-700 dark:text-primary-400`
+                  // pair has two winners when both match, and in dark mode with
+                  // `mode=auto` the OS preference can apply `dark:` while the
+                  // attribute stays `light` — the text and the assertion then
+                  // disagree. One `var()` per role, chosen by the theme state.
+                  style={
+                    isToday
+                      ? {
+                          backgroundColor: isDark
+                            ? 'rgb(var(--primary-500) / 0.15)'
+                            : 'rgb(var(--primary-50))',
+                          color: isDark ? 'rgb(var(--primary-400))' : 'rgb(var(--primary-700))',
+                          fontWeight: 600,
+                        }
+                      : undefined
+                  }
                   aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
                   data-testid={`cal-open-day-${dayKey(day)}`}
                   data-today={isToday ? 'true' : undefined}

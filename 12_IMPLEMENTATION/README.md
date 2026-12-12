@@ -8,12 +8,13 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۱۱ سرویس API، ۸۷ operation |
-| Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۹ صفحه |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۳۳ جدول، ۳۳ ENUM، ۸۸ ایندکس، ۱ View، ۱۰ تریگر، ۴۲ کلید خارجی، ۲۲۹ CHECK) |
-| تست | ۷۲ unit + ۲۴ e2e (PostgreSQL/Redis واقعی) + smoke سرتاسری با ۱۰۱ بررسی (هر ۸۷ عملیات) |
-| استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx |
-| CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۲۳ ماژول، ۱۴۱ مسیر (۱۲۱ در openapi، ۲۲ شکاف شناخته‌شدهٔ مستند) |
+| Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۹ صفحه، تقویم با ۵ نما، کشوی مطالعهٔ بلوک/رویداد |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۶۱ جدول، ۵۹ ENUM، ۱۰ مایگریشن) |
+| تست | ۵۱۴ unit + ۵۶ e2e (PostgreSQL/Redis واقعی) + ۸۱ Playwright + smoke با ۱۰۸ بررسی + ۱۰۴ پروب HTTP |
+| استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
+| پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
+| CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
 
 ---
 

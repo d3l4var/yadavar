@@ -202,6 +202,14 @@ describe('Yadavar API (e2e)', () => {
       expect(cleared.body.data.preferences.probe_key).toEqual({ keep: true });
     });
 
+    it('reports the version that is actually deployed', async () => {
+      // `/health` used to hardcode a version string and drifted for releases; the
+      // one number an operator trusts must come from the manifest.
+      const pkg = require('../package.json') as { version: string };
+      const res = await request(http).get('/health').expect(200);
+      expect(res.body.data.version).toBe(pkg.version);
+    });
+
     it('deletes a folder without deleting its notes', async () => {
       const folder = await request(http).post('/api/v1/notes/folders').set(auth()).send({ name: `پوشهٔ حذف ${Date.now()}` }).expect(201);
       const note = await request(http)

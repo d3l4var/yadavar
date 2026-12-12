@@ -18,6 +18,7 @@ import {
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { UuidParamsInterceptor } from '../common/http/uuid-params.interceptor';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { Scopes } from '../common/auth/scopes.decorator';
 
 const UPLOAD_DIR = process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -35,6 +36,7 @@ interface UploadedFile {
 export class NotesController {
   constructor(private readonly notes: NotesService) {}
 
+  @Scopes('notes.read')
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
     return this.notes.list(user.userId, q);

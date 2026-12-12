@@ -16,6 +16,15 @@ export class AppError extends Error {
     return new AppError('FORBIDDEN', message, 403);
   }
 
+  /**
+   * P3.4 — OAuth client/token failures. 401 with `WWW-Authenticate` semantics is
+   * what an OAuth client library expects; a 403 would make it retry instead of
+   * asking for a new token.
+   */
+  static unauthorized(message = 'Unauthorized') {
+    return new AppError('INVALID_CLIENT', message, 401);
+  }
+
   static validation(message: string, details?: Record<string, unknown>) {
     return new AppError('VALIDATION_ERROR', message, 400, details);
   }

@@ -12,11 +12,14 @@ import {
 } from './tasks.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { Scopes } from '../common/auth/scopes.decorator';
 
 @Controller('tasks')
 export class TasksController {
   constructor(private readonly tasks: TasksService) {}
 
+  // P3.4 — an OAuth app may read tasks only with the scope the user approved.
+  @Scopes('tasks.read')
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
     return this.tasks.list(user.userId, q);

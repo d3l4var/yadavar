@@ -8,13 +8,15 @@ import { ServiceTokenController } from './service-token.controller';
 import { ServiceTokenGuard } from './service-token.guard';
 import { WebhooksService } from './webhooks.service';
 import { WebhooksController } from './webhooks.controller';
+import { OAuthService } from './oauth/oauth.service';
+import { OAuthController } from './oauth/oauth.controller';
 
 @Module({
   imports: [PrismaModule, AuditModule, EventBusModule, CryptoModule],
-  providers: [ServiceTokenService, ServiceTokenGuard, WebhooksService],
-  controllers: [ServiceTokenController, WebhooksController],
+  providers: [ServiceTokenService, ServiceTokenGuard, WebhooksService, OAuthService],
+  controllers: [ServiceTokenController, WebhooksController, OAuthController],
   // WebhooksService is exported so domain services can dispatch without
   // importing the whole integrations module graph.
-  exports: [ServiceTokenService, ServiceTokenGuard, WebhooksService],
+  exports: [ServiceTokenService, ServiceTokenGuard, WebhooksService, OAuthService],
 })
 export class IntegrationsModule {}

@@ -5,6 +5,35 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [0.6.0] — 2026-12-12 — OAuth 2.0 (P3.4)
+
+### افزوده
+
+- **جریان کامل Authorization Code**: ثبت اپ (`POST /integrations/oauth/clients`)،
+  صفحهٔ تأیید (`GET/POST /oauth/authorize`)، تبادل کد به توکن (`POST /oauth/token`)
+  و ابطال (`POST /oauth/revoke`).
+- **scope در سطح مسیر اجرا می‌شود، نه فقط در توکن:** دکوراتور `@Scopes` روی
+  `GET /tasks` (`tasks.read`)، `GET /notes` (`notes.read`) و
+  `GET /calendar/entries` (`calendar.read`). توکنی که scope ندارد با 401 و
+  پیام «missing scope» رد می‌شود؛ نشست کاربر (JWT) همهٔ scopeها را دارد.
+- **کد یک‌بارمصرف و ۱۰ دقیقه‌ای**، refresh با rotation (توکن قبلی با تازه‌سازی
+  باطل می‌شود)، دسترسی یک‌ساعته و refresh سی‌روزه.
+- **redirect_uri دقیق تطبیق داده می‌شود** (نه پیشوندی) و scope درخواستی نمی‌تواند
+  از scope ثبت‌شدهٔ اپ فراتر برود؛ رد کاربر با `error=access_denied` برمی‌گردد.
+- **حذف اپ = ابطال فوری** همهٔ کدها و توکن‌هایش (CASCADE).
+
+### آزمون‌ها
+
+۵۳۹ unit (۱۱ تازه) · ۷۲ e2e (۵ تازه، شامل جریان کامل و اجرای scope) ·
+openapi ۱۵۶ مسیر.
+
+### باقی‌ماندهٔ P3.4
+
+- صفحهٔ ثبت اپ در رابط کاربری (فعلاً فقط API)
+- CalDAV server و همگام‌سازی دوطرفهٔ Google Calendar
+
+---
+
 ## [0.5.0] — 2026-12-12 — کنترل هر ماژول و داشبورد حریم خصوصی (P3.3)
 
 ### افزوده

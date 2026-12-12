@@ -2814,6 +2814,200 @@ paths:
         '200':
           description: ابطال شد
 
+  /oauth/scopes:
+    get:
+      tags: [Integrations]
+      summary: فهرست scopeهای OAuth (P3.4)
+      description: scopeهایی که یک اپ شخص ثالث می‌تواند درخواست کند.
+      operationId: listOAuthScopes
+      responses:
+        '200':
+          description: فهرست scopeها
+
+  /integrations/oauth/clients:
+    get:
+      tags: [Integrations]
+      summary: لیست اپ‌های OAuth ثبت‌شده (P3.4)
+      operationId: listOAuthClients
+      responses:
+        '200':
+          description: لیست اپ‌ها (بدون secret)
+    post:
+      tags: [Integrations]
+      summary: ثبت اپ OAuth (P3.4)
+      description: |
+        `client_secret` فقط یک‌بار برگردانده می‌شود و در سرور به‌صورت هش
+        SHA-256 ذخیره می‌گردد. `redirect_uris` دقیق تطبیق داده می‌شود — تطبیق
+        پیشوندی همان در باز برای open redirect است.
+      operationId: createOAuthClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, redirect_uris, scopes]
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                redirect_uris:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: uri
+                scopes:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    enum: [tasks.read, tasks.write, calendar.read, calendar.write, notes.read, planning.read]
+      responses:
+        '201':
+          description: ثبت شد (شامل client_secret، تنها بار)
+
+  /integrations/oauth/clients/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Integrations]
+      summary: حذف اپ OAuth (P3.4)
+      description: کدها و توکن‌های آن اپ نیز حذف می‌شوند؛ دسترسی فوراً قطع می‌شود.
+      operationId: deleteOAuthClient
+      responses:
+        '200':
+          description: حذف شد
+        '404':
+          description: پیدا نشد
+
+  /oauth/authorize:
+    get:
+      tags: [Integrations]
+      summary: اطلاعات صفحهٔ تأیید (P3.4)
+      description: نام اپ و scopeهای درخواستی؛ هیچ کدی صادر نمی‌شود.
+      operationId: describeOAuthAuthorization
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: redirect_uri
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: اطلاعات تأیید
+        '400':
+          description: redirect_uri ثبت نشده یا scope غیرمجاز
+    post:
+      tags: [Integrations]
+      summary: تأیید یا رد دسترسی (P3.4)
+      description: |
+        با `approve: true` یک code یک‌بارمصرف (۱۰ دقیقه) صادر می‌شود؛ با
+        `approve: false` به آدرس بازگشت با `error=access_denied` برگردانده
+        می‌شود.
+      operationId: approveOAuthAuthorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, redirect_uri, approve]
+              properties:
+                client_id:
+                  type: string
+                redirect_uri:
+                  type: string
+                  format: uri
+                scope:
+                  type: string
+                state:
+                  type: string
+                  maxLength: 200
+                approve:
+                  type: boolean
+      responses:
+        '201':
+          description: نتیجه (redirect_url و code)
+
+  /oauth/token:
+    post:
+      tags: [Integrations]
+      summary: تبادل code یا refresh به توکن (P3.4)
+      description: |
+        `grant_type=authorization_code` یا `grant_type=refresh_token`.
+        refresh توکن قبلی را باطل می‌کند (rotation) تا توکن لو‌رفته پس از
+        تازه‌سازی بی‌فایده شود. دسترسی یک ساعت، refresh سی روز.
+      operationId: exchangeOAuthToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [authorization_code, refresh_token]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                code:
+                  type: string
+                redirect_uri:
+                  type: string
+                  format: uri
+                refresh_token:
+                  type: string
+      responses:
+        '201':
+          description: توکن‌ها
+        '401':
+          description: کلاینت نامعتبر، code مصرف‌شده/منقضی، یا توکن باطل
+
+  /oauth/revoke:
+    post:
+      tags: [Integrations]
+      summary: ابطال توکن (P3.4)
+      description: ابطال توکن ناشناخته هم موفق گزارش می‌شود (RFC 7009).
+      operationId: revokeOAuthToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, client_secret, token]
+              properties:
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                token:
+                  type: string
+      responses:
+        '201':
+          description: ابطال شد
+
   /integrations/webhooks/events:
     get:
       tags: [Integrations]

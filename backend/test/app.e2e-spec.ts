@@ -1279,4 +1279,116 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('OAuth 2.0 authorization code (P3.4)', () => {
+    const redirect = 'https://app.example/callback';
+    let clientId = '';
+    let clientSecret = '';
+    let clientRowId = '';
+
+    it('registers a client and shows the secret exactly once', async () => {
+      const res = await request(http)
+        .post('/api/v1/integrations/oauth/clients')
+        .set(auth())
+        .send({ name: 'Test App', redirect_uris: [redirect], scopes: ['tasks.read'] })
+        .expect(201);
+
+      clientId = res.body.data.client_id;
+      clientSecret = res.body.data.client_secret;
+      clientRowId = res.body.data.id;
+      expect(clientId).toMatch(/^ydv_client_/);
+      expect(clientSecret).toMatch(/^ydv_secret_/);
+
+      const listed = await request(http).get('/api/v1/integrations/oauth/clients').set(auth()).expect(200);
+      expect(JSON.stringify(listed.body)).not.toContain(clientSecret);
+    });
+
+    it('describes the consent screen without issuing anything', async () => {
+      const res = await request(http)
+        .get(`/api/v1/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirect)}`)
+        .set(auth())
+        .expect(200);
+      expect(res.body.data.client.name).toBe('Test App');
+      expect(res.body.data.requested_scopes).toEqual(['tasks.read']);
+    });
+
+    it('refuses an unregistered redirect_uri', async () => {
+      await request(http)
+        .post('/api/v1/oauth/authorize')
+        .set(auth())
+        .send({ client_id: clientId, redirect_uri: 'https://evil.example/callback', approve: true })
+        .expect(400);
+    });
+
+    it('walks the flow: code, token, and an API call that the scope allows', async () => {
+      const authorized = await request(http)
+        .post('/api/v1/oauth/authorize')
+        .set(auth())
+        .send({ client_id: clientId, redirect_uri: redirect, approve: true, state: 'st-1' })
+        .expect(201);
+      const code = authorized.body.data.code as string;
+      expect(code).toMatch(/^ydv_code_/);
+      expect(authorized.body.data.redirect_url).toContain('state=st-1');
+
+      const token = await request(http)
+        .post('/api/v1/oauth/token')
+        .send({ grant_type: 'authorization_code', client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirect })
+        .expect(201);
+      const accessToken = token.body.data.access_token as string;
+      expect(token.body.data.token_type).toBe('Bearer');
+      expect(token.body.data.scope).toBe('tasks.read');
+
+      // The app can read tasks...
+      const tasks = await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${accessToken}` }).expect(200);
+      expect(Array.isArray(tasks.body.data)).toBe(true);
+
+      // ...and nothing it did not ask for.
+      const calendar = await request(http)
+        .get('/api/v1/calendar/entries')
+        .set({ Authorization: `Bearer ${accessToken}` })
+        .expect(401);
+      expect(calendar.body.error.message).toMatch(/missing scope/i);
+
+      // A code is single-use.
+      await request(http)
+        .post('/api/v1/oauth/token')
+        .send({ grant_type: 'authorization_code', client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirect })
+        .expect(401);
+
+      // Refresh rotates the pair: the old access token stops working.
+      const refreshed = await request(http)
+        .post('/api/v1/oauth/token')
+        .send({ grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: token.body.data.refresh_token })
+        .expect(201);
+      await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${accessToken}` }).expect(401);
+
+      const fresh = refreshed.body.data.access_token as string;
+      await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${fresh}` }).expect(200);
+
+      // Revoking ends it.
+      await request(http)
+        .post('/api/v1/oauth/revoke')
+        .send({ client_id: clientId, client_secret: clientSecret, token: fresh })
+        .expect(201);
+      await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${fresh}` }).expect(401);
+    });
+
+    it('deleting the client revokes everything it held', async () => {
+      const authorized = await request(http)
+        .post('/api/v1/oauth/authorize')
+        .set(auth())
+        .send({ client_id: clientId, redirect_uri: redirect, approve: true })
+        .expect(201);
+      const token = await request(http)
+        .post('/api/v1/oauth/token')
+        .send({ grant_type: 'authorization_code', client_id: clientId, client_secret: clientSecret, code: authorized.body.data.code })
+        .expect(201);
+      const accessToken = token.body.data.access_token as string;
+      await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${accessToken}` }).expect(200);
+
+      await request(http).delete(`/api/v1/integrations/oauth/clients/${clientRowId}`).set(auth()).expect(200);
+      await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${accessToken}` }).expect(401);
+    });
+  });
+
 });

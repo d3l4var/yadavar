@@ -11,6 +11,7 @@ import {
 } from './calendar.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { Scopes } from '../common/auth/scopes.decorator';
 import { AppError } from '../common/http/app-error';
 
 @Controller('calendar')
@@ -32,6 +33,7 @@ export class CalendarController {
     return this.calendar.summary(user.userId, q);
   }
 
+  @Scopes('calendar.read')
   @Get('entries')
   entries(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
     return this.calendar.listEntries(user.userId, q);

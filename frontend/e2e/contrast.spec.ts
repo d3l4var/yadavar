@@ -12,6 +12,14 @@ const ROUTES = ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/pl
 test('every route meets WCAG AA contrast in light and dark mode', async ({ page }) => {
   const violations: Array<{ theme: string; route: string; ratio: number; text: string; fg: string; bg: string }> = [];
 
+  // Switching the theme here writes the choice to the account's preferences, so
+  // the last theme clicked is the one every later spec inherits. Remember the
+  // starting mode and put it back: a suite where one test silently repaints the
+  // account for the next one is how "today" started failing in dark mode only.
+  await page.goto('/settings');
+  const startedIn = (await page.locator('html').getAttribute('data-theme')) ?? 'light';
+
+  try {
   for (const theme of ['light', 'dark'] as const) {
     await page.goto('/settings');
     await page.getByRole('button', { name: theme === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
@@ -65,6 +73,12 @@ test('every route meets WCAG AA contrast in light and dark mode', async ({ page 
 
       for (const item of found) violations.push({ theme, route, ...item });
     }
+  }
+
+  } finally {
+    await page.goto('/settings');
+    await page.getByRole('button', { name: startedIn === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', startedIn);
   }
 
   const report = violations.map((v) => `[${v.theme}] ${v.route} ${v.ratio}:1 "${v.text}" ${v.fg} on ${v.bg}`).join('\n');

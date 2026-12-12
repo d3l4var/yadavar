@@ -232,30 +232,48 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
   const chip = page.locator('[data-today="true"]');
   await expect(chip).toBeVisible({ timeout: 15_000 });
 
-  // Accent-on-tint: a tinted background and the accent as text, whichever season
-  // the theme resolved to. A filled primary button was rejected by the contrast
-  // gate (white on the winter blue is 3.98:1).
-  const colours = await chip.evaluate((element) => {
-    const style = getComputedStyle(element);
-    const root = getComputedStyle(document.documentElement);
-    return {
-      background: style.backgroundColor,
-      colour: style.color,
-      accentLight: root.getPropertyValue('--primary-700').trim(),
-      accentDark: root.getPropertyValue('--primary-400').trim(),
-    };
-  });
-  const toRgb = (token: string) => `rgb(${token.split(/\s+/).map(Number).join(', ')})`;
-  expect(colours.background).not.toBe('rgba(0, 0, 0, 0)');
-  expect([toRgb(colours.accentLight), toRgb(colours.accentDark)]).toContain(colours.colour);
-
-  // Curved, and set in a weight that reads at 11–12px in both modes.
   const shape = await chip.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { radius: parseFloat(style.borderTopLeftRadius), weight: Number(style.fontWeight) };
+    const parse = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
+    const bgOf = (node: Element | null): number[] => {
+      let current: Element | null = node;
+      while (current) {
+        const parts = parse(getComputedStyle(current).backgroundColor);
+        if (parts.length >= 3 && (parts[3] ?? 1) > 0.5) return parts.slice(0, 3);
+        current = current.parentElement;
+      }
+      return [255, 255, 255];
+    };
+    const fg = parse(style.color);
+    const own = parse(style.backgroundColor);
+    const alpha = own[3] ?? 1;
+    const under = bgOf(element.parentElement);
+    // The tint is translucent in dark mode; composite it over what is behind it
+    // before measuring, or the ratio is measured against nothing.
+    const bg = [0, 1, 2].map((i) => own[i] * alpha + under[i] * (1 - alpha));
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const l1 = lum(fg);
+    const l2 = lum(bg);
+    return {
+      radius: parseFloat(style.borderTopLeftRadius),
+      weight: Number(style.fontWeight),
+      tinted: alpha > 0,
+      contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+    };
   });
-  expect(shape.radius, 'the today button must be rounded').toBeGreaterThanOrEqual(8);
-  expect(shape.weight, 'the today button must be semibold or heavier').toBeGreaterThanOrEqual(600);
+
+  // A tinted, curved header set in a weight that reads at 11–12px…
+  expect(shape.tinted, 'the today header must be tinted').toBe(true);
+  expect(shape.radius, 'the today header must be rounded').toBeGreaterThanOrEqual(8);
+  expect(shape.weight, 'the today header must be semibold or heavier').toBeGreaterThanOrEqual(600);
+  // …and readable in whichever mode the account is in (light or dark).
+  expect(shape.contrast, 'today must clear AA against its own tint').toBeGreaterThanOrEqual(4.5);
 
   // The cell itself keeps no "today" ring: the ring belongs to the all-day plan.
   const cell = page.locator('[data-testid^="cal-week-day-"]').filter({ has: chip });

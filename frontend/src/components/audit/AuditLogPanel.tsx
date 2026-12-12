@@ -68,23 +68,23 @@ export function AuditLogPanel() {
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🔍</span>
-          <span className="font-medium ml-1">{summary.discovered}</span>
-          <span className="text-ink-500 mr-1"> {t('auditLog.discovered', { count: summary.discovered })}</span>
+          <span className="font-medium ms-1">{summary.discovered}</span>
+          <span className="text-ink-500 me-1"> {t('auditLog.discovered', { count: summary.discovered })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">✅</span>
-          <span className="font-medium ml-1">{summary.accepted}</span>
-          <span className="text-ink-500 mr-1"> {t('auditLog.accepted', { count: summary.accepted })}</span>
+          <span className="font-medium ms-1">{summary.accepted}</span>
+          <span className="text-ink-500 me-1"> {t('auditLog.accepted', { count: summary.accepted })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🤖</span>
-          <span className="font-medium ml-1">{summary.analyzed}</span>
-          <span className="text-ink-500 mr-1"> {t('auditLog.analyzed', { count: summary.analyzed })}</span>
+          <span className="font-medium ms-1">{summary.analyzed}</span>
+          <span className="text-ink-500 me-1"> {t('auditLog.analyzed', { count: summary.analyzed })}</span>
         </div>
         <div className="rounded border border-ink-200 dark:border-ink-700 p-2">
           <span className="text-ink-400">🚫</span>
-          <span className="font-medium ml-1">{summary.denied}</span>
-          <span className="text-ink-500 mr-1"> {t('auditLog.denied', { count: summary.denied })}</span>
+          <span className="font-medium ms-1">{summary.denied}</span>
+          <span className="text-ink-500 me-1"> {t('auditLog.denied', { count: summary.denied })}</span>
         </div>
       </div>
 

@@ -226,7 +226,7 @@ export default function CalendarPage() {
       key={`${entry.id}-${dayKey ?? ''}`}
       onClick={() => openEdit(entry)}
       className={clsx(
-        'w-full rounded-lg border p-2 text-right text-[11px] leading-5 transition hover:shadow-sm',
+        'w-full rounded-lg border p-2 text-end text-[11px] leading-5 transition hover:shadow-sm',
         // Light tints in light mode, translucent tints in dark mode — a solid
         // emerald-50 chip would swallow the near-white dark-mode text.
         entry.entry_type === 'FIXED_COMMITMENT' && 'border-primary-100 bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/15',

@@ -8,6 +8,10 @@ import { expect, test } from '@playwright/test';
  * or `NaN` leaking into the DOM, no horizontal overflow at 375px, and a visible
  * primary heading. Those are the defects a user notices immediately and no
  * feature test catches.
+ *
+ * Every page runs in **both** languages. The app is RTL by default, so an
+ * LTR-only class (`mr-4`, `text-right`) looks correct in Persian and wrong in
+ * English — running the same assertions in `en` is what catches it.
  */
 
 const PAGES: Array<{ path: string; name: string }> = [
@@ -21,6 +25,11 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/settings', name: 'settings' },
 ];
 
+const LANGS = [
+  { code: 'fa', dir: 'rtl' },
+  { code: 'en', dir: 'ltr' },
+] as const;
+
 /** Console noise that is not an app defect. */
 const IGNORED = [
   /favicon/i,
@@ -32,44 +41,73 @@ const IGNORED = [
   /status of 429/i,
 ];
 
-for (const page of PAGES) {
-  test(`${page.name}: renders clean at 375px`, async ({ page: browserPage }) => {
-    const errors: string[] = [];
-    browserPage.on('console', (message) => {
-      if (message.type() !== 'error') return;
-      const text = message.text();
-      if (IGNORED.some((pattern) => pattern.test(text))) return;
-      errors.push(text);
+for (const lang of LANGS) {
+  for (const page of PAGES) {
+    test(`${page.name} [${lang.code}]: renders clean at 375px`, async ({ page: browserPage }) => {
+      const errors: string[] = [];
+      browserPage.on('console', (message) => {
+        if (message.type() !== 'error') return;
+        const text = message.text();
+        if (IGNORED.some((pattern) => pattern.test(text))) return;
+        errors.push(text);
+      });
+      browserPage.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+
+      await browserPage.addInitScript((code) => {
+        localStorage.setItem('yadavar.lang', code);
+      }, lang.code);
+
+      await browserPage.setViewportSize({ width: 375, height: 800 });
+      await browserPage.goto(page.path);
+      await expect(browserPage.locator('main')).toBeVisible({ timeout: 15_000 });
+      await browserPage.waitForTimeout(800);
+
+      const body = await browserPage.locator('body').innerText();
+
+      // 1. The document direction follows the language.
+      expect(await browserPage.locator('html').getAttribute('dir')).toBe(lang.dir);
+      expect(await browserPage.locator('html').getAttribute('lang')).toBe(lang.code);
+
+      // 2. No console or runtime errors.
+      expect(errors, `console errors on ${page.path} (${lang.code})`).toEqual([]);
+
+      // 3. No untranslated keys: the locale files are flat, so a missing key
+      //    renders as `namespace.key` and is impossible to miss.
+      const rawKeys = body.match(
+        /\b(calendar|tasks|notes|events|labels|planning|settings|ai|auth|common|errors|nextAction|auditLog|suggested|discovery)\.[a-zA-Z][a-zA-Z0-9.]*/g,
+      );
+      expect(rawKeys, `raw i18n keys on ${page.path} (${lang.code}): ${rawKeys?.slice(0, 5).join(', ')}`).toBeNull();
+
+      // 4. No leaked JS values.
+      expect(body, `undefined/NaN leaked on ${page.path} (${lang.code})`).not.toMatch(/\b(undefined|NaN|null)\b/);
+
+      // 5. No horizontal overflow at phone width — the check that catches an
+      //    LTR-only margin in an RTL layout and vice versa.
+      const overflow = await browserPage.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `horizontal overflow on ${page.path} (${lang.code})`).toBeLessThanOrEqual(2);
+
+      // 6. The page has content, not a blank shell.
+      expect(body.trim().length, `empty page ${page.path} (${lang.code})`).toBeGreaterThan(40);
+
+      // 7. No physical-direction utilities in the rendered tree. `mr-4` /
+      //    `text-right` are correct in RTL and mirrored in LTR, so they look
+      //    fine in Persian and wrong in English. Logical utilities (`me-4`,
+      //    `text-end`) are correct in both.
+      const physical = await browserPage.evaluate(() => {
+        const offenders: string[] = [];
+        for (const element of Array.from(document.querySelectorAll('[class]'))) {
+          const classes = element.getAttribute('class') ?? '';
+          if (/\b(?:mr|ml|pr|pl)-\d/.test(classes) || /\btext-(?:right|left)\b/.test(classes)) {
+            offenders.push(`${element.tagName.toLowerCase()}.${classes.slice(0, 60)}`);
+          }
+        }
+        return offenders.slice(0, 5);
+      });
+      expect(physical, `physical direction classes on ${page.path} (${lang.code})`).toEqual([]);
     });
-    browserPage.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-
-    await browserPage.setViewportSize({ width: 375, height: 800 });
-    await browserPage.goto(page.path);
-    await expect(browserPage.locator('main')).toBeVisible({ timeout: 15_000 });
-    await browserPage.waitForTimeout(800);
-
-    const body = await browserPage.locator('body').innerText();
-
-    // 1. No console or runtime errors.
-    expect(errors, `console errors on ${page.path}`).toEqual([]);
-
-    // 2. No untranslated keys: the locale files are flat, so a missing key
-    //    renders as `namespace.key` and is impossible to miss.
-    const rawKeys = body.match(/\b(calendar|tasks|notes|events|labels|planning|settings|ai|auth|common|errors)\.[a-zA-Z][a-zA-Z0-9.]*/g);
-    expect(rawKeys, `raw i18n keys on ${page.path}: ${rawKeys?.slice(0, 5).join(', ')}`).toBeNull();
-
-    // 3. No leaked JS values.
-    expect(body, `undefined/NaN leaked on ${page.path}`).not.toMatch(/\b(undefined|NaN|null)\b/);
-
-    // 4. No horizontal overflow at phone width.
-    const overflow = await browserPage.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, `horizontal overflow on ${page.path}`).toBeLessThanOrEqual(2);
-
-    // 5. The page has a heading or a primary landmark, not a blank shell.
-    expect(body.trim().length, `empty page ${page.path}`).toBeGreaterThan(40);
-  });
+  }
 }
 
 test('the AI settings card and the audit panel are reachable and honest', async ({ page }) => {
@@ -86,4 +124,18 @@ test('the AI settings card and the audit panel are reachable and honest', async 
     await expect(audit).toContainText(/هوش مصنوعی|ممیزی|دسترسی/);
     await expect(audit).not.toContainText(/\b(title|subtitle|recentActivity|noActivity)\b/);
   }
+});
+
+test('Escape closes the task drawer without leaving the page', async ({ page }) => {
+  await page.goto('/tasks');
+  const row = page.locator('main li p').first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.click();
+
+  // The drawer is a dialog; Escape must close it — a keyboard user has no other
+  // way out of a modal that traps focus.
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.first()).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
 });

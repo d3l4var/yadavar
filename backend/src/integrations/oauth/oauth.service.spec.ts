@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { OAuthService, ACCESS_TTL_MS, CODE_TTL_MS } from './oauth.service';
+import { OAuthService, ACCESS_TTL_MS, CODE_TTL_MS, type OAuthScope } from './oauth.service';
 
 /**
  * OAuth is the one place where a bug means "someone else's app can read your
@@ -100,7 +100,7 @@ describe('OAuthService — clients', () => {
 });
 
 describe('OAuthService — authorize', () => {
-  async function setup(scopes: string[] = ['tasks.read']) {
+  async function setup(scopes: OAuthScope[] = ['tasks.read']) {
     const ctx = service();
     const client = await ctx.oauth.registerClient(USER, { name: 'App', redirect_uris: ['https://app.example/cb'], scopes });
     return { ...ctx, client };
@@ -137,7 +137,7 @@ describe('OAuthService — authorize', () => {
 });
 
 describe('OAuthService — token', () => {
-  async function issued(scopes: string[] = ['tasks.read']) {
+  async function issued(scopes: OAuthScope[] = ['tasks.read']) {
     const ctx = service();
     const client = await ctx.oauth.registerClient(USER, { name: 'App', redirect_uris: ['https://app.example/cb'], scopes });
     const auth = await ctx.oauth.authorize(USER, { client_id: client.client_id, redirect_uri: 'https://app.example/cb', approve: true });

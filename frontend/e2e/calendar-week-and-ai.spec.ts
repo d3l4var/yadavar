@@ -11,6 +11,25 @@ import { expect, test } from '@playwright/test';
 
 const API = `${process.env.BASE_URL ?? 'http://127.0.0.1'}/api/v1`;
 
+/** The UTC instant of local midnight *today* in `tz`. */
+function localMidnightUtc(tz: string): Date {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)!.value);
+  const offsetMs =
+    Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second')) - now.getTime();
+  return new Date(Date.UTC(get('year'), get('month') - 1, get('day'), 0, 0, 0) - offsetMs);
+}
+
 /** Local YYYY-MM-DD — `toISOString()` shifts the day in Tehran. */
 const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -28,8 +47,12 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   const calendars = await (await request.get(`${API}/calendar/calendars`, { headers: auth })).json();
   const calendarId = calendars.data[0].id;
 
+  // The entry must cover exactly one *local* day: a UTC 00:00–23:59 span
+  // overlaps two days in Tehran, and the ring correctly follows the block onto
+  // both — which is not what this test is about.
+  const me = await (await request.get(`${API}/users/me`, { headers: auth })).json();
   const today = new Date();
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
+  const start = localMidnightUtc(me.data.timezone);
   const end = new Date(start.getTime() + 24 * 3600 * 1000 - 1000);
   const title = `برنامه تمام‌روز ${Date.now()}`;
 
@@ -64,12 +87,16 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     const cell = page.getByTestId(`cal-week-day-${dayKey(today)}`);
     await expect(cell).toBeVisible({ timeout: 15_000 });
 
-    // The ring is permanent — the same shape as the "today" ring — and its
-    // colour is the plan's own label colour, with no hover involved.
+    // The ring is permanent and its colour is the plan's own label colour, with
+    // no hover involved.
     expect(await cell.getAttribute('data-all-day-color')).toBe('#C0392B');
     const ring = await cell.evaluate((element) => getComputedStyle(element).boxShadow);
     expect(ring).toContain('rgb(192, 57, 43)');
     expect(ring).toContain('2px');
+
+    // Today is the same cell, and it carries the palette chip instead of a ring
+    // of its own — the two signals are independent.
+    await expect(cell.getByTestId('cal-today-chip')).toBeVisible();
 
     // Every day in the week is a button that opens the day view.
     const openDay = page.getByTestId(`cal-open-day-${dayKey(today)}`);
@@ -136,4 +163,34 @@ test('opening an entry inside a day cell edits it instead of navigating', async 
   // The edit dialog opens; the view does not switch to the day.
   await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('today is a palette chip in the header, not a ring around the cell', async ({ page }) => {
+  await page.goto('/calendar');
+  await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+
+  const chip = page.getByTestId('cal-today-chip');
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+
+  // The chip is the palette's accent-on-tint: a tinted background and the accent
+  // as text, whichever season the theme resolved to. A filled primary chip was
+  // rejected by the contrast gate (white on the winter blue is 3.98:1).
+  const colours = await chip.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const root = getComputedStyle(document.documentElement);
+    return {
+      background: style.backgroundColor,
+      colour: style.color,
+      accentLight: root.getPropertyValue('--primary-700').trim(),
+      accentDark: root.getPropertyValue('--primary-400').trim(),
+    };
+  });
+  const toRgb = (token: string) => `rgb(${token.split(/\s+/).map(Number).join(', ')})`;
+  expect(colours.background).not.toBe('rgba(0, 0, 0, 0)');
+  expect([toRgb(colours.accentLight), toRgb(colours.accentDark)]).toContain(colours.colour);
+
+  // The cell itself keeps no "today" ring: the ring belongs to the all-day plan.
+  const cell = page.locator('[data-testid^="cal-week-day-"]').filter({ has: chip });
+  const shadow = await cell.evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(shadow).not.toContain('0 0 0 2px');
 });

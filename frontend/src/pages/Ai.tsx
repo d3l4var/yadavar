@@ -1,8 +1,11 @@
 import { lazy, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FileText, ListChecks, ShieldCheck, Sparkles } from 'lucide-react';
 import { LoadingBlock, PageHeader } from '../components/ui';
+import { get } from '../lib/api';
 import AiSettingsCard from '../components/AiSettingsCard';
+import AiWorkbench from '../components/ai/AiWorkbench';
 
 /**
  * The AI surface.
@@ -19,6 +22,8 @@ const AuditLogPanel = lazy(() =>
 
 export default function Ai() {
   const { t } = useTranslation();
+  const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<{ enabled: boolean }>('/ai/settings') });
+  const enabled = settings.data?.enabled === true;
 
   const capabilities = [
     { icon: FileText, titleKey: 'ai.capSummarize', hintKey: 'ai.capSummarizeHint' },
@@ -32,6 +37,8 @@ export default function Ai() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0 space-y-4">
+          <AiWorkbench enabled={enabled} />
+
           <div className="card p-5">
             <h2 className="section-title mb-3">{t('ai.whatItDoes')}</h2>
             <ul className="space-y-3">

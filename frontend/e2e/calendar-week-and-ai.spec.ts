@@ -109,7 +109,7 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   }
 });
 
-test('the AI has its own page with consent, capabilities and the trail', async ({ page }) => {
+test('the AI page is a workbench, and Settings does not duplicate it', async ({ page }) => {
   await page.goto('/ai');
 
   await expect(page.getByRole('heading', { name: /هوش مصنوعی/ }).first()).toBeVisible({ timeout: 15_000 });
@@ -119,6 +119,40 @@ test('the AI has its own page with consent, capabilities and the trail', async (
   await expect(page.getByText(/خلاصهٔ یادداشت/)).toBeVisible();
   // And the trail of what it has actually seen.
   await expect(page.getByTestId('audit-log-panel')).toBeVisible({ timeout: 15_000 });
+
+  // Settings points here instead of holding a second copy.
+  await page.goto('/settings');
+  await expect(page.getByTestId('ai-settings')).toHaveCount(0);
+  await expect(page.getByTestId('audit-log-panel')).toHaveCount(0);
+  await expect(page.getByTestId('settings-ai-link')).toBeVisible();
+});
+
+test('the workbench runs an analysis from the AI page', async ({ page, request }) => {
+  // Consent defaults to off, and CI seeds a fresh demo account — the picker only
+  // exists once analysis is allowed. Turn it on for this test and put it back.
+  const auth = await demoAuth(request);
+  const before = await (await request.get(`${API}/ai/settings`, { headers: auth })).json();
+  await request.patch(`${API}/ai/settings`, { headers: auth, data: { enabled: true } });
+
+  try {
+    await page.goto('/ai');
+    await expect(page.getByTestId('ai-workbench')).toBeVisible({ timeout: 15_000 });
+
+    const select = page.getByTestId('ai-note-select');
+    await expect(select).toBeVisible({ timeout: 15_000 });
+    const options = await select.locator('option').count();
+    test.skip(options < 2, 'the demo account has no notes to analyse');
+    await select.selectOption({ index: 1 });
+
+    await page.getByTestId('ai-type-SUMMARY').click();
+    await page.getByTestId('ai-run').click();
+
+    const result = page.getByTestId('ai-result');
+    await expect(result).toBeVisible({ timeout: 20_000 });
+    await expect(result).toContainText(/اطمینان/);
+  } finally {
+    await request.patch(`${API}/ai/settings`, { headers: auth, data: { enabled: before.data.enabled } });
+  }
 });
 
 test('the AI page is reachable from the navigation', async ({ page }) => {

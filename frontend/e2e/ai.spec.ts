@@ -64,8 +64,8 @@ test.describe('ai', () => {
     await expect(page.getByTestId('note-ai')).toContainText('اجازهٔ هوش مصنوعی');
     await expect(page.getByTestId('analyze-note')).toHaveCount(0);
 
-    // Turning it on is one click in Settings.
-    await page.goto('/settings');
+    // Turning it on is one click on the AI page — the single home for consent.
+    await page.goto('/ai');
     const consent = page.getByTestId('ai-consent');
     await expect(consent).toBeVisible({ timeout: 20_000 });
     await expect(consent).not.toBeChecked();

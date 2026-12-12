@@ -111,7 +111,8 @@ for (const lang of LANGS) {
 }
 
 test('the AI settings card and the audit panel are reachable and honest', async ({ page }) => {
-  await page.goto('/settings');
+  // Both live on the AI page; Settings only links to it (one home per setting).
+  await page.goto('/ai');
   const card = page.getByTestId('ai-provider');
   await expect(card).toBeVisible({ timeout: 15_000 });
   // The card must name the provider the registry reports, not a placeholder.

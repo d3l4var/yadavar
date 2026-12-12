@@ -369,6 +369,8 @@ const en = {
     name: 'Name',
     family: 'Family',
     color: 'Color',
+    colorHint: 'Five neutral colours are reserved for unlabelled items and cannot be used by a label.',
+    reservedColor: 'That colour is reserved for unlabelled items. Pick another one.',
     labelTitle: 'Label: {{name}}',
     addEntity: 'Add entity',
     entity: 'Entity',

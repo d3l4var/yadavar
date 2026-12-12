@@ -17,6 +17,8 @@ import { registerAccount } from './register';
 const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
 const PASSWORD = 'E2eEntryPages123!';
 const LABEL_COLOR = '#FF7A59';
+/** The five neutral colours reserved for unlabelled items. */
+const NEUTRALS = ['#374151', '#4B5563', '#6B7280', '#78716C', '#64748B'];
 
 interface Session {
   token: string;
@@ -145,31 +147,38 @@ test.describe('block and event pages', () => {
     await expect(chip.getByTestId('cal-entry-notes')).toContainText('1');
   });
 
-  test('clicking a chip opens the block page, which lists its items and can edit', async ({ page, request }) => {
+  test('clicking a chip opens the block in a drawer, which lists its items and can edit', async ({ page, request }) => {
     const stamp = Date.now();
     const block = await createBlock(request, current.token, `بلوک مطالعه ${stamp}`);
     const task = await createTask(request, current.token, `کار متصل ${stamp}`);
     await attach(request, current.token, block.id, 'TASK', task.id);
 
     await page.goto('/calendar');
+    await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId(`cal-entry-${block.id}`).click();
 
-    // Its own page, not the edit dialog and not the day view.
-    await expect(page).toHaveURL(new RegExp(`/calendar/entries/${block.id}$`));
+    // A drawer over the calendar — not a route, not the edit dialog, not the
+    // day view. The week stays where it was.
     await expect(page.getByTestId('entry-detail')).toBeVisible();
+    await expect(page).toHaveURL(/\/calendar$/);
     await expect(page.getByRole('heading', { name: `بلوک مطالعه ${stamp}` })).toBeVisible();
 
     // What is inside it is listed, by name.
     await expect(page.getByTestId('entry-attached-tasks')).toContainText(`کار متصل ${stamp}`);
 
-    // Editing is an action on the page.
+    // Editing is an action inside the drawer.
     await page.getByTestId('entry-edit').click();
     await page.getByLabel('عنوان').fill(`بلوک ویرایش‌شده ${stamp}`);
     await page.getByTestId('entry-save').click();
     await expect(page.getByRole('heading', { name: `بلوک ویرایش‌شده ${stamp}` })).toBeVisible({ timeout: 15_000 });
+
+    // Escape closes the drawer and leaves the calendar on the week view.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('entry-detail')).toHaveCount(0);
+    await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('an event opens its own page, and the page can edit it', async ({ page, request }) => {
+  test('an event opens in a drawer, and the drawer can edit it', async ({ page, request }) => {
     const stamp = Date.now();
     const label = await createLabel(request, current.token, `رنگ رویداد ${stamp}`);
     const created = await request.post(`${API}/events`, {
@@ -190,8 +199,8 @@ test.describe('block and event pages', () => {
     await page.goto('/events');
     await page.getByTestId(`event-open-${event.id}`).click();
 
-    await expect(page).toHaveURL(new RegExp(`/events/${event.id}$`));
     await expect(page.getByTestId('event-detail')).toBeVisible();
+    await expect(page).toHaveURL(/\/events$/);
     await expect(page.getByRole('heading', { name: `رویداد صفحه ${stamp}` })).toBeVisible();
     await expect(page.getByText('سالن جلسات').first()).toBeVisible();
     await expect(page.getByTestId('event-labels')).toContainText(`رنگ رویداد ${stamp}`);
@@ -202,14 +211,48 @@ test.describe('block and event pages', () => {
     await expect(page.getByRole('heading', { name: `رویداد ویرایش‌شده ${stamp}` })).toBeVisible({ timeout: 15_000 });
   });
 
-  test('the block page is clean at 375px in both directions', async ({ page, request }) => {
+  test('a block with no label wears a neutral colour, not a bright one', async ({ page, request }) => {
+    const stamp = Date.now();
+    const block = await createBlock(request, current.token, `بلوک بی‌لیبل ${stamp}`);
+
+    await page.goto('/calendar');
+    const chip = page.getByTestId(`cal-entry-${block.id}`);
+    await expect(chip).toBeVisible({ timeout: 20_000 });
+
+    const colour = (await chip.getAttribute('data-entry-color'))?.toUpperCase();
+    expect(NEUTRALS, 'an unlabelled block must use the neutral palette').toContain(colour);
+  });
+
+  test('a label cannot take one of the five neutral colours', async ({ page, request }) => {
+    // The API refuses it — that is the rule.
+    const refused = await request.post(`${API}/labels`, {
+      headers: auth(current.token),
+      data: { name: `لیبل خاکستری ${Date.now()}`, family: 'CUSTOM', color: '#6B7280' },
+    });
+    expect(refused.status()).toBe(400);
+    expect((await refused.json()).error.details.reason).toBe('RESERVED_NEUTRAL_COLOR');
+
+    // And the form says so before the round trip.
+    await page.goto('/labels');
+    await page.getByRole('button', { name: 'لیبل', exact: true }).first().click();
+    await page.getByTestId('label-color').fill('#6b7280');
+    await expect(page.getByTestId('label-color-error')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ثبت', exact: true })).toBeDisabled();
+
+    // A tinted colour is accepted again.
+    await page.getByTestId('label-color').fill('#2563eb');
+    await expect(page.getByTestId('label-color-error')).toHaveCount(0);
+  });
+
+  test('the block drawer is clean at 375px in both directions', async ({ page, request }) => {
     const stamp = Date.now();
     const block = await createBlock(request, current.token, `بلوک باریک ${stamp}`);
 
     for (const lang of ['fa', 'en'] as const) {
       await page.addInitScript((code) => localStorage.setItem('yadavar.lang', code), lang);
       await page.setViewportSize({ width: 375, height: 800 });
-      await page.goto(`/calendar/entries/${block.id}`);
+      await page.goto('/calendar');
+      await page.getByTestId(`cal-entry-${block.id}`).click();
       await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 20_000 });
 
       const overflow = await page.evaluate(
@@ -217,6 +260,8 @@ test.describe('block and event pages', () => {
       );
       expect(overflow, `no horizontal overflow in ${lang}`).toBeLessThanOrEqual(1);
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('entry-detail')).toHaveCount(0);
     }
   });
 });

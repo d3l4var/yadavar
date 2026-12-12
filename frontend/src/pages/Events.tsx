@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarPlus, Check, Plus, Sparkles, X } from 'lucide-react';
@@ -16,6 +15,8 @@ import {
 } from '../components/ui';
 import { decisionLabel, eventStatusLabel, fmtDateTime, originLabel, toLocalInput } from '../lib/format';
 import EventFields, { type EventDraft } from '../components/EventFields';
+import EventDetailPanel from '../components/EventDetailPanel';
+import { UNLABELED_EVENT_COLOR } from '../lib/palette';
 import { edgeTint, labelColor } from '../lib/color';
 import { SuggestionList } from '../components/discovery/SuggestionList';
 import { currentLang } from '../i18n';
@@ -23,7 +24,6 @@ import type { Calendar, Event, EventStatus, SuggestedEvent } from '../lib/types'
 
 export default function Events() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
@@ -50,6 +50,8 @@ export default function Events() {
     label_ids: [],
   });
   const [addToCalendar, setAddToCalendar] = useState<Event | null>(null);
+  // The event drawer: the list stays behind it.
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [calendarId, setCalendarId] = useState('');
 
   const listSeparator = () => (currentLang() === 'en' ? ', ' : '، ');
@@ -210,12 +212,12 @@ export default function Events() {
               className="card flex flex-wrap items-center gap-3 p-3"
               // The event's own colour marks the row, the same way a block's
               // label colour marks its chip.
-              style={edgeTint(labelColor(event.labels))}
+              style={edgeTint(labelColor(event.labels) ?? UNLABELED_EVENT_COLOR)}
             >
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => navigate(`/events/${event.id}`)}
+                  onClick={() => setDetailId(event.id)}
                   className="block max-w-full truncate text-end text-sm font-medium hover:text-primary-700"
                   title={t('eventDetail.open', { defaultValue: 'باز کردن رویداد' })}
                   data-testid={`event-open-${event.id}`}
@@ -349,6 +351,8 @@ export default function Events() {
           </p>
         )}
       </Modal>
+
+      {detailId && <EventDetailPanel id={detailId} onClose={() => setDetailId(null)} />}
     </div>
   );
 }

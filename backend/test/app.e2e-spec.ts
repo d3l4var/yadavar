@@ -302,6 +302,25 @@ describe('Yadavar API (e2e)', () => {
       expect(entities.body.data.entities.tasks).toHaveLength(1);
     });
 
+    it('refuses a label colour from the neutral palette reserved for unlabelled items', async () => {
+      const refused = await request(http)
+        .post('/api/v1/labels')
+        .set(auth())
+        .send({ name: 'لیبل خاکستری', family: 'CUSTOM', color: '#6B7280' })
+        .expect(400);
+      expect(refused.body.error.details.reason).toBe('RESERVED_NEUTRAL_COLOR');
+
+      const allowed = await request(http)
+        .post('/api/v1/labels')
+        .set(auth())
+        .send({ name: 'لیبل آبی', family: 'CUSTOM', color: '#2563EB' })
+        .expect(201);
+      expect(allowed.body.data.color).toBe('#2563EB');
+
+      // The update path enforces the same rule.
+      await request(http).patch(`/api/v1/labels/${allowed.body.data.id}`).set(auth()).send({ color: '#4B5563' }).expect(400);
+    });
+
     it('creates an event that appears on the calendar and confirms it', async () => {
       const res = await request(http)
         .post('/api/v1/events')

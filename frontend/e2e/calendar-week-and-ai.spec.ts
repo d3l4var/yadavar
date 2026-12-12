@@ -94,9 +94,9 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     expect(ring).toContain('rgb(192, 57, 43)');
     expect(ring).toContain('2px');
 
-    // Today is the same cell, and it carries the palette chip instead of a ring
-    // of its own — the two signals are independent.
-    await expect(cell.getByTestId('cal-today-chip')).toBeVisible();
+    // Today is the same cell, and its header carries the palette tint instead of
+    // a ring of its own — the two signals are independent.
+    await expect(cell.locator('[data-today="true"]')).toBeVisible();
 
     // Every day in the week is a button that opens the day view.
     const openDay = page.getByTestId(`cal-open-day-${dayKey(today)}`);
@@ -186,7 +186,7 @@ test('a plain day is hoverable and the whole cell opens it', async ({ page }) =>
   await expect(page.getByTestId('cal-view-day')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('opening an entry inside a day cell opens its page, not the day view', async ({ page, request }) => {
+test('opening an entry inside a day cell opens its drawer, not the day view', async ({ page, request }) => {
   // Self-contained: the demo account's week may be empty, so create one block
   // that covers "now" and remove it afterwards.
   const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
@@ -212,25 +212,29 @@ test('opening an entry inside a day cell opens its page, not the day view', asyn
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.click();
 
-    // The block's own page opens — the week cell does not switch to the day.
+    // The block opens in a drawer — the week cell does not switch to the day,
+    // and the calendar is still behind it.
     await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 10_000 });
-    await page.getByTestId('entry-back').click();
     await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('entry-detail')).toHaveCount(0);
   } finally {
     await request.delete(`/api/v1/calendar/entries/${entryId}`, { headers: auth });
   }
 });
 
-test('today is a palette chip in the header, not a ring around the cell', async ({ page }) => {
+test('today is a tinted header button, not a ring around the cell', async ({ page }) => {
   await page.goto('/calendar');
   await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
 
-  const chip = page.getByTestId('cal-today-chip');
+  // Today is the whole day header — the weekday and the number together — not
+  // the two words inside it.
+  const chip = page.locator('[data-today="true"]');
   await expect(chip).toBeVisible({ timeout: 15_000 });
 
-  // The chip is the palette's accent-on-tint: a tinted background and the accent
-  // as text, whichever season the theme resolved to. A filled primary chip was
-  // rejected by the contrast gate (white on the winter blue is 3.98:1).
+  // Accent-on-tint: a tinted background and the accent as text, whichever season
+  // the theme resolved to. A filled primary button was rejected by the contrast
+  // gate (white on the winter blue is 3.98:1).
   const colours = await chip.evaluate((element) => {
     const style = getComputedStyle(element);
     const root = getComputedStyle(document.documentElement);
@@ -244,6 +248,14 @@ test('today is a palette chip in the header, not a ring around the cell', async 
   const toRgb = (token: string) => `rgb(${token.split(/\s+/).map(Number).join(', ')})`;
   expect(colours.background).not.toBe('rgba(0, 0, 0, 0)');
   expect([toRgb(colours.accentLight), toRgb(colours.accentDark)]).toContain(colours.colour);
+
+  // Curved, and set in a weight that reads at 11–12px in both modes.
+  const shape = await chip.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { radius: parseFloat(style.borderTopLeftRadius), weight: Number(style.fontWeight) };
+  });
+  expect(shape.radius, 'the today button must be rounded').toBeGreaterThanOrEqual(8);
+  expect(shape.weight, 'the today button must be semibold or heavier').toBeGreaterThanOrEqual(600);
 
   // The cell itself keeps no "today" ring: the ring belongs to the all-day plan.
   const cell = page.locator('[data-testid^="cal-week-day-"]').filter({ has: chip });

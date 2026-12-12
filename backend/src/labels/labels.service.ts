@@ -3,7 +3,17 @@ import { z } from 'zod';
 import { Prisma, type labeled_entity, type labels } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { isLabelColorAllowed, reservedNeutral } from '../common/color/neutral-colors';
 
+/**
+ * Five neutral colours are reserved for items that carry no label; a label may
+ * not take one of them, or "this block has no colour of its own" stops meaning
+ * anything.
+ *
+ * The rule lives in the service, not in a zod refine: the validation pipe turns a
+ * refine failure into a generic 400 whose `details` carry zod issues, and the
+ * client needs the reason. One check, one message, in `assertLabelColor`.
+ */
 export const LabelCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   family: z.enum(['SUBJECT', 'PROJECT', 'CONTEXT', 'ENERGY', 'TIME', 'PRIORITY', 'BEHAVIORAL', 'PERSONAL', 'CUSTOM']),
@@ -44,7 +54,17 @@ export class LabelsService {
     });
   }
 
+  /** The five neutral colours belong to unlabelled items; a label may not take one. */
+  private assertLabelColor(color?: string | null) {
+    if (!color || isLabelColorAllowed(color)) return;
+    throw AppError.validation(`color ${color} is reserved for unlabelled items`, {
+      reason: 'RESERVED_NEUTRAL_COLOR',
+      neutral: reservedNeutral(color),
+    });
+  }
+
   async create(userId: string, dto: z.infer<typeof LabelCreateSchema>) {
+    this.assertLabelColor(dto.color);
     const dup = await this.prisma.labels.findFirst({ where: { user_id: userId, name: dto.name } });
     if (dup) throw new AppError('CONFLICT_STATUS', `Label "${dto.name}" already exists`, 409);
     return this.prisma.labels.create({
@@ -68,6 +88,7 @@ export class LabelsService {
 
   async update(userId: string, id: string, dto: z.infer<typeof LabelUpdateSchema>) {
     await this.get(userId, id);
+    this.assertLabelColor(dto.color);
     return this.prisma.labels.update({
       where: { id },
       data: {

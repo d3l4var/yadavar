@@ -14,6 +14,7 @@ import {
   useToast,
 } from '../components/ui';
 import { FAMILY_COLORS, FAMILY_KEYS, entityTypeLabel, familyLabel } from '../lib/format';
+import { LABEL_PRESET_COLORS, labelColorProblem, reservedNeutral } from '../lib/palette';
 import type {
   CalendarEntry,
   Event,
@@ -40,6 +41,9 @@ export default function Labels() {
     family: 'SUBJECT',
     color: FAMILY_COLORS.SUBJECT,
   });
+  // The five neutral colours belong to unlabelled items; a label may not take one.
+  const colorProblem = labelColorProblem(form.color);
+
   const [selected, setSelected] = useState<Label | null>(null);
   const [assignType, setAssignType] = useState<LabeledEntityType>('TASK');
   const [assignId, setAssignId] = useState('');
@@ -192,7 +196,12 @@ export default function Labels() {
             <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
               {t('common.cancel')}
             </button>
-            <button className="btn-primary" onClick={() => create.mutate()} disabled={!form.name.trim() || create.isPending} type="button">
+            <button
+              className="btn-primary"
+              onClick={() => create.mutate()}
+              disabled={!form.name.trim() || !!colorProblem || create.isPending}
+              type="button"
+            >
               {t('common.submit')}
             </button>
           </>
@@ -209,7 +218,11 @@ export default function Labels() {
                 value={form.family}
                 onChange={(event) => {
                   const family = event.target.value as LabelFamily;
-                  setForm({ ...form, family, color: FAMILY_COLORS[family] });
+                  // A family's default colour is only a starting point; if it
+                  // happens to be one of the reserved neutrals, start from a
+                  // tinted preset instead so the form is valid immediately.
+                  const preset = reservedNeutral(FAMILY_COLORS[family]) ? LABEL_PRESET_COLORS[0] : FAMILY_COLORS[family];
+                  setForm({ ...form, family, color: preset });
                 }}
               >
                 {FAMILY_KEYS.map((value) => (
@@ -219,10 +232,37 @@ export default function Labels() {
                 ))}
               </select>
             </Field>
-            <Field label={t('labels.color')}>
-              <input type="color" className="input h-10 p-1" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} />
+            <Field label={t('labels.color')} hint={t('labels.colorHint')}>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  className="input h-10 w-16 p-1"
+                  value={form.color}
+                  onChange={(event) => setForm({ ...form, color: event.target.value })}
+                  aria-label={t('labels.color')}
+                  data-testid="label-color"
+                />
+                <div className="flex gap-1">
+                  {LABEL_PRESET_COLORS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setForm({ ...form, color: preset })}
+                      aria-label={preset}
+                      aria-pressed={form.color.toLowerCase() === preset.toLowerCase()}
+                      className="h-6 w-6 rounded-full border border-ink-200 dark:border-white/25"
+                      style={{ backgroundColor: preset }}
+                    />
+                  ))}
+                </div>
+              </div>
             </Field>
           </div>
+          {colorProblem && (
+            <p className="text-xs text-red-600" role="alert" data-testid="label-color-error">
+              {t('labels.reservedColor')}
+            </p>
+          )}
         </div>
       </Modal>
 

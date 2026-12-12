@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,6 +25,8 @@ import {
   useToast,
 } from '../components/ui';
 import EntryFields, { type EntryDraft } from '../components/EntryFields';
+import EntryDetailPanel from '../components/EntryDetailPanel';
+import { FIVE_NEUTRAL_COLORS, UNLABELED_COLOR } from '../lib/palette';
 import { chipTint, labelColor } from '../lib/color';
 import {
   addDays,
@@ -59,17 +60,23 @@ type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 const dayKey = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
-const ALL_DAY_FALLBACK: Record<EntryType, string> = {
-  FIXED_COMMITMENT: '#4A90E2',
-  FLEXIBLE_ACTIVITY: '#27AE60',
-  PROTECTED_TIME: '#F2C94C',
-  SHARED_COMMITMENT: '#9B51E0',
+/**
+ * A block with no label wears one of the five neutral colours, never a bright
+ * one: colour means "a label chose this", so an unlabelled block must look
+ * uncoloured. The type still shifts the neutral slightly, so four unlabelled
+ * blocks in one day are not four identical grey chips.
+ */
+const NEUTRAL_BY_TYPE: Record<EntryType, string> = {
+  FIXED_COMMITMENT: FIVE_NEUTRAL_COLORS[0],
+  FLEXIBLE_ACTIVITY: FIVE_NEUTRAL_COLORS[1],
+  PROTECTED_TIME: FIVE_NEUTRAL_COLORS[3],
+  SHARED_COMMITMENT: FIVE_NEUTRAL_COLORS[4],
 };
 
 function allDayColor(list: CalendarEntry[]): string | null {
   const allDay = list.find((entry) => entry.all_day);
   if (!allDay) return null;
-  return allDay.labels?.[0]?.color ?? ALL_DAY_FALLBACK[allDay.entry_type] ?? '#4A90E2';
+  return labelColor(allDay.labels) ?? NEUTRAL_BY_TYPE[allDay.entry_type] ?? UNLABELED_COLOR;
 }
 
 const VIEWS: Array<{ key: ViewMode; icon: typeof List; labelKey: string }> = [
@@ -105,13 +112,15 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
 
 export default function CalendarPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
   const [anchor, setAnchor] = useState(() => new Date());
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<EntryForm>(emptyForm(''));
+  // The block drawer: the week stays behind it, so reading a block no longer
+  // throws the calendar away.
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const rangeStart = view === 'week' ? startOfWeek(anchor) : startOfDay(anchor);
@@ -202,7 +211,7 @@ export default function CalendarPage() {
     const continuation = multiDay && !!dayKey && dayKey !== startDay;
     // The user's own label colour is the block's colour; the entry type is only
     // the fallback, so an unlabelled block is never colourless.
-    const accent = labelColor(entry.labels) ?? ALL_DAY_FALLBACK[entry.entry_type];
+    const accent = labelColor(entry.labels) ?? NEUTRAL_BY_TYPE[entry.entry_type];
     const attachedTasks = entry.attached?.tasks ?? 0;
     const attachedNotes = entry.attached?.notes ?? 0;
     return (
@@ -211,7 +220,7 @@ export default function CalendarPage() {
       // The day cell is clickable too; opening an entry must not also navigate.
       onClick={(event) => {
         event.stopPropagation();
-        navigate(`/calendar/entries/${entry.id}`);
+        setDetailId(entry.id);
       }}
       // The surface and border come from the entry's colour as an alpha tint
       // (inline: the colour is data, not a palette token). Text stays on an ink
@@ -235,8 +244,10 @@ export default function CalendarPage() {
         </span>
       )}
       {!entry.all_day && continuation && (
+        // The badge above already says which day it ends on; repeating the date
+        // here read as «ادامه تا ۱۵ دسامبر تا ۱۵ دسامبر 12:30».
         <span className="text-ink-500" dir="ltr">
-          {t('calendar.until', { defaultValue: 'تا' })} {fmtDateTime(entry.end_at)}
+          {t('calendar.until', { defaultValue: 'تا' })} {fmtTime(entry.end_at)}
         </span>
       )}
       {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
@@ -429,33 +440,23 @@ export default function CalendarPage() {
                     setAnchor(day);
                     setView('day');
                   }}
-                  className="mb-2 flex w-full items-baseline justify-between rounded-lg px-1 py-0.5 transition hover:bg-ink-50 dark:hover:bg-white/5"
+                  // Today is the whole header, not the two words inside it: a
+                  // tinted, rounded button reads as one unit, and the weekday
+                  // and the number keep the same ink scale in both modes. The
+                  // accent-on-tint pairing is what clears AA in every palette —
+                  // a filled primary button fails in the winter blue (3.98:1).
+                  className={clsx(
+                    'mb-2 flex w-full items-baseline justify-between rounded-xl px-2 py-1 transition',
+                    isToday
+                      ? 'bg-primary-50 font-semibold text-primary-700 ring-1 ring-primary-200 dark:bg-primary-500/15 dark:text-primary-400 dark:ring-primary-500/30'
+                      : 'text-ink-500 hover:bg-ink-50 dark:hover:bg-white/5',
+                  )}
                   aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
                   data-testid={`cal-open-day-${dayKey(day)}`}
+                  data-today={isToday ? 'true' : undefined}
                 >
-                  <span
-                    className={clsx(
-                      'text-xs font-medium',
-                      isToday ? 'font-semibold text-primary-700 dark:text-primary-400' : 'text-ink-500',
-                    )}
-                  >
-                    {fmtWeekday(day)}
-                  </span>
-                  {/* Today is a filled chip in the project palette, not a ring
-                      around the whole cell — the ring belongs to the all-day
-                      plan now, and two rings on one card read as noise. */}
-                  <span
-                    className={clsx(
-                      'inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm',
-                      // Accent-on-tint, the pattern the rest of the app uses: a
-                      // filled primary chip cannot clear AA in both palettes
-                      // (white on the winter blue is 3.98:1).
-                      isToday
-                        ? 'bg-primary-50 font-bold text-primary-700 dark:bg-primary-500/15 dark:text-primary-400'
-                        : 'text-ink-700',
-                    )}
-                    data-testid={isToday ? 'cal-today-chip' : undefined}
-                  >
+                  <span className="text-xs font-medium">{fmtWeekday(day)}</span>
+                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm font-bold">
                     {fmtDayNumber(day)}
                   </span>
                 </button>
@@ -560,6 +561,7 @@ export default function CalendarPage() {
         {error && <p className="mt-3 text-xs text-red-600" role="alert">{error}</p>}
       </Modal>
 
+      {detailId && <EntryDetailPanel id={detailId} onClose={() => setDetailId(null)} />}
     </div>
   );
 }

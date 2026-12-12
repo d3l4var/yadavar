@@ -59,6 +59,14 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     expect(borderColour).toBe('rgb(74, 144, 226)'); // FIXED_COMMITMENT fallback
     expect(await cell.getAttribute('data-all-day-color')).toBe('#4A90E2');
 
+    // Hovering the cell repeats the plan's colour as a ring, so the day reads as
+    // "this day has an all-day plan" while the pointer is over it.
+    await cell.hover();
+    // The cell transitions its shadow, so poll instead of reading mid-animation.
+    await expect
+      .poll(async () => cell.evaluate((element) => getComputedStyle(element).boxShadow), { timeout: 3000 })
+      .toContain('rgb(74, 144, 226)');
+
     // Every day in the week is a button that opens the day view.
     const openDay = page.getByTestId(`cal-open-day-${dayKey(today)}`);
     await expect(openDay).toBeVisible();
@@ -87,4 +95,40 @@ test('the AI page is reachable from the navigation', async ({ page }) => {
   await expect(link).toBeVisible({ timeout: 15_000 });
   await link.click();
   await expect(page).toHaveURL(/\/ai$/);
+});
+
+test('a plain day is hoverable and the whole cell opens it', async ({ page }) => {
+  await page.goto('/calendar');
+  await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
+
+  // The cell is a target: pointer affordance, keyboard focusable, and the same
+  // handler on click and Enter.
+  const cells = page.locator('[data-testid^="cal-week-day-"]');
+  await expect(cells.first()).toBeVisible({ timeout: 15_000 });
+  const cell = cells.first();
+  await expect(cell).toHaveAttribute('role', 'button');
+  await expect(cell).toHaveAttribute('tabindex', '0');
+
+  const before = await cell.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await cell.hover();
+  await page.waitForTimeout(250);
+  const after = await cell.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(after, 'hover must change the cell surface').not.toBe(before);
+
+  await cell.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('cal-view-day')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('opening an entry inside a day cell edits it instead of navigating', async ({ page }) => {
+  await page.goto('/calendar');
+  const chip = page.locator('[data-testid^="cal-week-day-"] button').filter({ hasNotText: /^$/ }).nth(2);
+  // Fall back to any entry inside the grid.
+  const entry = (await chip.count()) ? chip : page.locator('.week-grid button').nth(1);
+  await expect(entry).toBeVisible({ timeout: 15_000 });
+  await entry.click();
+
+  // The edit dialog opens; the view does not switch to the day.
+  await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
 });

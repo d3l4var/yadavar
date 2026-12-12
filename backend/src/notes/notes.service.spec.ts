@@ -25,7 +25,7 @@ describe('NotesService', () => {
     tasks = { create: jest.fn() };
     prisma.entity_relations.findMany.mockResolvedValue([]);
     prisma.calendar_entries.findMany.mockResolvedValue([]);
-    service = new NotesService(prisma as never, labels as never, crypto as never, calendar as never, tasks as never);
+    service = new NotesService(prisma as never, labels as never, crypto as never, calendar as never, tasks as never, { emit: jest.fn() } as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));

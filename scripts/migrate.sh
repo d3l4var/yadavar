@@ -63,10 +63,14 @@ for dir in $(ls -1d "$MIGRATIONS_DIR"/*/ | sort); do
 
   echo "==> applying $name"
   checksum=$(sha256sum "$file" | cut -c1-64)
-  # One transaction per migration: a failure leaves the database untouched.
-  "${PSQL[@]}" -1 -f "$file"
-  "${PSQL[@]}" -c "INSERT INTO schema_migrations (version, name, checksum)
-    VALUES ('$name','$name','$checksum')"
+  # One transaction per migration — and the ledger row goes *inside* it. It used
+  # to be a second psql call, so a migration whose DDL committed but whose ledger
+  # insert failed left the database ahead of the ledger: the next run re-applied
+  # it and died on "already exists". DDL and ledger now commit or roll back together.
+  {
+    cat "$file"
+    printf "\nINSERT INTO schema_migrations (version, name, checksum) VALUES ('%s','%s','%s');\n" "$name" "$name" "$checksum"
+  } | "${PSQL[@]}" -1 -f -
   count=$((count + 1))
 done
 

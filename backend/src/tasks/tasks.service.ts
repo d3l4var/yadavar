@@ -4,6 +4,7 @@ import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
+import { EventBusService } from '../common/event-bus/event-bus.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { RankingService } from '../ranking/ranking.service';
 import { resolveLimit } from '../common/pagination';
@@ -88,6 +89,7 @@ export class TasksService {
     private readonly labels: LabelsService,
     private readonly calendar: CalendarService,
     private readonly ranking: RankingService,
+    private readonly bus: EventBusService,
   ) {}
 
   // ---------- Read ----------
@@ -199,6 +201,15 @@ export class TasksService {
       },
     });
     await this.labels.assignMany(userId, dto.label_ids, 'TASK', task.id);
+    // The bus decouples this from webhooks: a subscriber that is down (or slow)
+    // must never fail a create, and `integrations/` must not become a dependency
+    // of `tasks/`.
+    this.bus.emit({
+      type: 'task.created',
+      userId,
+      payload: { task_id: task.id, title: task.title, status: task.status, due_date: task.due_date },
+      timestamp: new Date(),
+    });
     return this.get(userId, task.id);
   }
 
@@ -253,6 +264,19 @@ export class TasksService {
       },
     });
     await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id);
+    // Only real transitions are worth telling anyone about: re-saving a task that
+    // is already COMPLETED must not re-fire the event.
+    if (dto.status !== undefined && dto.status !== current.status) {
+      const event = dto.status === 'COMPLETED' ? 'task.completed' : dto.status === 'IN_PROGRESS' ? 'task.started' : null;
+      if (event) {
+        this.bus.emit({
+          type: event,
+          userId,
+          payload: { task_id: id, title: dto.title ?? current.title, previous_status: current.status, status: dto.status },
+          timestamp: new Date(),
+        });
+      }
+    }
     return this.get(userId, id);
   }
 

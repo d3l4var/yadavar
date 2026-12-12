@@ -1101,4 +1101,98 @@ describe('Yadavar API (e2e)', () => {
     });
   });
   });
+
+  describe('webhooks (P3.2)', () => {
+    let webhookId = '';
+
+    it('lists the events a subscriber can ask for', async () => {
+      const res = await request(http).get('/api/v1/integrations/webhooks/events').set(auth()).expect(200);
+      expect(res.body.data.events).toEqual(
+        expect.arrayContaining(['task.created', 'task.completed', 'note.created', 'event.confirmed']),
+      );
+    });
+
+    it('creates a subscription without ever echoing the signing secret', async () => {
+      const res = await request(http)
+        .post('/api/v1/integrations/webhooks')
+        .set(auth())
+        .send({ url: 'https://example.com/yadavar-hook', events: ['task.created', 'task.completed'], secret: 'super-secret-signing-key' })
+        .expect(201);
+
+      webhookId = res.body.data.webhook_id;
+      expect(webhookId).toBeTruthy();
+      expect(res.body.data.events).toEqual(['task.created', 'task.completed']);
+      expect(res.body.data.secret_fingerprint).toHaveLength(12);
+      expect(JSON.stringify(res.body)).not.toContain('super-secret-signing-key');
+
+      const row = await prisma.webhook_subscriptions.findUnique({ where: { id: webhookId } });
+      // stored encrypted, not in the clear
+      expect(row?.secret_encrypted).toContain('enc:');
+      expect(row?.secret_encrypted).not.toContain('super-secret-signing-key');
+    });
+
+    it('rejects an unusable subscription instead of storing it', async () => {
+      await request(http)
+        .post('/api/v1/integrations/webhooks')
+        .set(auth())
+        .send({ url: 'not-a-url', events: ['task.created'], secret: 'super-secret-signing-key' })
+        .expect(400);
+      await request(http)
+        .post('/api/v1/integrations/webhooks')
+        .set(auth())
+        .send({ url: 'https://example.com/x', events: [], secret: 'super-secret-signing-key' })
+        .expect(400);
+      // a short key would make the HMAC guessable
+      await request(http)
+        .post('/api/v1/integrations/webhooks')
+        .set(auth())
+        .send({ url: 'https://example.com/x', events: ['task.created'], secret: 'short' })
+        .expect(400);
+    });
+
+    it('queues a delivery when a subscribed event happens, and only for that event', async () => {
+      await prisma.webhook_deliveries.deleteMany({ where: { subscription_id: webhookId } });
+
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'Webhook trigger task' }).expect(201);
+      // the bus is synchronous, so the delivery row exists by the time the create returns
+      const afterCreate = await prisma.webhook_deliveries.findMany({ where: { subscription_id: webhookId } });
+      expect(afterCreate).toHaveLength(1);
+      expect(afterCreate[0].event_type).toBe('task.created');
+      expect((afterCreate[0].payload as { data: { title: string } }).data.title).toBe('Webhook trigger task');
+
+      // an event this subscription did not ask for must not queue anything
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: 'a note nobody subscribed to' }).expect(201);
+      const afterNote = await prisma.webhook_deliveries.findMany({ where: { subscription_id: webhookId } });
+      expect(afterNote).toHaveLength(1);
+    });
+
+    it('refuses to deliver to a private address and records why', async () => {
+      const res = await request(http)
+        .post('/api/v1/integrations/webhooks')
+        .set(auth())
+        .send({ url: 'http://169.254.169.254/latest/meta-data', events: ['task.created'], secret: 'another-secret-key-123' })
+        .expect(201);
+
+      const test = await request(http)
+        .post(`/api/v1/integrations/webhooks/${res.body.data.webhook_id}/test`)
+        .set(auth())
+        .expect(201);
+
+      expect(test.body.data.status).toBe('PENDING');
+      expect(test.body.data.error).toMatch(/destination refused/i);
+      const row = await prisma.webhook_deliveries.findUnique({ where: { id: test.body.data.delivery_id } });
+      expect(row?.status).toBe('PENDING');
+      expect(row?.last_error).toMatch(/private|refused/i);
+
+      await request(http).delete(`/api/v1/integrations/webhooks/${res.body.data.webhook_id}`).set(auth()).expect(200);
+    });
+
+    it('deletes a subscription and its deliveries together', async () => {
+      await request(http).delete(`/api/v1/integrations/webhooks/${webhookId}`).set(auth()).expect(200);
+      const list = await request(http).get('/api/v1/integrations/webhooks').set(auth()).expect(200);
+      expect(list.body.data.find((row: { webhook_id: string }) => row.webhook_id === webhookId)).toBeUndefined();
+      expect(await prisma.webhook_deliveries.count({ where: { subscription_id: webhookId } })).toBe(0);
+    });
+  });
+
 });

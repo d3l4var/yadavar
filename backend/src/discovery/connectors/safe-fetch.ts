@@ -20,8 +20,10 @@ import { assertNotRedirect, collectCapped, resolveSafeOutbound, SsrfError } from
  */
 
 export interface SafeFetchOptions {
-  method?: 'GET' | 'HEAD';
+  method?: 'GET' | 'HEAD' | 'POST';
   headers?: Record<string, string>;
+  /** Request body for POST (webhook delivery). Sent as-is, UTF-8. */
+  body?: string;
   timeoutMs?: number;
   maxBytes?: number;
   allowHttp?: boolean;
@@ -43,6 +45,7 @@ export async function safeFetchText(rawUrl: string, options: SafeFetchOptions = 
   const {
     method = 'GET',
     headers = {},
+    body,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxBytes = DEFAULT_MAX_BYTES,
     allowHttp,
@@ -68,6 +71,7 @@ export async function safeFetchText(rawUrl: string, options: SafeFetchOptions = 
           // The Host header keeps the virtual-host routing the user asked for;
           // the socket goes to the pinned address regardless.
           Host: target.url.host,
+          ...(body !== undefined ? { 'Content-Length': String(Buffer.byteLength(body)) } : {}),
           ...headers,
         },
         // The pin: every address the request could dial is already validated.
@@ -119,6 +123,6 @@ export async function safeFetchText(rawUrl: string, options: SafeFetchOptions = 
       fail(new SsrfError(`request timed out after ${timeoutMs}ms`));
     });
     req.on('error', (error) => fail(error instanceof SsrfError ? error : new SsrfError(error.message)));
-    req.end();
+    req.end(body);
   });
 }

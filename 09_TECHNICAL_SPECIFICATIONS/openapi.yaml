@@ -2772,6 +2772,116 @@ paths:
         '200':
           description: ابطال شد
 
+  /integrations/webhooks/events:
+    get:
+      tags: [Integrations]
+      summary: رویدادهای قابل اشتراک (P3.2)
+      description: |
+        فهرست رویدادهایی که یک وب‌هوک می‌تواند برایشان ثبت شود. هر رویداد
+        در بدنهٔ ارسالی به‌صورت `event` و در هدر `X-Yadavar-Event` می‌آید.
+      operationId: listWebhookEvents
+      responses:
+        '200':
+          description: فهرست رویدادها
+
+  /integrations/webhooks:
+    get:
+      tags: [Integrations]
+      summary: لیست وب‌هوک‌ها (P3.2)
+      description: |
+        کلید امضا هرگز برگردانده نمی‌شود؛ فقط `secret_fingerprint` (۱۲ نویسهٔ
+        اول SHA-256) برای تشخیص دو کلید از هم.
+      operationId: listWebhooks
+      responses:
+        '200':
+          description: لیست وب‌هوک‌های کاربر
+    post:
+      tags: [Integrations]
+      summary: ثبت وب‌هوک (P3.2)
+      description: |
+        `secret` کلید امضای HMAC-SHA256 است؛ رمزنگاری‌شده ذخیره می‌شود و
+        بعد از ساخت دیگر قابل خواندن نیست. حداقل ۱۶ نویسه.
+        هر تحویل با هدر `X-Yadavar-Signature: sha256=<hmac>` امضا می‌شود.
+      operationId: createWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, events, secret]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  maxLength: 2000
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: string
+                    enum:
+                      - task.created
+                      - task.completed
+                      - task.started
+                      - note.created
+                      - note.converted_to_task
+                      - event.confirmed
+                      - event.suggested
+                      - change_set.proposed
+                      - change_set.applied
+                      - disruption.detected
+                      - daily_review.ready
+                secret:
+                  type: string
+                  minLength: 16
+                  maxLength: 200
+      responses:
+        '201':
+          description: ثبت شد
+        '400':
+          description: آدرس نامعتبر، فهرست رویداد خالی، یا کلید کوتاه
+
+  /integrations/webhooks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Integrations]
+      summary: حذف وب‌هوک (P3.2)
+      description: تحویل‌های ثبت‌شده نیز با آن حذف می‌شوند (CASCADE).
+      operationId: deleteWebhook
+      responses:
+        '200':
+          description: حذف شد
+        '404':
+          description: پیدا نشد
+
+  /integrations/webhooks/{id}/test:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Integrations]
+      summary: ارسال آزمایشی (P3.2)
+      description: |
+        یک رویداد `webhook.test` می‌فرستد و نتیجهٔ همان تلاش را برمی‌گرداند.
+        آدرس‌های خصوصی/لوکال با گارد SSRF رد می‌شوند و خطا در پاسخ می‌آید —
+        نه به‌صورت 500.
+      operationId: testWebhook
+      responses:
+        '201':
+          description: نتیجهٔ تلاش (DELIVERED یا PENDING با error)
+
   # ============================================================
   # P3.1 — CALENDAR EXPORT (ICS + Feed Token)
   # ============================================================

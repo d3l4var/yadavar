@@ -4,6 +4,7 @@ import { Prisma, type events } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
+import { EventBusService } from '../common/event-bus/event-bus.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { resolveLimit } from '../common/pagination';
 
@@ -36,6 +37,7 @@ export class EventsService {
     private readonly prisma: PrismaService,
     private readonly labels: LabelsService,
     private readonly calendar: CalendarService,
+    private readonly bus: EventBusService,
   ) {}
 
   async list(userId: string, q: Record<string, string | undefined>) {
@@ -184,6 +186,20 @@ export class EventsService {
         data: { entry_type: 'FIXED_COMMITMENT' },
       });
     }
+    // A confirmed commitment is the one event an external calendar most wants to
+    // hear about; participants travel because they are already on the row.
+    this.bus.emit({
+      type: 'event.confirmed',
+      userId,
+      payload: {
+        event_id: event.id,
+        title: event.title,
+        start_at: event.start_at,
+        end_at: event.end_at,
+        calendar_entry_id: event.calendar_entry_id,
+      },
+      timestamp: new Date(),
+    });
     return this.get(userId, id);
   }
 

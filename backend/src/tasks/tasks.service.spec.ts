@@ -24,7 +24,7 @@ describe('TasksService', () => {
     };
     calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null) };
     ranking = { nextActions: jest.fn().mockResolvedValue({ next_actions: [], blocked: [] }) };
-    service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never);
+    service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never, { emit: jest.fn() } as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));

@@ -132,7 +132,7 @@ test.describe('block and event pages', () => {
     await page.goto('/calendar');
     await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
 
-    const chip = page.getByTestId(`cal-entry-${block.id}`);
+    const chip = page.getByTestId(`cal-entry-${block.id}`).first();
     await expect(chip).toBeVisible({ timeout: 20_000 });
 
     // The colour on the chip is the label's, not the entry type's.
@@ -155,7 +155,7 @@ test.describe('block and event pages', () => {
 
     await page.goto('/calendar');
     await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId(`cal-entry-${block.id}`).click();
+    await page.getByTestId(`cal-entry-${block.id}`).first().click();
 
     // A drawer over the calendar — not a route, not the edit dialog, not the
     // day view. The week stays where it was.
@@ -216,7 +216,7 @@ test.describe('block and event pages', () => {
     const block = await createBlock(request, current.token, `بلوک بی‌لیبل ${stamp}`);
 
     await page.goto('/calendar');
-    const chip = page.getByTestId(`cal-entry-${block.id}`);
+    const chip = page.getByTestId(`cal-entry-${block.id}`).first();
     await expect(chip).toBeVisible({ timeout: 20_000 });
 
     const colour = (await chip.getAttribute('data-entry-color'))?.toUpperCase();
@@ -252,7 +252,7 @@ test.describe('block and event pages', () => {
       await page.addInitScript((code) => localStorage.setItem('yadavar.lang', code), lang);
       await page.setViewportSize({ width: 375, height: 800 });
       await page.goto('/calendar');
-      await page.getByTestId(`cal-entry-${block.id}`).click();
+      await page.getByTestId(`cal-entry-${block.id}`).first().click();
       await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 20_000 });
 
       const overflow = await page.evaluate(

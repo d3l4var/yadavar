@@ -119,7 +119,7 @@ test('calendar renders the week with a timed block', async ({ page, request }) =
     await expect(page.getByText(/تقویم با زندگی/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /هفته/ }).first()).toBeVisible();
     // the block renders with a concrete time range
-    await expect(page.getByTestId(`cal-entry-${entryId}`)).toContainText(/\d{1,2}:\d{2}\s*[–-]/, {
+    await expect(page.getByTestId(`cal-entry-${entryId}`).first()).toContainText(/\d{1,2}:\d{2}\s*[–-]/, {
       timeout: 15_000,
     });
   } finally {

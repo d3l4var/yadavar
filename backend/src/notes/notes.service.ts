@@ -4,6 +4,7 @@ import { Prisma, type attachment_kind, type notes } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { LabelsService } from '../labels/labels.service';
+import { EventBusService } from '../common/event-bus/event-bus.service';
 import { CryptoService } from '../common/crypto/crypto.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { TasksService } from '../tasks/tasks.service';
@@ -85,6 +86,7 @@ export class NotesService {
     private readonly crypto: CryptoService,
     private readonly calendar: CalendarService,
     private readonly tasks: TasksService,
+    private readonly bus: EventBusService,
   ) {}
 
   async list(userId: string, q: Record<string, string | undefined>) {
@@ -172,6 +174,14 @@ export class NotesService {
     });
     await this.labels.assignMany(userId, dto.label_ids, 'NOTE', note.id);
     await this.applyBlock(userId, note.id, dto);
+    // PRIVATE notes are encrypted precisely so their text does not travel; the
+    // event carries the shape of the note, never its content.
+    this.bus.emit({
+      type: 'note.created',
+      userId,
+      payload: { note_id: note.id, title: note.title, folder_id: note.folder_id, template_type: note.template_type, privacy_level: note.privacy_level },
+      timestamp: new Date(),
+    });
     return this.get(userId, note.id);
   }
 

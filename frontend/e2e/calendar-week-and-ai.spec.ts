@@ -53,8 +53,42 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   const me = await (await request.get(`${API}/users/me`, { headers: auth })).json();
   const today = new Date();
   const start = localMidnightUtc(me.data.timezone);
+  // The day key must be the *user's* local date. `dayKey(new Date())` is the
+  // runner's date (UTC in CI), and after 20:30Z those differ by a day in Tehran —
+  // which put the plan in tomorrow's cell and left today's `data-all-day-color`
+  // null.
+  const localDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: me.data.timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(today);
   const end = new Date(start.getTime() + 24 * 3600 * 1000 - 1000);
   const title = `برنامه تمام‌روز ${Date.now()}`;
+
+  // Leftovers from an interrupted run would compete for the day's ring colour
+  // (the cell takes one plan, and an unlabelled leftover is neutral), so clear
+  // this test's own all-day plans before creating a fresh one.
+  const from = new Date(start.getTime() - 2 * 24 * 3600 * 1000).toISOString();
+  const to = new Date(start.getTime() + 3 * 24 * 3600 * 1000).toISOString();
+  const existing = await request.get(`${API}/calendar/entries?start_date=${from}&end_date=${to}&limit=100`, { headers: auth });
+  if (existing.ok()) {
+    // Any *other* all-day plan covering today would compete for the day's single
+    // ring colour, so this test starts from a day with exactly one plan: its own.
+    const todayKey = localDay;
+    for (const row of (await existing.json()).data as { id: string; title: string; all_day: boolean; start_at: string }[]) {
+      if (!row.all_day) continue;
+      const rowDay = new Intl.DateTimeFormat('en-CA', {
+        timeZone: me.data.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(row.start_at));
+      if (rowDay === todayKey || row.title.startsWith('برنامه تمام‌روز')) {
+        await request.delete(`${API}/calendar/entries/${row.id}`, { headers: auth });
+      }
+    }
+  }
 
   // A label with a known colour: the ring must follow the plan's own colour,
   // not the entry-type fallback.
@@ -84,12 +118,15 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     await page.goto('/calendar');
     await expect(page.getByTestId('cal-view-week')).toHaveAttribute('aria-pressed', 'true');
 
-    const cell = page.getByTestId(`cal-week-day-${dayKey(today)}`);
+    const cell = page.getByTestId(`cal-week-day-${localDay}`);
     await expect(cell).toBeVisible({ timeout: 15_000 });
 
     // The ring is permanent and its colour is the plan's own label colour, with
-    // no hover involved.
-    expect(await cell.getAttribute('data-all-day-color')).toBe('#C0392B');
+    // no hover involved. Poll: the week refetches after the create, so reading
+    // once races the fetch.
+    await expect
+      .poll(async () => cell.getAttribute('data-all-day-color'), { timeout: 15_000 })
+      .toBe('#C0392B');
     const ring = await cell.evaluate((element) => getComputedStyle(element).boxShadow);
     expect(ring).toContain('rgb(192, 57, 43)');
     expect(ring).toContain('2px');
@@ -99,7 +136,7 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     await expect(cell.locator('[data-today="true"]')).toBeVisible();
 
     // Every day in the week is a button that opens the day view.
-    const openDay = page.getByTestId(`cal-open-day-${dayKey(today)}`);
+    const openDay = page.getByTestId(`cal-open-day-${localDay}`);
     await expect(openDay).toBeVisible();
     await openDay.click();
     await expect(page.getByTestId('cal-view-day')).toHaveAttribute('aria-pressed', 'true');
@@ -208,7 +245,9 @@ test('opening an entry inside a day cell opens its drawer, not the day view', as
 
   try {
     await page.goto('/calendar');
-    const chip = page.getByTestId(`cal-entry-${entryId}`);
+    // A block that crosses midnight is drawn in two day cells; the chip under test
+    // is the same block either way, so take the first occurrence.
+    const chip = page.getByTestId(`cal-entry-${entryId}`).first();
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.click();
 
@@ -231,6 +270,12 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
   // the two words inside it.
   const chip = page.locator('[data-today="true"]');
   await expect(chip).toBeVisible({ timeout: 15_000 });
+
+  // The header carries `transition`, so a computed style read mid-fade returns an
+  // interpolated colour and the measured ratio is meaningless. Freeze animations
+  // before measuring.
+  await page.addStyleTag({ content: '*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}' });
+  await page.waitForTimeout(50);
 
   const shape = await chip.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -264,6 +309,8 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
       radius: parseFloat(style.borderTopLeftRadius),
       weight: Number(style.fontWeight),
       tinted: alpha > 0,
+      fg: fg.slice(0, 3).join(','),
+      bg: bg.map((v) => Math.round(v)).join(','),
       contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
     };
   });
@@ -273,7 +320,7 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
   expect(shape.radius, 'the today header must be rounded').toBeGreaterThanOrEqual(8);
   expect(shape.weight, 'the today header must be semibold or heavier').toBeGreaterThanOrEqual(600);
   // …and readable in whichever mode the account is in (light or dark).
-  expect(shape.contrast, 'today must clear AA against its own tint').toBeGreaterThanOrEqual(4.5);
+  expect(shape.contrast, `today must clear AA against its own tint (fg ${shape.fg} on ${shape.bg})`).toBeGreaterThanOrEqual(4.5);
 
   // The cell itself keeps no "today" ring: the ring belongs to the all-day plan.
   const cell = page.locator('[data-testid^="cal-week-day-"]').filter({ has: chip });

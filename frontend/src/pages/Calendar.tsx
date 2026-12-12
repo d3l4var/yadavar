@@ -107,6 +107,10 @@ export default function CalendarPage() {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
+  // Which week cell the pointer is over — used to ring an all-day day in its
+  // own colour. Inline state beats a Tailwind arbitrary value here: the colour
+  // comes from the database, not from the build.
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [anchor, setAnchor] = useState(() => new Date());
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEntry | null>(null);
@@ -248,7 +252,11 @@ export default function CalendarPage() {
     return (
     <button
       key={`${entry.id}-${dayKey ?? ''}`}
-      onClick={() => openEdit(entry)}
+      // The day cell is clickable too; opening an entry must not also navigate.
+      onClick={(event) => {
+        event.stopPropagation();
+        openEdit(entry);
+      }}
       className={clsx(
         'w-full rounded-lg border p-2 text-end text-[11px] leading-5 transition hover:shadow-sm',
         // Light tints in light mode, translucent tints in dark mode — a solid
@@ -411,16 +419,42 @@ export default function CalendarPage() {
             return (
               <div
                 key={day.toISOString()}
-                className={clsx('card min-h-[200px] p-3', isToday && 'ring-2 ring-primary-200')}
-                // A day that holds an all-day plan keeps a fixed border in that
-                // plan's colour, so the week reads at a glance.
-                style={allDay ? { borderColor: allDay, borderWidth: 2 } : undefined}
+                // The whole cell is a target: hover says so, and a click opens
+                // the day. Entries stop propagation, so opening one still edits
+                // it instead of navigating away.
+                onClick={() => {
+                  setAnchor(day);
+                  setView('day');
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  setAnchor(day);
+                  setView('day');
+                }}
+                onMouseEnter={() => setHoveredDay(dayKey(day))}
+                onMouseLeave={() => setHoveredDay((current) => (current === dayKey(day) ? null : current))}
+                className={clsx(
+                  'card min-h-[200px] cursor-pointer p-3 transition hover:bg-ink-50/60 dark:hover:bg-white/5',
+                  isToday && 'ring-2 ring-primary-200',
+                )}
+                style={{
+                  ...(allDay ? { borderColor: allDay, borderWidth: 2 } : {}),
+                  // Hovering a day that holds an all-day plan repeats the plan's
+                  // colour as a ring, so the colour is unmistakable under the
+                  // pointer. Inline because the colour comes from the database.
+                  ...(allDay && hoveredDay === dayKey(day) ? { boxShadow: `0 0 0 2px ${allDay}` } : {}),
+                }}
+                aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
                 data-testid={`cal-week-day-${dayKey(day)}`}
                 data-all-day-color={allDay ?? undefined}
               >
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.stopPropagation();
                     setAnchor(day);
                     setView('day');
                   }}
@@ -439,7 +473,10 @@ export default function CalendarPage() {
                 </div>
                 <button
                   className="btn-ghost mt-2 w-full px-1 py-1 text-[11px] text-ink-400"
-                  onClick={() => openCreate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, 0))}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openCreate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, 0));
+                  }}
                   type="button"
                 >
                   {t('calendar.addBlock')}

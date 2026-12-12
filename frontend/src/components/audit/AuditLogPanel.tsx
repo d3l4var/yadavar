@@ -56,7 +56,9 @@ export function AuditLogPanel() {
   const summary = computeSummary(entries);
 
   return (
-    <div className="space-y-4">
+    // The testid is what makes the panel assertable: without it the UI gate's
+    // check silently skipped, which is how the raw-key bug survived.
+    <div className="space-y-4" data-testid="audit-log-panel">
       <div>
         <h3 className="text-sm font-semibold text-ink-700 dark:text-ink-600">
           {t('auditLog.title')}

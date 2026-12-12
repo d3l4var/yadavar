@@ -107,10 +107,6 @@ export default function CalendarPage() {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
-  // Which week cell the pointer is over — used to ring an all-day day in its
-  // own colour. Inline state beats a Tailwind arbitrary value here: the colour
-  // comes from the database, not from the build.
-  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [anchor, setAnchor] = useState(() => new Date());
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEntry | null>(null);
@@ -434,19 +430,21 @@ export default function CalendarPage() {
                   setAnchor(day);
                   setView('day');
                 }}
-                onMouseEnter={() => setHoveredDay(dayKey(day))}
-                onMouseLeave={() => setHoveredDay((current) => (current === dayKey(day) ? null : current))}
                 className={clsx(
                   'card min-h-[200px] cursor-pointer p-3 transition hover:bg-ink-50/60 dark:hover:bg-white/5',
                   isToday && 'ring-2 ring-primary-200',
                 )}
-                style={{
-                  ...(allDay ? { borderColor: allDay, borderWidth: 2 } : {}),
-                  // Hovering a day that holds an all-day plan repeats the plan's
-                  // colour as a ring, so the colour is unmistakable under the
-                  // pointer. Inline because the colour comes from the database.
-                  ...(allDay && hoveredDay === dayKey(day) ? { boxShadow: `0 0 0 2px ${allDay}` } : {}),
-                }}
+                style={
+                  allDay
+                    ? {
+                        // A permanent ring in the plan's own colour, the same
+                        // shape as the "today" ring — inline because the colour
+                        // comes from the database, not from the build.
+                        // The card's own lift is kept alongside the ring.
+                        boxShadow: `0 0 0 2px ${allDay}, 0 1px 2px rgba(16, 24, 40, 0.06)`,
+                      }
+                    : undefined
+                }
                 aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
                 data-testid={`cal-week-day-${dayKey(day)}`}
                 data-all-day-color={allDay ?? undefined}

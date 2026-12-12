@@ -202,6 +202,36 @@ describe('Yadavar API (e2e)', () => {
       expect(cleared.body.data.preferences.probe_key).toEqual({ keep: true });
     });
 
+    it('deletes a folder without deleting its notes', async () => {
+      const folder = await request(http).post('/api/v1/notes/folders').set(auth()).send({ name: `پوشهٔ حذف ${Date.now()}` }).expect(201);
+      const note = await request(http)
+        .post('/api/v1/notes')
+        .set(auth())
+        .send({ content: `یادداشت داخل پوشه ${Date.now()}`, folder_id: folder.body.data.id })
+        .expect(201);
+
+      const removed = await request(http).delete(`/api/v1/notes/folders/${folder.body.data.id}`).set(auth()).expect(200);
+      expect(removed.body.data.notes_moved).toBe(1);
+
+      const kept = await request(http).get(`/api/v1/notes/${note.body.data.id}`).set(auth()).expect(200);
+      expect(kept.body.data.folder_id).toBeNull();
+
+      await request(http).delete(`/api/v1/notes/folders/${folder.body.data.id}`).set(auth()).expect(404);
+    });
+
+    it('summarises the Persian year in Persian months when asked', async () => {
+      const res = await request(http).get('/api/v1/calendar/summary?view=year&calendar=persian&anchor=2026-06-01').set(auth()).expect(200);
+      const buckets = res.body.data.buckets as Array<{ key: string; starts_at: string }>;
+
+      expect(buckets).toHaveLength(12);
+      expect(res.body.data.label).toBe('1405');
+      expect(buckets[0].key).toBe('1405-01');
+      expect(buckets[11].key).toBe('1405-12');
+      // فروردین ۱۴۰۵ starts on 21 March 2026 — a real instant, not a label.
+      expect(buckets[0].starts_at.slice(0, 10)).toBe('2026-03-21');
+      expect(new Date(buckets[11].starts_at).getTime()).toBeGreaterThan(new Date(buckets[0].starts_at).getTime());
+    });
+
     it('answers a place search with a shape the picker can render', async () => {
       // The upstream may be unreachable in CI; both outcomes are valid contracts.
       const res = await request(http).get('/api/v1/places/search?q=Hamburg&limit=3').expect(200);

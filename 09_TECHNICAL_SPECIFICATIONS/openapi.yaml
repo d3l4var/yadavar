@@ -1219,6 +1219,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteFolder'
+  /notes/folders/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Notes]
+      summary: حذف پوشه بدون حذف یادداشت‌ها
+      description: |
+        یادداشت‌های داخل پوشه به «بدون پوشه» منتقل می‌شوند و زیرپوشه‌ها به ریشه؛
+        هیچ یادداشتی حذف نمی‌شود. پوشه فقط جای گذاشتن است، نه مالک.
+      operationId: deleteNoteFolder
+      responses:
+        '200':
+          description: پوشه حذف شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      deleted:
+                        type: boolean
+                      notes_moved:
+                        type: integer
+        '404':
+          description: پوشه پیدا نشد
   /notes/{id}/attachments:
     parameters:
       - $ref: '#/components/parameters/noteId'

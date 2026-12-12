@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma, type calendar_entries } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { dateToDay, dayToJalaali, jalaaliYearBuckets, jalaaliYearOf, jalaaliYearRange } from './persian-calendar';
 import { LabelsService } from '../labels/labels.service';
 import { resolveLimit } from '../common/pagination';
 
@@ -309,7 +310,15 @@ export class CalendarService {
     if (Number.isNaN(anchor.getTime())) throw AppError.validation('anchor must be an ISO date');
     const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
 
-    const { start, end, label } = rangeForView(view, anchor, hemisphere);
+    // The year view can follow the user's own calendar. A Persian label on a
+    // Gregorian bucket produced a grid that began at دی and wrapped: the months
+    // were chronological, but not in the user's order.
+    const persianYear = view === 'year' && q.calendar === 'persian' ? jalaaliYearOf(anchor) : null;
+    const gregorianRange = persianYear ? null : rangeForView(view, anchor, hemisphere);
+    const persianRange = persianYear ? jalaaliYearRange(persianYear) : null;
+    const start = (persianRange ?? gregorianRange)!.start;
+    const end = (persianRange ?? gregorianRange)!.end;
+    const label = persianYear ? String(persianYear) : gregorianRange!.label;
     // Overlap, not containment — an entry spanning the range boundary counts.
     const rows = await this.prisma.calendar_entries.findMany({
       where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: end }, end_at: { gt: start } },
@@ -317,13 +326,25 @@ export class CalendarService {
       orderBy: { start_at: 'asc' },
     });
 
-    // Bucket granularity: days for a month, months for a season or a year.
-    const bucketKey = (d: Date) =>
-      view === 'month' ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 7);
+    // Bucket granularity: days for a month, months for a season or a year — and
+    // Jalaali months when the caller asked for the Persian year.
+    const bucketKey = (d: Date) => {
+      if (view === 'month') return d.toISOString().slice(0, 10);
+      if (!persianYear) return d.toISOString().slice(0, 7);
+      const j = dayToJalaali(dateToDay(d));
+      return `${j.jy}-${String(j.jm).padStart(2, '0')}`;
+    };
 
     const buckets = new Map<
       string,
-      { key: string; entry_count: number; busy_minutes: number; by_type: Record<string, number>; ranges: Array<{ start: string; end: string; title: string }> }
+      {
+        key: string;
+        starts_at?: string;
+        entry_count: number;
+        busy_minutes: number;
+        by_type: Record<string, number>;
+        ranges: Array<{ start: string; end: string; title: string }>;
+      }
     >();
     const ensure = (key: string) => {
       if (!buckets.has(key)) buckets.set(key, { key, entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [] });
@@ -331,7 +352,11 @@ export class CalendarService {
     };
 
     // Pre-create empty buckets so the UI can render a full grid.
-    if (view === 'month') {
+    if (persianYear) {
+      for (const bucket of jalaaliYearBuckets(persianYear)) {
+        buckets.set(bucket.key, { key: bucket.key, starts_at: bucket.starts_at, entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [] });
+      }
+    } else if (view === 'month') {
       for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86_400_000)) ensure(bucketKey(d));
     } else {
       const months = view === 'year' ? 12 : 3;

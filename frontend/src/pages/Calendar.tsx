@@ -28,6 +28,7 @@ import EntryFields, { type EntryDraft } from '../components/EntryFields';
 import EntryDetailPanel from '../components/EntryDetailPanel';
 import { FIVE_NEUTRAL_COLORS, UNLABELED_COLOR } from '../lib/palette';
 import { chipTint, labelColor } from '../lib/color';
+import { intlLocale } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import {
   addDays,
@@ -81,8 +82,10 @@ function allDayColor(list: CalendarEntry[]): string | null {
 }
 
 const VIEWS: Array<{ key: ViewMode; icon: typeof List; labelKey: string }> = [
-  { key: 'week', icon: List, labelKey: 'calendar.week' },
+  // Day first: it is the narrowest view, and putting it before the week keeps the
+  // switcher in order of scope (day → week → month → season → year).
   { key: 'day', icon: Sun, labelKey: 'calendar.day' },
+  { key: 'week', icon: List, labelKey: 'calendar.week' },
   { key: 'month', icon: CalendarDays, labelKey: 'calendar.month' },
   { key: 'season', icon: Leaf, labelKey: 'calendar.season' },
   { key: 'year', icon: CalendarRange, labelKey: 'calendar.year' },
@@ -131,9 +134,15 @@ export default function CalendarPage() {
 
   const isAggregate = view === 'month' || view === 'season' || view === 'year';
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
+  // The year view follows the user's calendar: a Persian user gets فروردین…اسفند
+  // in order, not Gregorian buckets labelled with Persian month names.
+  const calendarSystem = intlLocale().startsWith('fa') ? 'persian' : 'gregory';
   const summary = useQuery({
-    queryKey: ['calendar-summary', view, anchor.toISOString().slice(0, 10)],
-    queryFn: () => get<CalendarSummary>(`/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}`),
+    queryKey: ['calendar-summary', view, anchor.toISOString().slice(0, 10), calendarSystem],
+    queryFn: () =>
+      get<CalendarSummary>(
+        `/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
+      ),
     enabled: isAggregate,
   });
   const entries = useQuery({

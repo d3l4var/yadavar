@@ -16,6 +16,7 @@ import {
   NotesService,
 } from './notes.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
+import { UuidParamsInterceptor } from '../common/http/uuid-params.interceptor';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 
 const UPLOAD_DIR = process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
@@ -63,6 +64,12 @@ export class NotesController {
   @Post('folders')
   createFolder(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(FolderCreateSchema)) body: z.infer<typeof FolderCreateSchema>) {
     return this.notes.createFolder(user.userId, body);
+  }
+
+  @UseInterceptors(UuidParamsInterceptor)
+  @Delete('folders/:id')
+  deleteFolder(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.notes.deleteFolder(user.userId, id);
   }
 
   @Get('daily/:date')

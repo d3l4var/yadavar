@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
 import {
+  Check,
   CheckCircle2,
+  CheckSquare,
   Clock,
   ListChecks,
   Play,
@@ -87,6 +89,10 @@ export default function Tasks() {
   // A ticked selection: the list is the only place where acting on many rows at
   // once makes sense, so the checkbox lives on the row and the bar appears above.
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Selection is a mode, not a permanent checkbox column: a toggle turns the list
+  // into a picker, where a click anywhere on a row selects it and the row's own
+  // controls stop responding until the mode ends.
+  const [selecting, setSelecting] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<TaskStatus | ''>('');
   const [createOpen, setCreateOpen] = useState(searchParams.get('new') === '1');
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('task'));
@@ -306,6 +312,7 @@ export default function Tasks() {
     onSuccess: (result, payload) => {
       void queryClient.invalidateQueries();
       setSelected(new Set());
+      setSelecting(false);
       notify(
         payload.action === 'delete'
           ? t('tasks.bulkDeletedToast', { count: result.affected })
@@ -447,23 +454,35 @@ export default function Tasks() {
             <>
             {list.length > 0 && (
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2">
-                <label className="flex items-center gap-2 text-xs text-ink-600">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-primary-500"
-                    checked={allSelected}
-                    ref={(node) => {
-                      if (node) node.indeterminate = selected.size > 0 && !allSelected;
-                    }}
-                    onChange={(event) => (event.target.checked ? selectAll() : setSelected(new Set()))}
-                    aria-label={t('tasks.selectAll')}
-                    data-testid="tasks-select-all"
-                  />
-                  {t('tasks.selectAll')}
-                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelecting((current) => !current);
+                    setSelected(new Set());
+                  }}
+                  aria-pressed={selecting}
+                  className={clsx(
+                    'flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition',
+                    selecting
+                      ? 'bg-primary-600 font-semibold text-white'
+                      : 'text-ink-600 hover:bg-primary-50 hover:text-primary-700',
+                  )}
+                  data-testid="tasks-select-mode"
+                >
+                  <CheckSquare size={14} aria-hidden />
+                  {selecting ? t('tasks.selectExit') : t('tasks.selectMode')}
+                </button>
 
-                {selected.size > 0 && (
+                {selecting && (
                   <div className="flex flex-wrap items-center gap-2" data-testid="tasks-bulk-bar">
+                    <button
+                      type="button"
+                      className="btn-ghost px-2 py-1 text-xs"
+                      onClick={() => (allSelected ? setSelected(new Set()) : selectAll())}
+                      data-testid="tasks-select-all"
+                    >
+                      {allSelected ? t('tasks.clearSelection') : t('tasks.selectAll')}
+                    </button>
                     <span className="text-xs font-medium text-ink-700">
                       {t('tasks.selectedCount', { count: selected.size })}
                     </span>
@@ -484,7 +503,7 @@ export default function Tasks() {
                     <button
                       className="btn-soft px-2 py-1 text-xs"
                       onClick={() => bulkStatus && bulk.mutate({ action: 'status', status: bulkStatus })}
-                      disabled={!bulkStatus || bulk.isPending}
+                      disabled={!bulkStatus || bulk.isPending || !selected.size}
                       type="button"
                       data-testid="tasks-bulk-apply"
                     >
@@ -497,7 +516,7 @@ export default function Tasks() {
                           bulk.mutate({ action: 'delete' });
                         }
                       }}
-                      disabled={bulk.isPending}
+                      disabled={bulk.isPending || !selected.size}
                       type="button"
                       data-testid="tasks-bulk-delete"
                     >
@@ -512,25 +531,25 @@ export default function Tasks() {
                 <li
                   key={item.id}
                   className={clsx(
-                    'card p-3 transition',
-                    selected.has(item.id) && 'ring-1 ring-primary-300',
+                    'card relative p-3 transition',
+                    selecting && 'cursor-pointer hover:border-primary-300',
+                    selected.has(item.id) && 'ring-1 ring-emerald-400',
                   )}
                   // The task's own label colour marks the row.
                   style={edgeTint(labelColor(item.labels))}
+                  onClick={selecting ? () => toggle(item.id) : undefined}
+                  aria-selected={selecting ? selected.has(item.id) : undefined}
+                  data-testid={`task-row-${item.id}`}
                 >
-                  {/* One row, three zones: selection, the completion toggle, and
-                      the content. Badges sit under the title instead of beside
-                      it — beside it they squeezed the title to a few characters
-                      on a narrow column, which is what made the list look broken. */}
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
-                      checked={selected.has(item.id)}
-                      onChange={() => toggle(item.id)}
-                      aria-label={t('tasks.selectAria', { title: item.title })}
-                      data-testid={`task-select-${item.id}`}
-                    />
+                  {/* In selection mode the row's own controls stop responding:
+                      the click belongs to the selection, not to the task. */}
+                  <div
+                    className={clsx(
+                      'flex items-start gap-2.5 transition',
+                      selecting && 'pointer-events-none',
+                      selecting && selected.has(item.id) && 'opacity-60 blur-[1.5px]',
+                    )}
+                  >
                     <button
                       className={clsx(
                         'shrink-0 rounded-full p-1',
@@ -587,6 +606,17 @@ export default function Tasks() {
                       )}
                     </div>
                   </div>
+                  {selecting && selected.has(item.id) && (
+                    <span
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                      aria-hidden
+                      data-testid={`task-selected-${item.id}`}
+                    >
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm ring-2 ring-white/70">
+                        <Check size={16} />
+                      </span>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

@@ -5,14 +5,14 @@ import { expect, test } from '@playwright/test';
  * for tasks/notes (auto-attach by time + manual detach).
  */
 
-test('view switcher is ordered week → day → month → season → year, each with an icon', async ({ page }) => {
+test('view switcher is ordered day → week → month → season → year, each with an icon', async ({ page }) => {
   await page.goto('/calendar');
   await expect(page.locator('main')).toBeVisible();
 
   const buttons = page.locator('[data-testid^="cal-view-"]');
   await expect(buttons).toHaveCount(5);
 
-  const order = ['week', 'day', 'month', 'season', 'year'];
+  const order = ['day', 'week', 'month', 'season', 'year'];
   for (let i = 0; i < order.length; i++) {
     await expect(buttons.nth(i)).toHaveAttribute('data-testid', `cal-view-${order[i]}`);
     await expect(buttons.nth(i).locator('svg')).toHaveCount(1);

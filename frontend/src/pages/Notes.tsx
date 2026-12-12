@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
 import {
   CalendarClock,
+  Check,
+  CheckSquare,
   FileText,
   Folder,
   FolderPlus,
@@ -61,6 +63,9 @@ export default function Notes() {
   const [folderId, setFolderId] = useState('');
   // Ticked rows for a bulk action (archive / move to a folder).
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Selection is a mode: a toggle turns the list into a picker, a click on a row
+  // selects it, and the row's own controls stop responding until the mode ends.
+  const [selecting, setSelecting] = useState(false);
   const [bulkFolder, setBulkFolder] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('note'));
   const [draft, setDraft] = useState<NoteDraft | null>(null);
@@ -318,6 +323,17 @@ export default function Notes() {
     });
   }, [list]);
 
+  const removeFolder = useMutation({
+    mutationFn: (id: string) => del(`/notes/folders/${id}`),
+    onSuccess: (_result, id) => {
+      void queryClient.invalidateQueries();
+      // The deleted folder must not stay the active filter.
+      if (folderId === id) setFolderId('');
+      notify(t('notes.folderDeletedToast'), 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
   const bulk = useMutation({
     mutationFn: (payload: { action: 'delete' | 'folder' }) =>
       post<{ affected: number }>('/notes/bulk', {
@@ -328,6 +344,7 @@ export default function Notes() {
     onSuccess: (result, payload) => {
       void queryClient.invalidateQueries();
       setSelected(new Set());
+      setSelecting(false);
       notify(
         payload.action === 'delete'
           ? t('notes.bulkDeletedToast', { count: result.affected })
@@ -413,17 +430,34 @@ export default function Notes() {
             {t('notes.allNotes')}
           </button>
           {(folders.data ?? []).map((folder) => (
-            <button
+            <div
               key={folder.id}
               className={clsx(
-                'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-end text-sm',
+                'flex items-center gap-1 rounded-lg',
                 folderId === folder.id ? 'bg-primary-50 text-primary-700' : 'hover:bg-ink-50',
               )}
-              onClick={() => setFolderId(folder.id)}
-              type="button"
             >
-              <Folder size={14} /> <span className="truncate">{folder.name}</span>
-            </button>
+              <button
+                className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-end text-sm"
+                onClick={() => setFolderId(folder.id)}
+                type="button"
+              >
+                <Folder size={14} /> <span className="truncate">{folder.name}</span>
+              </button>
+              <button
+                className="me-1 rounded p-1 text-ink-400 transition hover:text-red-600"
+                onClick={() => {
+                  if (window.confirm(t('notes.deleteFolderConfirm', { name: folder.name }))) removeFolder.mutate(folder.id);
+                }}
+                disabled={removeFolder.isPending}
+                aria-label={t('notes.deleteFolderAria', { name: folder.name })}
+                title={t('notes.deleteFolderAria', { name: folder.name })}
+                type="button"
+                data-testid={`folder-delete-${folder.id}`}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           ))}
         </aside>
 
@@ -458,23 +492,35 @@ export default function Notes() {
           ) : list.length ? (
             <>
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2">
-                <label className="flex items-center gap-2 text-xs text-ink-600">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-primary-500"
-                    checked={allSelected}
-                    ref={(node) => {
-                      if (node) node.indeterminate = selected.size > 0 && !allSelected;
-                    }}
-                    onChange={(event) => (event.target.checked ? selectAll() : setSelected(new Set()))}
-                    aria-label={t('notes.selectAll')}
-                    data-testid="notes-select-all"
-                  />
-                  {t('notes.selectAll')}
-                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelecting((current) => !current);
+                    setSelected(new Set());
+                  }}
+                  aria-pressed={selecting}
+                  className={clsx(
+                    'flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition',
+                    selecting
+                      ? 'bg-primary-600 font-semibold text-white'
+                      : 'text-ink-600 hover:bg-primary-50 hover:text-primary-700',
+                  )}
+                  data-testid="notes-select-mode"
+                >
+                  <CheckSquare size={14} aria-hidden />
+                  {selecting ? t('notes.selectExit') : t('notes.selectMode')}
+                </button>
 
-                {selected.size > 0 && (
+                {selecting && (
                   <div className="flex flex-wrap items-center gap-2" data-testid="notes-bulk-bar">
+                    <button
+                      type="button"
+                      className="btn-ghost px-2 py-1 text-xs"
+                      onClick={() => (allSelected ? setSelected(new Set()) : selectAll())}
+                      data-testid="notes-select-all"
+                    >
+                      {allSelected ? t('notes.clearSelection') : t('notes.selectAll')}
+                    </button>
                     <span className="text-xs font-medium text-ink-700">
                       {t('notes.selectedCount', { count: selected.size })}
                     </span>
@@ -495,7 +541,7 @@ export default function Notes() {
                     <button
                       className="btn-soft px-2 py-1 text-xs"
                       onClick={() => bulk.mutate({ action: 'folder' })}
-                      disabled={bulk.isPending}
+                      disabled={bulk.isPending || !selected.size}
                       type="button"
                       data-testid="notes-bulk-apply"
                     >
@@ -508,7 +554,7 @@ export default function Notes() {
                           bulk.mutate({ action: 'delete' });
                         }
                       }}
-                      disabled={bulk.isPending}
+                      disabled={bulk.isPending || !selected.size}
                       type="button"
                       data-testid="notes-bulk-delete"
                     >
@@ -522,28 +568,32 @@ export default function Notes() {
                 <div
                   key={item.id}
                   className={clsx(
-                    'card flex items-start gap-2 p-3 transition hover:shadow-md',
-                    selectedId === item.id && 'ring-2 ring-primary-200',
-                    selected.has(item.id) && 'ring-1 ring-primary-300',
+                    'card relative flex items-start gap-2 p-3 transition',
+                    selecting && 'cursor-pointer hover:border-primary-300',
+                    selectedId === item.id && !selecting && 'ring-2 ring-primary-200',
+                    selected.has(item.id) && 'ring-1 ring-emerald-400',
                   )}
                   // The note's own label colour marks the row in the list.
                   style={edgeTint(labelColor(item.labels))}
+                  onClick={selecting ? () => toggle(item.id) : undefined}
+                  aria-selected={selecting ? selected.has(item.id) : undefined}
                   data-testid={`note-row-${item.id}`}
                 >
-                  <input
-                    type="checkbox"
-                    className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
-                    checked={selected.has(item.id)}
-                    onChange={() => toggle(item.id)}
-                    aria-label={t('notes.selectAria', { title: item.title || t('notes.noTitle') })}
-                    data-testid={`note-select-${item.id}`}
-                  />
-                  <button className="min-w-0 flex-1 text-end" onClick={() => selectNote(item.id)} type="button">
+                  {/* In selection mode the row's own controls stop responding. */}
+                  <button
+                    className={clsx(
+                      'min-w-0 flex-1 text-end transition',
+                      selecting && 'pointer-events-none',
+                      selecting && selected.has(item.id) && 'opacity-60 blur-[1.5px]',
+                    )}
+                    onClick={() => selectNote(item.id)}
+                    type="button"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-medium">{item.title || t('notes.noTitle')}</p>
                       {item.privacy_level === 'PRIVATE' && <Lock size={13} className="text-ink-400" />}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{item.content}</p>
+                    <p className="mt-1 line-clamp-2 text-end text-[11px] leading-5 text-ink-500">{item.content}</p>
                     {!!item.labels?.length && (
                       <p className="mt-1 flex flex-wrap gap-1">
                         {item.labels.slice(0, 3).map((label) => (
@@ -563,8 +613,19 @@ export default function Notes() {
                         ))}
                       </p>
                     )}
-                    <p className="mt-1 text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
+                    <p className="mt-1 text-end text-[10px] text-ink-400">{fmtDateTime(item.updated_at)}</p>
                   </button>
+                  {selecting && selected.has(item.id) && (
+                    <span
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                      aria-hidden
+                      data-testid={`note-selected-${item.id}`}
+                    >
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm ring-2 ring-white/70">
+                        <Check size={16} />
+                      </span>
+                    </span>
+                  )}
                 </div>
               ))}
             </>
@@ -616,14 +677,14 @@ export default function Notes() {
                 calendars={calendars.data}
               />
               <input
-                className="input text-base font-semibold"
+                className="input text-end text-base font-semibold"
                 value={draft.title}
                 onChange={(event) => setDraft({ ...draft, title: event.target.value })}
                 placeholder={t('notes.titlePlaceholder')}
                 aria-label={t('notes.titleAria')}
               />
               <textarea
-                className="input min-h-[280px] leading-7"
+                className="input min-h-[280px] text-end leading-7"
                 value={draft.content}
                 onChange={(event) => setDraft({ ...draft, content: event.target.value })}
                 aria-label={t('notes.contentAria')}

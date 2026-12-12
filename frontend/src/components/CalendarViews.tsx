@@ -6,6 +6,8 @@ import { intlLocale } from '../i18n';
 
 export interface SummaryBucket {
   key: string;
+  /** Present when the bucket follows the user's calendar (the Persian year). */
+  starts_at?: string;
   entry_count: number;
   busy_minutes: number;
   by_type: Record<string, number>;
@@ -44,6 +46,18 @@ const SHORT_MONTH = (key: string) => {
   const [year, month] = key.split('-').map(Number);
   return new Intl.DateTimeFormat(intlLocale(), { month: 'short' }).format(new Date(Date.UTC(year, month - 1, 1)));
 };
+
+/**
+ * A month bucket's name. When the bucket carries `starts_at` the label comes from
+ * that instant, so a Persian-year bucket reads «فروردین» instead of being parsed
+ * as a Gregorian year/month pair.
+ */
+const monthName = (bucket: SummaryBucket, style: 'long' | 'short') =>
+  bucket.starts_at
+    ? new Intl.DateTimeFormat(intlLocale(), { month: style, timeZone: 'UTC' }).format(new Date(bucket.starts_at))
+    : style === 'long'
+      ? MONTH_LABEL(bucket.key)
+      : SHORT_MONTH(bucket.key);
 
 const DAY_NUMBER = (key: string) => {
   const [year, month, day] = key.split('-').map(Number);
@@ -151,7 +165,7 @@ export function SeasonView({ summary, onPickMonth }: { summary: CalendarSummary;
               className="card p-4 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.16})` }}
             >
-              <p className="text-sm font-medium text-ink-800">{MONTH_LABEL(bucket.key)}</p>
+              <p className="text-sm font-medium text-ink-800">{monthName(bucket, 'long')}</p>
               <p className="mt-1 text-xs text-ink-500">
                 {bucket.entry_count} · {durationLabel(bucket.busy_minutes)}
               </p>
@@ -199,7 +213,7 @@ export function YearView({ summary, onPickMonth }: { summary: CalendarSummary; o
           {t('calendarViews.intensityLegend')}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="year-months">
         {summary.buckets.map((bucket) => {
           const intensity = bucket.busy_minutes / max;
           return (
@@ -210,7 +224,7 @@ export function YearView({ summary, onPickMonth }: { summary: CalendarSummary; o
               className="rounded-xl border border-ink-200 p-3 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.3})` }}
             >
-              <p className="text-xs font-medium text-ink-700">{SHORT_MONTH(bucket.key)}</p>
+              <p className="text-xs font-medium text-ink-700">{monthName(bucket, 'short')}</p>
               <p className="mt-1 text-lg font-semibold text-ink-900">{bucket.entry_count}</p>
               <p className="text-[10px] text-ink-500">{durationLabel(bucket.busy_minutes)}</p>
               {bucket.ranges?.[0] && (

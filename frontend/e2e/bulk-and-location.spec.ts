@@ -95,9 +95,16 @@ test.describe('selection, bulk actions and locations', () => {
     const second = await createTask(request, current.token, `گروهی دو ${stamp}`);
 
     await page.goto('/tasks');
-    await expect(page.getByTestId(`task-select-${first.id}`)).toBeVisible({ timeout: 20_000 });
-    await page.getByTestId(`task-select-${first.id}`).check();
-    await page.getByTestId(`task-select-${second.id}`).check();
+    await expect(page.getByTestId(`task-row-${first.id}`)).toBeVisible({ timeout: 20_000 });
+
+    // Selection is a mode: the toggle turns the list into a picker, then a click
+    // anywhere on a row selects it.
+    await page.getByTestId('tasks-select-mode').click();
+    await page.getByTestId(`task-row-${first.id}`).click();
+    await page.getByTestId(`task-row-${second.id}`).click();
+
+    // The selected row is veiled and carries a green tick.
+    await expect(page.getByTestId(`task-selected-${first.id}`)).toBeVisible();
 
     const bar = page.getByTestId('tasks-bulk-bar');
     await expect(bar).toBeVisible();
@@ -110,9 +117,11 @@ test.describe('selection, bulk actions and locations', () => {
     const after = await request.get(`${API}/tasks/${first.id}`, { headers: auth(current.token) });
     expect((await after.json()).data.status).toBe('COMPLETED');
 
-    // Select again and delete.
-    await page.getByTestId(`task-select-${first.id}`).check();
-    await page.getByTestId(`task-select-${second.id}`).check();
+    // The mode ends after an action; turn it on again and delete.
+    await expect(page.getByTestId('tasks-bulk-bar')).toHaveCount(0);
+    await page.getByTestId('tasks-select-mode').click();
+    await page.getByTestId(`task-row-${first.id}`).click();
+    await page.getByTestId(`task-row-${second.id}`).click();
     page.once('dialog', (dialog) => void dialog.accept());
     await page.getByTestId('tasks-bulk-delete').click();
     await expect(page.getByText('2 وظیفه حذف شد.')).toBeVisible({ timeout: 15_000 });
@@ -127,12 +136,13 @@ test.describe('selection, bulk actions and locations', () => {
     await createTask(request, current.token, `همه دو ${stamp}`);
 
     await page.goto('/tasks');
-    await expect(page.getByTestId('tasks-select-all')).toBeVisible({ timeout: 20_000 });
-    await page.getByTestId('tasks-select-all').check();
+    await expect(page.getByTestId('tasks-select-mode')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('tasks-select-mode').click();
+    await page.getByTestId('tasks-select-all').click();
     await expect(page.getByTestId('tasks-bulk-bar')).toContainText('مورد');
 
-    const checked = await page.locator('[data-testid^="task-select-"]:checked').count();
-    expect(checked).toBeGreaterThanOrEqual(2);
+    const veiled = await page.locator('[data-testid^="task-selected-"]').count();
+    expect(veiled).toBeGreaterThanOrEqual(2);
   });
 
   test('notes can be selected, moved to a folder and deleted in bulk', async ({ page, request }) => {
@@ -154,9 +164,11 @@ test.describe('selection, bulk actions and locations', () => {
     );
 
     await page.goto('/notes');
-    await expect(page.getByTestId(`note-select-${notes[0].id}`)).toBeVisible({ timeout: 20_000 });
-    await page.getByTestId(`note-select-${notes[0].id}`).check();
-    await page.getByTestId(`note-select-${notes[1].id}`).check();
+    await expect(page.getByTestId(`note-row-${notes[0].id}`)).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('notes-select-mode').click();
+    await page.getByTestId(`note-row-${notes[0].id}`).click();
+    await page.getByTestId(`note-row-${notes[1].id}`).click();
+    await expect(page.getByTestId(`note-selected-${notes[0].id}`)).toBeVisible();
 
     await page.getByTestId('notes-bulk-folder').selectOption(folderId);
     await page.getByTestId('notes-bulk-apply').click();
@@ -166,9 +178,11 @@ test.describe('selection, bulk actions and locations', () => {
     const ids = (await listed.json()).data.map((note: { id: string }) => note.id);
     expect(ids.sort()).toEqual([notes[0].id, notes[1].id].sort());
 
-    // And delete them from the same selection.
-    await page.getByTestId(`note-select-${notes[0].id}`).check();
-    await page.getByTestId(`note-select-${notes[1].id}`).check();
+    // And delete them from a fresh selection.
+    await expect(page.getByTestId('notes-bulk-bar')).toHaveCount(0);
+    await page.getByTestId('notes-select-mode').click();
+    await page.getByTestId(`note-row-${notes[0].id}`).click();
+    await page.getByTestId(`note-row-${notes[1].id}`).click();
     page.once('dialog', (dialog) => void dialog.accept());
     await page.getByTestId('notes-bulk-delete').click();
     await expect(page.getByText('2 یادداشت حذف شد.')).toBeVisible({ timeout: 15_000 });
@@ -199,6 +213,50 @@ test.describe('selection, bulk actions and locations', () => {
     await page.getByTestId(`saved-place-remove-${row.id}`).click();
     await expect(page.getByText('موقعیت حذف شد.')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId(`saved-place-${row.id}`)).toHaveCount(0);
+  });
+
+  test('a folder can be deleted, and its notes survive without a folder', async ({ page, request }) => {
+    const stamp = Date.now();
+    const folder = await request.post(`${API}/notes/folders`, {
+      headers: auth(current.token),
+      data: { name: `پوشهٔ حذف‌شدنی ${stamp}` },
+    });
+    const folderId = (await folder.json()).data.id as string;
+    const note = await request.post(`${API}/notes`, {
+      headers: auth(current.token),
+      data: { title: `یادداشت داخل پوشه ${stamp}`, content: 'متن', privacy_level: 'STANDARD', folder_id: folderId },
+    });
+    const noteId = (await note.json()).data.id as string;
+
+    await page.goto('/notes');
+    const remove = page.getByTestId(`folder-delete-${folderId}`);
+    await expect(remove).toBeVisible({ timeout: 20_000 });
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await remove.click();
+    await expect(page.getByText('پوشه حذف شد.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId(`folder-delete-${folderId}`)).toHaveCount(0);
+
+    // The note is not deleted with the folder — it just has no folder any more.
+    const after = await request.get(`${API}/notes/${noteId}`, { headers: auth(current.token) });
+    expect(after.status()).toBe(200);
+    expect((await after.json()).data.folder_id).toBeNull();
+  });
+
+  test('the year view lists the months of the user calendar in order', async ({ page }) => {
+    await page.goto('/calendar');
+    await page.getByTestId('cal-view-year').click();
+
+    const months = page.getByTestId('year-months');
+    await expect(months).toBeVisible({ timeout: 20_000 });
+
+    const labels = await months.locator('button p:first-child').allInnerTexts();
+    expect(labels).toHaveLength(12);
+    // Persian calendar, in order: فروردین first, اسفند last — not a Gregorian year
+    // relabelled (which started at دی and wrapped).
+    expect(labels[0]).toBe('فروردین');
+    expect(labels[11]).toBe('اسفند');
+    expect(new Set(labels).size).toBe(12);
   });
 
   test('the location search offers cities with coordinates', async ({ page }) => {

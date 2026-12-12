@@ -162,6 +162,9 @@ const fa = {
     until: 'تا',
   },
   tasks: {
+    selectMode: 'انتخاب',
+    selectExit: 'پایان انتخاب',
+    clearSelection: 'پاک کردن انتخاب',
     selectAll: 'انتخاب همه',
     selectAria: 'انتخاب «{{title}}»',
     selectedCount: '{{count}} مورد انتخاب شده',
@@ -246,6 +249,12 @@ const fa = {
     scheduledToast: 'در تقویم زمان‌بندی شد.',
   },
   notes: {
+    selectMode: 'انتخاب',
+    selectExit: 'پایان انتخاب',
+    clearSelection: 'پاک کردن انتخاب',
+    deleteFolderAria: 'حذف پوشهٔ «{{name}}»',
+    deleteFolderConfirm: 'پوشهٔ «{{name}}» حذف شود؟ یادداشت‌های داخلش به «بدون پوشه» منتقل می‌شوند.',
+    folderDeletedToast: 'پوشه حذف شد.',
     selectAll: 'انتخاب همه',
     selectAria: 'انتخاب «{{title}}»',
     selectedCount: '{{count}} مورد انتخاب شده',

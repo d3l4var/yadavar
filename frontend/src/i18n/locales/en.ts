@@ -162,6 +162,9 @@ const en = {
     until: 'until',
   },
   tasks: {
+    selectMode: 'Select',
+    selectExit: 'Done selecting',
+    clearSelection: 'Clear selection',
     selectAll: 'Select all',
     selectAria: 'Select "{{title}}"',
     selectedCount: '{{count}} selected',
@@ -246,6 +249,12 @@ const en = {
     scheduledToast: 'Scheduled in the calendar.',
   },
   notes: {
+    selectMode: 'Select',
+    selectExit: 'Done selecting',
+    clearSelection: 'Clear selection',
+    deleteFolderAria: 'Delete folder "{{name}}"',
+    deleteFolderConfirm: 'Delete the folder "{{name}}"? Its notes move to "No folder".',
+    folderDeletedToast: 'Folder deleted.',
     selectAll: 'Select all',
     selectAria: 'Select "{{title}}"',
     selectedCount: '{{count}} selected',

@@ -162,6 +162,9 @@ const ar = {
     until: 'حتى',
   },
   tasks: {
+    selectMode: 'تحديد',
+    selectExit: 'إنهاء التحديد',
+    clearSelection: 'إلغاء التحديد',
     selectAll: 'تحديد الكل',
     selectAria: 'تحديد «{{title}}»',
     selectedCount: '{{count}} محدد',
@@ -246,6 +249,12 @@ const ar = {
     scheduledToast: 'جُدولت في التقويم.',
   },
   notes: {
+    selectMode: 'تحديد',
+    selectExit: 'إنهاء التحديد',
+    clearSelection: 'إلغاء التحديد',
+    deleteFolderAria: 'حذف مجلد «{{name}}»',
+    deleteFolderConfirm: 'حذف مجلد «{{name}}»؟ ستنتقل ملاحظاته إلى «بلا مجلد».',
+    folderDeletedToast: 'تم حذف المجلد.',
     selectAll: 'تحديد الكل',
     selectAria: 'تحديد «{{title}}»',
     selectedCount: '{{count}} محدد',

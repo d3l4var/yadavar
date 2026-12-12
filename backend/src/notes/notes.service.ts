@@ -316,6 +316,23 @@ export class NotesService {
     return this.prisma.note_folders.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
   }
 
+  /**
+   * Delete a folder without losing what is in it: its notes and sub-folders move
+   * to "no folder" / the root in the same transaction. A folder is a place to put
+   * things, not a container that owns them.
+   */
+  async deleteFolder(userId: string, folderId: string) {
+    const folder = await this.prisma.note_folders.findFirst({ where: { id: folderId, user_id: userId } });
+    if (!folder) throw AppError.notFound('NoteFolder', folderId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.notes.updateMany({ where: { user_id: userId, folder_id: folderId }, data: { folder_id: null } });
+      await tx.note_folders.updateMany({ where: { user_id: userId, parent_folder_id: folderId }, data: { parent_folder_id: null } });
+      await tx.note_folders.delete({ where: { id: folderId } });
+      return { deleted: true, notes_moved: moved.count };
+    });
+  }
+
   createFolder(userId: string, dto: z.infer<typeof FolderCreateSchema>) {
     return this.prisma.note_folders.create({
       data: { user_id: userId, name: dto.name, parent_folder_id: dto.parent_folder_id ?? null },

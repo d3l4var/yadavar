@@ -9,6 +9,7 @@ import AppearanceSettings from '../components/AppearanceSettings';
 import LanguageSettings from '../components/LanguageSettings';
 import LocationSettings from '../components/LocationSettings';
 import WebhooksSettings from '../components/WebhooksSettings';
+import OAuthClientsSettings from '../components/OAuthClientsSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
 
@@ -336,6 +337,9 @@ export default function Settings() {
 
       {/* Outbound integration: the endpoints that receive our events. */}
       <WebhooksSettings />
+
+      {/* Inbound integration: the apps the user lets act on their behalf. */}
+      <OAuthClientsSettings />
 
       {/* AI lives on its own page: consent, the workbench and the trail. Keeping
           a second copy of the same card and panel here meant two places to change

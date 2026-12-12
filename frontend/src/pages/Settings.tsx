@@ -1,20 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { LogOut } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { LogOut, Sparkles } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE, errorMessage, get, patch, post } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
-import AiSettingsCard from '../components/AiSettingsCard';
 import LanguageSettings from '../components/LanguageSettings';
 import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
-
-// P3.1 — lazy-loaded audit panel keeps the main bundle small
-const AuditLogPanel = lazy(() =>
-  import('../components/audit/AuditLogPanel').then((module) => ({ default: module.AuditLogPanel })),
-);
 
 const METHOD_TYPES: PlanningMethodType[] = ['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE'];
 
@@ -331,16 +325,20 @@ export default function Settings() {
         <LanguageSettings />
       </div>
 
-      <div className="mt-4">
-        <AiSettingsCard />
-      </div>
-
-      {/* P3.1 — AI Audit Log panel (lazy-loaded per P3 UI/UX §13.5) */}
-      {/* The panel owns its own testid now that it is used on two pages. */}
-      <section className="card mt-4 p-5">
-        <Suspense fallback={<LoadingBlock />}>
-          <AuditLogPanel />
-        </Suspense>
+      {/* AI lives on its own page: consent, the workbench and the trail. Keeping
+          a second copy of the same card and panel here meant two places to change
+          a privacy setting and two places that could disagree. */}
+      <section className="card mt-4 flex items-center justify-between gap-3 p-5">
+        <div className="min-w-0">
+          <h2 className="section-title flex items-center gap-2">
+            <Sparkles size={15} className="text-primary-600" aria-hidden />
+            {t('settings.aiSection')}
+          </h2>
+          <p className="mt-1 text-[11px] leading-5 text-ink-500">{t('settings.aiSectionHint')}</p>
+        </div>
+        <Link className="btn-soft shrink-0 px-3 py-1.5 text-xs" to="/ai" data-testid="settings-ai-link">
+          {t('settings.aiSectionOpen')}
+        </Link>
       </section>
 
       <section className="card mt-4 p-5">

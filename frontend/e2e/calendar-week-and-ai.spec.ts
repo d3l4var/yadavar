@@ -109,7 +109,7 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   }
 });
 
-test('the AI has its own page with consent, capabilities and the trail', async ({ page }) => {
+test('the AI page is a workbench, and Settings does not duplicate it', async ({ page }) => {
   await page.goto('/ai');
 
   await expect(page.getByRole('heading', { name: /هوش مصنوعی/ }).first()).toBeVisible({ timeout: 15_000 });
@@ -119,6 +119,32 @@ test('the AI has its own page with consent, capabilities and the trail', async (
   await expect(page.getByText(/خلاصهٔ یادداشت/)).toBeVisible();
   // And the trail of what it has actually seen.
   await expect(page.getByTestId('audit-log-panel')).toBeVisible({ timeout: 15_000 });
+
+  // Settings points here instead of holding a second copy.
+  await page.goto('/settings');
+  await expect(page.getByTestId('ai-settings')).toHaveCount(0);
+  await expect(page.getByTestId('audit-log-panel')).toHaveCount(0);
+  await expect(page.getByTestId('settings-ai-link')).toBeVisible();
+});
+
+test('the workbench runs an analysis from the AI page', async ({ page }) => {
+  await page.goto('/ai');
+  const workbench = page.getByTestId('ai-workbench');
+  await expect(workbench).toBeVisible({ timeout: 15_000 });
+
+  // Consent is on for the demo account, so the picker is offered.
+  const select = page.getByTestId('ai-note-select');
+  await expect(select).toBeVisible({ timeout: 15_000 });
+  const options = await select.locator('option').count();
+  test.skip(options < 2, 'the demo account has no notes to analyse');
+  await select.selectOption({ index: 1 });
+
+  await page.getByTestId('ai-type-SUMMARY').click();
+  await page.getByTestId('ai-run').click();
+
+  const result = page.getByTestId('ai-result');
+  await expect(result).toBeVisible({ timeout: 20_000 });
+  await expect(result).toContainText(/اطمینان/);
 });
 
 test('the AI page is reachable from the navigation', async ({ page }) => {

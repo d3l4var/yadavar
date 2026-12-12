@@ -33,6 +33,15 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   const end = new Date(start.getTime() + 24 * 3600 * 1000 - 1000);
   const title = `برنامه تمام‌روز ${Date.now()}`;
 
+  // A label with a known colour: the ring must follow the plan's own colour,
+  // not the entry-type fallback.
+  const label = await request.post(`${API}/labels`, {
+    headers: auth,
+    data: { name: `رنگ ${Date.now()}`, family: 'CONTEXT', color: '#C0392B' },
+  });
+  expect(label.ok(), await label.text()).toBeTruthy();
+  const labelId = (await label.json()).data.id;
+
   const created = await request.post(`${API}/calendar/entries`, {
     headers: auth,
     data: {
@@ -42,6 +51,7 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       all_day: true,
+      label_ids: [labelId],
     },
   });
   expect(created.ok(), await created.text()).toBeTruthy();
@@ -54,18 +64,12 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     const cell = page.getByTestId(`cal-week-day-${dayKey(today)}`);
     await expect(cell).toBeVisible({ timeout: 15_000 });
 
-    // The border colour comes from the plan, not from the card default.
-    const borderColour = await cell.evaluate((element) => getComputedStyle(element).borderColor);
-    expect(borderColour).toBe('rgb(74, 144, 226)'); // FIXED_COMMITMENT fallback
-    expect(await cell.getAttribute('data-all-day-color')).toBe('#4A90E2');
-
-    // Hovering the cell repeats the plan's colour as a ring, so the day reads as
-    // "this day has an all-day plan" while the pointer is over it.
-    await cell.hover();
-    // The cell transitions its shadow, so poll instead of reading mid-animation.
-    await expect
-      .poll(async () => cell.evaluate((element) => getComputedStyle(element).boxShadow), { timeout: 3000 })
-      .toContain('rgb(74, 144, 226)');
+    // The ring is permanent — the same shape as the "today" ring — and its
+    // colour is the plan's own label colour, with no hover involved.
+    expect(await cell.getAttribute('data-all-day-color')).toBe('#C0392B');
+    const ring = await cell.evaluate((element) => getComputedStyle(element).boxShadow);
+    expect(ring).toContain('rgb(192, 57, 43)');
+    expect(ring).toContain('2px');
 
     // Every day in the week is a button that opens the day view.
     const openDay = page.getByTestId(`cal-open-day-${dayKey(today)}`);
@@ -74,6 +78,7 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
     await expect(page.getByTestId('cal-view-day')).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await request.delete(`${API}/calendar/entries/${entryId}`, { headers: auth });
+    await request.delete(`${API}/labels/${labelId}`, { headers: auth });
   }
 });
 

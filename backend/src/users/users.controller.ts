@@ -23,7 +23,7 @@ const UpdateProfileSchema = z.object({
   display_name: z.string().max(100).nullable().optional(),
   timezone: IanaTimezone.optional(),
   locale: z.string().max(10).optional(),
-  preferences: z.record(z.unknown()).nullable().optional(),
+  preferences: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 @Controller('users')

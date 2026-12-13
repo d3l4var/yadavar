@@ -10,7 +10,7 @@ export const RelationCreateSchema = z.object({
   source_entity_id: z.string().uuid(),
   target_entity_type: z.string().max(50),
   target_entity_id: z.string().uuid(),
-  relation_metadata: z.record(z.any()).optional(),
+  relation_metadata: z.record(z.string(), z.any()).optional(),
 });
 
 @Injectable()

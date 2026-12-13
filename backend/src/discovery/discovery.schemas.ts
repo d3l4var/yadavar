@@ -26,7 +26,7 @@ export class DiscoverySchemas {
     url: z.string().url().max(2000).optional(),
     price: z.number().int().min(0).optional(),
     discount_percent: z.number().int().min(0).max(100).optional(),
-    metadata: z.record(z.unknown()).optional().default({}),
+    metadata: z.record(z.string(), z.unknown()).optional().default({}),
   });
 
   readonly batchIngest = z.object({

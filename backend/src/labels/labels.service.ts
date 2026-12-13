@@ -35,8 +35,8 @@ export const LabelAssignSchema = z.object({
 
 export const LabelWorkflowSchema = z.object({
   workflow_type: z.enum(['PROJECT', 'CATALYST', 'CUSTOM']),
-  trigger_conditions: z.record(z.any()).optional(),
-  actions: z.record(z.any()),
+  trigger_conditions: z.record(z.string(), z.any()).optional(),
+  actions: z.record(z.string(), z.any()),
 });
 
 @Injectable()

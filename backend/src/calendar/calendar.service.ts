@@ -81,13 +81,13 @@ const MethodInput = z
     type: MethodTypeEnum.optional(),
     method_type: MethodTypeEnum.optional(),
     is_enabled: z.boolean().optional(),
-    configuration: z.record(z.any()).optional(),
+    configuration: z.record(z.string(), z.any()).optional(),
   })
   .refine((value) => !!(value.type ?? value.method_type), { message: 'type (or method_type) is required' });
 
 const RuleInput = z.object({
   rule_type: z.enum(['WORKING_HOURS', 'FIXED_NON_MOVABLE', 'DAILY_FLOATING', 'FREE_TIME_PROTECTED', 'REST_INCLUDED', 'DAILY_REVIEW']),
-  rule_value: z.record(z.any()),
+  rule_value: z.record(z.string(), z.any()),
 });
 
 export const PlanningProfileCreateSchema = z.object({
@@ -125,7 +125,7 @@ export const BlockAttachSchema = z.object({
 
 export const RecurrencePatternCreateSchema = z.object({
   pattern_type: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY', 'CUSTOM']),
-  rule: z.record(z.any()),
+  rule: z.record(z.string(), z.any()),
   start_date: z.coerce.date(),
   end_date: z.coerce.date().optional(),
 });

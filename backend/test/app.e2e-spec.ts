@@ -1495,4 +1495,65 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('quick capture widget (P3.3)', () => {
+    let captureToken = '';
+    let readOnlyToken = '';
+
+    it('issues a service token that can capture', async () => {
+      const res = await request(http)
+        .post('/api/v1/integrations/tokens')
+        .set(auth())
+        .send({ source_id: 'e2e-widget', name: 'Widget', scopes: ['capture.write'] })
+        .expect(201);
+      captureToken = res.body.data.token;
+      expect(captureToken.startsWith('ydv_sk_')).toBe(true);
+
+      const other = await request(http)
+        .post('/api/v1/integrations/tokens')
+        .set(auth())
+        .send({ source_id: 'e2e-widget-ro', name: 'Read only', scopes: ['tasks.read'] })
+        .expect(201);
+      readOnlyToken = other.body.data.token;
+    });
+
+    it('captures a thought without a login session', async () => {
+      const before = await prisma.notes.count({ where: { user_id: userId } });
+      const res = await request(http)
+        .post('/api/v1/capture/quick')
+        .set({ Authorization: `Bearer ${captureToken}` })
+        .send({ content: 'فکر سریع از ویجت ' + Date.now(), suggested_type: 'note' })
+        .expect(201);
+      expect(res.body.data).toBeTruthy();
+
+      // The token's owner gets the item — the body cannot choose the owner.
+      const after = await prisma.notes.count({ where: { user_id: userId } });
+      expect(after).toBeGreaterThan(before);
+    });
+
+    it('refuses a token without the capture scope', async () => {
+      const res = await request(http)
+        .post('/api/v1/capture/quick')
+        .set({ Authorization: `Bearer ${readOnlyToken}` })
+        .send({ content: 'should not land' })
+        .expect(403);
+      // The refusal names the missing scope instead of a bare "Forbidden".
+      expect(res.body.error.code).toBe('INSUFFICIENT_SCOPE');
+      expect(res.body.error.message).toMatch(/capture\.write/);
+    });
+
+    it('refuses an anonymous request', async () => {
+      await request(http).post('/api/v1/capture/quick').send({ content: 'no token' }).expect(401);
+    });
+
+    it('serves an embeddable script that talks to the capture route', async () => {
+      const res = await request(http).get('/api/v1/widget/capture.js').expect(200);
+      expect(res.headers['content-type']).toContain('javascript');
+      expect(res.text).toContain('/capture/quick');
+      expect(res.text).toContain('data-token');
+      // No framework, no build step: the page it lands on is not ours.
+      expect(res.text).not.toContain('import ');
+    });
+  });
+
 });

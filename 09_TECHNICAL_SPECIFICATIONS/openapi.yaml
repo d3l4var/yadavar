@@ -2814,6 +2814,56 @@ paths:
         '200':
           description: ابطال شد
 
+  /capture/quick:
+    post:
+      tags: [Integrations]
+      summary: ثبت سریع با توکن سرویس (P3.3)
+      description: |
+        همان مسیر ثبت اپ، اما بدون نشست: برای ویجت قابل جاسازی، iOS Shortcut و
+        ربات تلگرام. احراز هویت با توکن سرویس (`ydv_sk_…`) و scope
+        `capture.write` است؛ مالک آیتم صاحب توکن است و بدنه نمی‌تواند آن را
+        تعیین کند. نرخ: ۱۲۰/دقیقه.
+      operationId: quickCapture
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  maxLength: 20000
+                suggested_type:
+                  type: string
+                  enum: [auto, task, note]
+      responses:
+        '201':
+          description: ثبت شد
+        '401':
+          description: توکن نامعتبر
+        '403':
+          description: توکن scope لازم را ندارد (`INSUFFICIENT_SCOPE`)
+
+  /widget/capture.js:
+    get:
+      tags: [Integrations]
+      summary: اسکریپت ویجت ثبت سریع (P3.3)
+      description: |
+        جاوااسکریپت آمادهٔ جاسازی، بدون فریم‌ورک و بدون build. توکن را از
+        `data-token` روی تگ `<script>` می‌خواند و به `/capture/quick` می‌فرستد.
+      operationId: captureWidgetScript
+      responses:
+        '200':
+          description: اسکریپت
+          content:
+            application/javascript:
+              schema:
+                type: string
+
   /caldav/{path}:
     parameters:
       - name: path

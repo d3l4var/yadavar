@@ -58,7 +58,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       logAsError = false;
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const body = exception.getResponse() as { message?: unknown; details?: unknown };
+      const body = exception.getResponse() as { message?: unknown; details?: unknown; code?: unknown };
       const raw = typeof body === 'string' ? body : (body?.message ?? exception.message);
       message = Array.isArray(raw) ? raw.map(String).join('; ') : String(raw);
       code =
@@ -76,6 +76,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
                     ? 'VALIDATION_ERROR'
                     : 'HTTP_ERROR';
       details = typeof body === 'object' ? body?.details : undefined;
+      // A guard that throws `{ code, required }` knows more than the status does:
+      // keep its code and surface the extra fields instead of flattening them into
+      // "Forbidden Exception" with no reason.
+      if (typeof body === 'object' && body && typeof body.code === 'string') {
+        code = body.code;
+        const { code: _code, message: _message, details: _details, ...rest } = body as Record<string, unknown>;
+        if (details === undefined && Object.keys(rest).length > 0) details = rest;
+      }
       logAsError = status >= 500;
     } else if (prismaCode(exception)) {
       const mapped = PRISMA_CODES[prismaCode(exception)!];

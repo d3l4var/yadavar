@@ -74,6 +74,7 @@ export class ServiceTokenGuard implements CanActivate {
     if (requiredScope && !result.scopes?.includes(requiredScope)) {
       throw new ForbiddenException({
         code: 'INSUFFICIENT_SCOPE',
+        message: `This token is missing the required scope: ${requiredScope}`,
         required: requiredScope,
       });
     }
@@ -82,7 +83,7 @@ export class ServiceTokenGuard implements CanActivate {
     if (result.allowed_ips && result.allowed_ips.length > 0) {
       const clientIp = getClientIp(request);
       if (!result.allowed_ips.includes(clientIp)) {
-        throw new ForbiddenException({ code: 'IP_NOT_ALLOWED' });
+        throw new ForbiddenException({ code: 'IP_NOT_ALLOWED', message: 'This token is not allowed from this address' });
       }
     }
 

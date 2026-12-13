@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Sparkles, X, Loader2 } from 'lucide-react';
 import { post } from '../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
 
 /**
  * A1 — the floating assistant.
@@ -32,6 +33,13 @@ interface ToolCall {
   error: string | null;
 }
 
+interface Proposal {
+  id: string;
+  tool: string;
+  summary: string;
+  expires_at: string;
+}
+
 interface AskResponse {
   run_id: string;
   intent: string;
@@ -39,6 +47,7 @@ interface AskResponse {
   citations: Citation[];
   tool_calls: ToolCall[];
   deterministic: boolean;
+  proposal: Proposal | null;
 }
 
 const citationHref = (citation: Citation): string => {
@@ -59,7 +68,25 @@ export function AgentAssistant() {
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [decision, setDecision] = useState<{ id: string; outcome: 'applied' | 'rejected' | 'expired' | 'failed' } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+
+  /**
+   * Approving is the only action this panel offers, and it acts on a *proposal id*
+   * — not on the sentence in the answer. The server decides whether it is still
+   * PENDING and unexpired; the UI only reports the verdict.
+   */
+  const decide = async (id: string, action: 'approve' | 'reject') => {
+    try {
+      await post(`/agent/proposals/${id}/${action}`, {});
+      setDecision({ id, outcome: action === 'approve' ? 'applied' : 'rejected' });
+      if (action === 'approve') void queryClient.invalidateQueries();
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      setDecision({ id, outcome: status === 409 ? 'expired' : 'failed' });
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -183,6 +210,43 @@ export function AgentAssistant() {
                         </li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {answer.proposal && (
+                  <div className="rounded-lg border border-primary-200 bg-primary-50 p-2" data-testid="agent-proposal">
+                    <h3 className="text-xs font-semibold text-primary-800">{t('agent.proposalTitle')}</h3>
+                    <p className="mt-1 text-sm text-ink-900">{answer.proposal.summary}</p>
+                    {decision?.id === answer.proposal.id ? (
+                      <p className="mt-2 text-xs text-ink-600" data-testid="agent-proposal-outcome">
+                        {decision.outcome === 'applied' && t('agent.applied')}
+                        {decision.outcome === 'rejected' && t('agent.rejectedNote')}
+                        {decision.outcome === 'expired' && t('agent.proposalExpired')}
+                        {decision.outcome === 'failed' && t('agent.proposalFailed')}
+                      </p>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-xs text-ink-600">{t('agent.proposalNote')}</p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            className="btn-primary px-3 py-1 text-xs"
+                            onClick={() => void decide(answer.proposal!.id, 'approve')}
+                            data-testid="agent-approve"
+                          >
+                            {t('agent.approve')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost px-3 py-1 text-xs"
+                            onClick={() => void decide(answer.proposal!.id, 'reject')}
+                            data-testid="agent-reject"
+                          >
+                            {t('agent.reject')}
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 

@@ -46,6 +46,38 @@ test.describe('agent assistant (A1)', () => {
     await expect(page.getByTestId('agent-tool-calls')).toHaveCount(0);
   });
 
+  test('proposes a task, and creates it only after approval', async ({ page }) => {
+    const title = `پیشنهاد ${Date.now()}`;
+    await page.getByTestId('agent-question').fill(`یادم باشه ${title}`);
+    await page.getByRole('button', { name: /بپرس|Ask/ }).click();
+
+    const proposal = page.getByTestId('agent-proposal');
+    await expect(proposal).toBeVisible({ timeout: 15_000 });
+    await expect(proposal).toContainText(title);
+    // Nothing has been created yet — the panel says so.
+    await expect(proposal).toContainText(/تأیید نکنی|until you approve/);
+
+    await page.getByTestId('agent-approve').click();
+    await expect(page.getByTestId('agent-proposal-outcome')).toContainText(/اعمال شد|Applied/, { timeout: 15_000 });
+
+    // The task exists now, and the approval button is gone (a proposal decides once).
+    await page.goto('/tasks');
+    await expect(page.getByText(title).first()).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('a rejected proposal creates nothing', async ({ page }) => {
+    const title = `ردشده ${Date.now()}`;
+    await page.getByTestId('agent-question').fill(`یادم باشه ${title}`);
+    await page.getByRole('button', { name: /بپرس|Ask/ }).click();
+
+    await expect(page.getByTestId('agent-proposal')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('agent-reject').click();
+    await expect(page.getByTestId('agent-proposal-outcome')).toContainText(/رد شد|Rejected/, { timeout: 15_000 });
+
+    await page.goto('/tasks');
+    await expect(page.getByText(title)).toHaveCount(0);
+  });
+
   test('offers no way to change anything', async ({ page }) => {
     const panel = page.getByTestId('agent-panel');
     // A read-only copilot must not look like it can write.

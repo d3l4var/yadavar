@@ -3,6 +3,7 @@ import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
 import { RuleBasedPlanner, type Planner } from './planner';
+import { AgentProposalsService } from './agent-proposals.service';
 
 /**
  * A1 — one agent turn.
@@ -32,6 +33,7 @@ export class AgentAskService {
   constructor(
     private readonly router: ToolRouterService,
     private readonly runs: AgentRunService,
+    private readonly proposals: AgentProposalsService,
   ) {}
 
   async ask(user: { userId: string; scopes: string[] }, question: string, locale?: 'fa' | 'en') {
@@ -56,7 +58,23 @@ export class AgentAskService {
       }
     }
 
+    // A2 — a suggested write becomes a proposal, never an execution. The planner can
+    // only *ask*; the proposal is what the user decides on.
+    let proposal: { id: string; summary: string; expires_at: Date; tool: string } | null = null;
+    if (plan.proposal) {
+      try {
+        const created = await this.proposals.propose(user.userId, user.scopes, plan.proposal.tool, plan.proposal.input);
+        proposal = { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool };
+      } catch (error) {
+        const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
+        results.push({ tool: plan.proposal.tool, data: null, error: code });
+      }
+    }
+
     const answer = this.planner.answer({ question: trimmed, plan, results, now, locale });
+    const text = proposal
+      ? `${answer.answer}\n\n${locale === 'en' ? 'Proposed' : 'پیشنهاد'}: ${proposal.summary}`
+      : answer.answer;
     await this.runs.finish(ctx.runId, 'COMPLETED');
 
     return {
@@ -64,10 +82,12 @@ export class AgentAskService {
       correlation_id: ctx.correlationId,
       planner: this.planner.name,
       intent: plan.intent,
-      answer: answer.answer,
+      answer: text,
       citations: answer.citations,
       deterministic: answer.deterministic,
       /** What the agent read, so the UI can show it rather than ask for trust. */
+      /** Present only when the planner suggested a write; nothing has changed yet. */
+      proposal,
       tool_calls: calls.map((call, index) => ({
         tool: call.tool,
         reason: call.reason,

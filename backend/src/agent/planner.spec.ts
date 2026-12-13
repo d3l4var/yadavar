@@ -1,4 +1,4 @@
-import { RuleBasedPlanner, noteQuery } from './planner';
+import { RuleBasedPlanner, noteQuery, proposalTitle } from './planner';
 import { AgentAskService, MAX_CALLS_PER_TURN } from './agent-ask.service';
 
 /**
@@ -43,6 +43,26 @@ describe('RuleBasedPlanner.plan', () => {
     expect(plan.intent).toBe('SEARCH_NOTES');
     expect(plan.calls).toHaveLength(0);
     expect(plan.refusal).toBeTruthy();
+  });
+
+  it('turns a "remind me to" request into a proposal, never a write', () => {
+    const plan = planner.plan('یادم باشه فردا گزارش بنویسم', NOW);
+    expect(plan.intent).toBe('PROPOSE_TASK');
+    // No tool call: the planner has no path to a handler.
+    expect(plan.calls).toHaveLength(0);
+    expect(plan.proposal).toEqual({ tool: 'tasks.create', input: { title: 'فردا گزارش بنویسم' }, reason: expect.any(String) });
+  });
+
+  it('refuses a proposal request that carries no title', () => {
+    const plan = planner.plan('یک کار جدید اضافه کن', NOW);
+    expect(plan.intent).toBe('PROPOSE_TASK');
+    expect(plan.proposal).toBeUndefined();
+    expect(plan.refusal).toBeTruthy();
+  });
+
+  it('strips the request words from a proposed title', () => {
+    expect(proposalTitle('add a task call the dentist')).toBe('call the dentist');
+    expect(proposalTitle('یادم باشه زنگ بزنم')).toBe('زنگ بزنم');
   });
 
   it('refuses a question it does not understand rather than guessing', () => {
@@ -121,6 +141,13 @@ describe('RuleBasedPlanner.answer', () => {
     expect(answer.answer).toBe('خواندن داده‌ها ممکن نشد.');
   });
 
+  it('says nothing was created when it proposes a task', () => {
+    const proposePlan = planner.plan('یادم باشه فردا گزارش بنویسم', NOW);
+    const answer = planner.answer({ question: 'یادم باشه فردا گزارش بنویسم', plan: proposePlan, now: NOW, results: [] });
+    expect(answer.answer).toContain('تأیید');
+    expect(answer.citations).toHaveLength(0);
+  });
+
   it('says private notes are excluded when a search comes back empty', () => {
     const notePlan = planner.plan('یادداشت پروژه', NOW);
     const answer = planner.answer({
@@ -151,7 +178,15 @@ describe('AgentAskService', () => {
         finished.push(status);
       },
     };
-    return { service: new AgentAskService(router as never, runs as never), invoked, finished };
+    const proposals = {
+      propose: async (_user: string, _scopes: string[], tool: string, input: Record<string, unknown>) => ({
+        id: 'p1',
+        tool,
+        summary: `ساخت کار «${String(input.title)}»`,
+        expires_at: new Date(Date.now() + 900_000),
+      }),
+    };
+    return { service: new AgentAskService(router as never, runs as never, proposals as never), invoked, finished };
   }
 
   it('answers a supported question from the tools it planned', async () => {
@@ -195,6 +230,15 @@ describe('AgentAskService', () => {
     expect(invoked).toHaveLength(0);
     expect(result.intent).toBe('UNSUPPORTED');
     expect(result.tool_calls).toHaveLength(0);
+  });
+
+  it('proposes a write instead of performing it', async () => {
+    const { service, invoked } = harness(async () => ({ data: {} }));
+    const result = await service.ask(user, 'یادم باشه فردا گزارش بنویسم', 'fa');
+    expect(result.intent).toBe('PROPOSE_TASK');
+    expect(invoked).toHaveLength(0);
+    expect(result.proposal).toMatchObject({ id: 'p1', tool: 'tasks.create' });
+    expect(result.answer).toContain('پیشنهاد');
   });
 
   it('trims an over-long question instead of sending it', async () => {

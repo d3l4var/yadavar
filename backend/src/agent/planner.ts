@@ -23,10 +23,16 @@ export interface PlannedCall {
 }
 
 export interface Plan {
-  intent: 'TODAY' | 'NEXT' | 'SEARCH_NOTES' | 'OVERVIEW' | 'UNSUPPORTED';
+  intent: 'TODAY' | 'NEXT' | 'SEARCH_NOTES' | 'OVERVIEW' | 'PROPOSE_TASK' | 'UNSUPPORTED';
   calls: PlannedCall[];
   /** Set when the planner already knows it cannot answer. */
   refusal?: string;
+  /**
+   * A2 — a write the planner *suggests*. It is never executed here: the service
+   * turns it into a proposal, and the user decides. The planner has no path to a
+   * handler, which is what keeps "the model cannot act on its own" true.
+   */
+  proposal?: { tool: string; input: Record<string, unknown>; reason: string };
 }
 
 export interface AnswerInput {
@@ -58,6 +64,23 @@ const TODAY_WORDS = ['امروز', 'برنامهٔ امروز', 'برنامه ا
 const NEXT_WORDS = ['بعدی', 'بعدش', 'اول چه', 'چی کار کنم', 'چه کاری', 'next', 'what should i do', 'first'];
 const NOTE_WORDS = ['یادداشت', 'نوت', 'note', 'notes'];
 const OVERVIEW_WORDS = ['هفته', 'week', 'خلاصه', 'summary', 'وضعیت', 'status'];
+const PROPOSE_WORDS = ['یادم باشه', 'یادم بنداز', 'اضافه کن', 'بساز', 'ثبت کن', 'کار جدید', 'create a task', 'add a task', 'remind me to', 'new task'];
+
+/** Words that carry the request, not the task title. */
+const PROPOSE_STOPWORDS = new Set([
+  'یادم', 'باشه', 'بنداز', 'اضافه', 'کن', 'کنید', 'بساز', 'ثبت', 'کار', 'جدید', 'یک', 'را', 'که',
+  'create', 'add', 'a', 'task', 'remind', 'me', 'to', 'new', 'please',
+]);
+
+/** The task title hidden in a request like «یادم باشه فردا گزارش بنویسم». */
+export function proposalTitle(question: string): string {
+  const tokens = question
+    .replace(/[?؟!.،,;:]/g, ' ')
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0 && !PROPOSE_STOPWORDS.has(token.toLowerCase()));
+  return tokens.join(' ').trim().slice(0, 200);
+}
 
 const startOfDay = (now: Date): Date => {
   const copy = new Date(now);
@@ -105,6 +128,18 @@ export class RuleBasedPlanner implements Planner {
     }
 
     const day = { start_date: startOfDay(now).toISOString(), end_date: endOfDay(now).toISOString(), limit: 50 };
+
+    if (has(text, PROPOSE_WORDS)) {
+      const title = proposalTitle(question);
+      if (title.length < 2) {
+        return { intent: 'PROPOSE_TASK', calls: [], refusal: 'برای ساخت کار، عنوانش را هم بنویس.' };
+      }
+      return {
+        intent: 'PROPOSE_TASK',
+        calls: [],
+        proposal: { tool: 'tasks.create', input: { title }, reason: 'ساخت کار از پرسش' },
+      };
+    }
 
     if (has(text, NOTE_WORDS)) {
       const query = noteQuery(question);
@@ -170,7 +205,9 @@ export class RuleBasedPlanner implements Planner {
     }
 
     const failed = results.filter((entry) => entry.error);
-    if (failed.length === results.length) {
+    // Only a turn that actually tried to read can say reading failed: `0 === 0` used
+    // to report "could not read your data" for an intent that calls no tools at all.
+    if (results.length > 0 && failed.length === results.length) {
       return {
         answer: persian ? 'خواندن داده‌ها ممکن نشد.' : 'Could not read your data.',
         citations: [],
@@ -184,6 +221,24 @@ export class RuleBasedPlanner implements Planner {
     const notes = pick<{ notes: Array<{ id: string; title: string | null; excerpt: string }> }>('notes.search')?.notes ?? [];
 
     const citations: Answer['citations'] = [];
+
+    if (plan.intent === 'PROPOSE_TASK') {
+      const failedProposal = results.find((entry) => entry.tool === 'tasks.create' && entry.error);
+      if (failedProposal) {
+        return {
+          answer: persian ? 'پیشنهاد ساخته نشد.' : 'The proposal could not be created.',
+          citations: [],
+          deterministic: true,
+        };
+      }
+      return {
+        answer: persian
+          ? 'این را به‌عنوان یک کار پیشنهاد می‌کنم؛ تا تأیید نکنی چیزی ساخته نمی‌شود.'
+          : 'I suggest this as a task; nothing is created until you approve it.',
+        citations: [],
+        deterministic: true,
+      };
+    }
 
     if (plan.intent === 'SEARCH_NOTES') {
       if (notes.length === 0) {

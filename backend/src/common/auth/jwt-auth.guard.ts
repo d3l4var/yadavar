@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -66,10 +66,9 @@ export class JwtAuthGuard implements CanActivate {
       // scope list admits an OAuth caller.
       const required = this.reflector.getAllAndOverride<string[] | undefined>(SCOPES_KEY, [ctx.getHandler(), ctx.getClass()]);
       if (!required || required.length === 0) {
-        throw new UnauthorizedException({
+        throw new ForbiddenException({
           message: 'Route is not available to OAuth access tokens',
           error: 'INSUFFICIENT_SCOPE',
-          statusCode: 403,
           code: 'INSUFFICIENT_SCOPE',
           required: [],
           held: token.scopes,
@@ -78,7 +77,7 @@ export class JwtAuthGuard implements CanActivate {
 
       const missing = required.filter((scope) => !token.scopes.includes(scope));
       if (missing.length) {
-        throw new UnauthorizedException({
+        throw new ForbiddenException({
           message: `Access token is missing scope: ${missing.join(', ')}`,
           error: 'INSUFFICIENT_SCOPE',
           statusCode: 403,

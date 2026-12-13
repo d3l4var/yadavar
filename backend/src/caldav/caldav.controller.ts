@@ -1,4 +1,6 @@
 import { All, Controller, Req, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { scaled } from '../common/http/throttle';
 import type { Request, Response } from 'express';
 import { Public } from '../common/auth/public.decorator';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -36,6 +38,9 @@ const CS_NS = 'http://calendarserver.org/ns/';
 const xmlEscape = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+// A CalDAV client polls; a password guesser also polls. 120/min is generous for
+// the first and useless for the second (the token alone is 32 random bytes).
+@Throttle({ minute: { limit: scaled(120), ttl: 60_000 }, hour: { limit: scaled(3_000), ttl: 3_600_000 } })
 @Controller('caldav')
 @Public()
 export class CalDavController {

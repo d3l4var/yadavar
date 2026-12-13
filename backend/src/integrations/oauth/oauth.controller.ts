@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { scaled } from '../../common/http/throttle';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../../common/auth/current-user.decorator';
 import { Public } from '../../common/auth/public.decorator';
@@ -16,6 +18,9 @@ import { AuthorizeSchema, ClientCreateSchema, OAuthService, OAUTH_SCOPES, TokenS
  *    `/oauth/token` and `/oauth/revoke` are public — the client authenticates with
  *    its own credentials, not with a login session.
  */
+// The token and revoke endpoints take client credentials from anyone on the
+// internet; without a ceiling they are an unlimited guessing oracle.
+@Throttle({ minute: { limit: scaled(20), ttl: 60_000 }, hour: { limit: scaled(300), ttl: 3_600_000 } })
 @Controller()
 export class OAuthController {
   constructor(private readonly oauth: OAuthService) {}

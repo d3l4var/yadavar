@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AppError } from '../../common/http/app-error';
+import { AuditService } from '../../audit/audit.service';
 
 /**
  * OAuth 2.0 Authorization Code — P3.4, External Integration §6.
@@ -67,7 +68,21 @@ const newSecret = (prefix: string) => `${prefix}_${randomBytes(24).toString('bas
 
 @Injectable()
 export class OAuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * Every grant and every revocation is recorded. The spec asks for 100% audit
+   * coverage of inbound and outbound integration, and a token handed to a third
+   * party is the most consequential thing this file does.
+   */
+  private record(userId: string, action: 'WRITE', targetEntity: string, targetId: string | null, reason: string, metadata: Record<string, unknown>) {
+    void this.audit
+      .log({ actorType: 'EXTERNAL', userId, action, targetEntity, targetId: targetId ?? undefined, reason, metadata })
+      .catch(() => undefined);
+  }
 
   // ---------- Clients ----------
 
@@ -83,6 +98,11 @@ export class OAuthService {
         redirect_uris: dto.redirect_uris,
         scopes: [...new Set(dto.scopes)],
       },
+    });
+    this.record(userId, 'WRITE', 'oauth_clients', row.id, 'OAuth client registered', {
+      client_id: row.client_id,
+      scopes: row.scopes,
+      redirect_uris: row.redirect_uris,
     });
     // The secret is shown exactly once, like a service token.
     return {
@@ -114,6 +134,7 @@ export class OAuthService {
     if (!row) throw AppError.notFound('OAuth client', id);
     // Cascades remove codes and tokens: revoking an app must revoke its access.
     await this.prisma.oauth_clients.delete({ where: { id } });
+    this.record(userId, 'WRITE', 'oauth_clients', id, 'OAuth client deleted, access revoked', { client_id: row.client_id });
     return { deleted: true };
   }
 
@@ -182,7 +203,7 @@ export class OAuthService {
         throw AppError.unauthorized('redirect_uri does not match the authorization request');
       }
       await this.prisma.oauth_authorization_codes.update({ where: { id: row.id }, data: { consumed_at: new Date() } });
-      return this.issue(client.id, row.user_id, row.scopes);
+      return this.issue(client.id, row.user_id, row.scopes, 'authorization_code');
     }
 
     if (!dto.refresh_token) throw AppError.validation('refresh_token is required for refresh_token');
@@ -193,7 +214,7 @@ export class OAuthService {
 
     // Rotation: the old pair dies with the refresh that replaced it.
     await this.prisma.oauth_tokens.update({ where: { id: existing.id }, data: { revoked_at: new Date() } });
-    return this.issue(client.id, existing.user_id, existing.scopes);
+    return this.issue(client.id, existing.user_id, existing.scopes, 'refresh_token');
   }
 
   async revoke(clientId: string, clientSecret: string, token: string) {
@@ -204,6 +225,8 @@ export class OAuthService {
       where: { client_id: client.id, revoked_at: null, OR: [{ access_token_hash: digest }, { refresh_token_hash: digest }] },
       data: { revoked_at: new Date() },
     });
+    const revoked = await this.prisma.oauth_tokens.findMany({ where: { client_id: client.id, revoked_at: { not: null } }, take: 1, select: { user_id: true } });
+    if (revoked[0]) this.record(revoked[0].user_id, 'WRITE', 'oauth_tokens', null, 'OAuth token revoked', { client_id: client.client_id });
     // RFC 7009: revoking an unknown token is a success, not an error.
     return { revoked: true };
   }
@@ -217,7 +240,7 @@ export class OAuthService {
 
   // ---------- helpers ----------
 
-  private async issue(clientId: string, userId: string, scopes: string[]) {
+  private async issue(clientId: string, userId: string, scopes: string[], grant: 'authorization_code' | 'refresh_token' = 'authorization_code') {
     const accessToken = newSecret('ydv_at');
     const refreshToken = newSecret('ydv_rt');
     await this.prisma.oauth_tokens.create({
@@ -230,6 +253,11 @@ export class OAuthService {
         access_expires_at: new Date(Date.now() + ACCESS_TTL_MS),
         refresh_expires_at: new Date(Date.now() + REFRESH_TTL_MS),
       },
+    });
+    this.record(userId, 'WRITE', 'oauth_tokens', null, `OAuth access token issued (${grant})`, {
+      client_id: clientId,
+      scopes,
+      grant,
     });
     return {
       access_token: accessToken,

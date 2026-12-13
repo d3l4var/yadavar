@@ -1373,6 +1373,18 @@ describe('Yadavar API (e2e)', () => {
       await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${fresh}` }).expect(401);
     });
 
+    it('records client registration and token issuance in the audit trail', async () => {
+      const rows = await prisma.ai_audit_log.findMany({
+        where: { user_id: userId, actor_type: 'EXTERNAL', target_entity: { in: ['oauth_clients', 'oauth_tokens'] } },
+        orderBy: { timestamp: 'desc' },
+        take: 20,
+      });
+      expect(rows.some((row) => row.target_entity === 'oauth_clients')).toBe(true);
+      expect(rows.some((row) => row.target_entity === 'oauth_tokens')).toBe(true);
+      // The reason is what a human reads in the trail.
+      expect(rows.some((row) => (row.reason ?? '').includes('token issued'))).toBe(true);
+    });
+
     it('deleting the client revokes everything it held', async () => {
       const authorized = await request(http)
         .post('/api/v1/oauth/authorize')
@@ -1389,6 +1401,19 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/integrations/oauth/clients/${clientRowId}`).set(auth()).expect(200);
       await request(http).get('/api/v1/tasks').set({ Authorization: `Bearer ${accessToken}` }).expect(401);
     });
+    it('rate-limits the token endpoint, so client credentials cannot be guessed', async () => {
+      // 20/min is the configured ceiling; the requests above already spent some.
+      let sawLimit = false;
+      for (let attempt = 0; attempt < 30 && !sawLimit; attempt += 1) {
+        const res = await request(http)
+          .post('/api/v1/oauth/token')
+          .send({ grant_type: 'authorization_code', client_id: 'ydv_client_nope', client_secret: 'wrong', code: 'x' });
+        if (res.status === 429) sawLimit = true;
+        else expect(res.status).toBe(401);
+      }
+      expect(sawLimit).toBe(true);
+    });
+
   });
 
 

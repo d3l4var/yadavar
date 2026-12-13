@@ -63,6 +63,11 @@ function fakePrisma() {
         Object.assign(row, data);
         return row;
       },
+      findMany: async ({ where, take }: any = {}) =>
+        tokens
+          .filter((t) => (where?.client_id ? t.client_id === where.client_id : true))
+          .filter((t) => (where?.revoked_at?.not === null ? Boolean(t.revoked_at) : true))
+          .slice(0, take ?? 100),
       updateMany: async ({ where, data }: any) => {
         let count = 0;
         for (const row of tokens) {
@@ -82,12 +87,13 @@ function fakePrisma() {
 
 function service() {
   const prisma = fakePrisma();
-  return { prisma, oauth: new OAuthService(prisma) };
+  const audit = { log: jest.fn(async () => undefined) };
+  return { prisma, audit, oauth: new OAuthService(prisma, audit as never) };
 }
 
 describe('OAuthService — clients', () => {
   it('shows the client secret once and stores only its hash', async () => {
-    const { prisma, oauth } = service();
+    const { prisma, oauth, audit } = service();
     const created = await oauth.registerClient(USER, { name: 'App', redirect_uris: ['https://app.example/cb'], scopes: ['tasks.read'] });
 
     expect(created.client_secret).toMatch(/^ydv_secret_/);
@@ -96,6 +102,8 @@ describe('OAuthService — clients', () => {
 
     const listed = await oauth.listClients(USER);
     expect(JSON.stringify(listed)).not.toContain(created.client_secret);
+    // Registering an app that may act for the user is an auditable event.
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ actorType: 'EXTERNAL', action: 'WRITE', targetEntity: 'oauth_clients' }));
   });
 });
 

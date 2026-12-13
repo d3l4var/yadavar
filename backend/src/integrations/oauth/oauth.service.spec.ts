@@ -305,12 +305,20 @@ describe('OAuthService — P0 concurrency', () => {
       oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code }),
     ]);
 
-    // Collect the access token from the winner and verify it is valid.
-    const winner = (a.status === 'fulfilled' ? a.value : b.value) as { access_token: string };
-    const loser = a.status === 'rejected' ? a.reason : b.reason;
+    // Narrow both settled results explicitly: the type system must not assume
+    // either promise fulfilled merely because the other branch is selected.
+    const winnerResult = a.status === 'fulfilled' ? a : b;
+    if (winnerResult.status !== 'fulfilled') {
+      throw new Error('Expected exactly one concurrent exchange to succeed');
+    }
+    const loserResult = a.status === 'rejected' ? a : b;
+    if (loserResult.status !== 'rejected') {
+      throw new Error('Expected the losing concurrent exchange to be rejected');
+    }
 
+    const winner = winnerResult.value;
     expect(winner.access_token).toMatch(/^ydv_at_/);
     expect(await oauth.validateAccessToken(winner.access_token)).not.toBeNull();
-    expect(loser).toBeDefined();
+    expect(loserResult.reason).toBeDefined();
   });
 });

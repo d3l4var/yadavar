@@ -1,4 +1,4 @@
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -8,9 +8,14 @@ import { SCOPES_KEY } from './scopes.decorator';
 
 /**
  * P0 — the guard is the choke point for OAuth scope enforcement. These tests pin
- * the default-deny policy: an OAuth access token without an explicit @Scopes on
- * the route is refused, and an OAuth token with the wrong scope is refused with
- * the missing scope named.
+ * the default-deny policy and the HTTP status code split:
+ *
+ *  - 401 Unauthorized: the token itself is bad (missing, invalid, revoked,
+ *    expired). The client should get a new token.
+ *  - 403 Forbidden: the token is valid but lacks the scope for this route, or the
+ *    route has no @Scopes and is therefore not approved for OAuth at all. The
+ *    client should request more scopes (re-consent), not retry with the same
+ *    token.
  *
  * A JWT session (the user in person) is never checked against scopes: the user
  * holds every scope by definition.
@@ -50,131 +55,172 @@ function prismaWithToken(scopes: string[], revoked = false, expired = false) {
   } as any;
 }
 
-function guard(reflector: Reflector, prisma: any): JwtAuthGuard {
-  const jwt = { verifyAsync: jest.fn() } as unknown as JwtService;
+function guard(reflector: Reflector, prisma: any, jwt?: Partial<JwtService>): JwtAuthGuard {
+  const jwtService = jwt ?? ({ verifyAsync: jest.fn() } as unknown as JwtService);
   const config = { get: jest.fn(() => 'test-secret-32-bytes-ok-for-tests-only') } as unknown as ConfigService;
-  return new JwtAuthGuard(reflector, jwt, config, prisma);
+  return new JwtAuthGuard(reflector, jwtService, config, prisma);
 }
 
-describe('JwtAuthGuard — P0 OAuth scope enforcement', () => {
-  describe('default-deny', () => {
-    it('refuses an OAuth token when the route has no @Scopes', async () => {
-      const reflector = reflectorWith(undefined);
-      const prisma = prismaWithToken(['tasks.read']);
-      const ctx = makeContext(function noScope() {}, { authorization: 'Bearer ydv_at_abc' });
-
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Route is not available to OAuth access tokens/,
-      );
-    });
-
-    it('refuses an OAuth token when @Scopes is an empty array', async () => {
-      const reflector = reflectorWith([]);
-      const prisma = prismaWithToken(['tasks.read']);
-      const ctx = makeContext(function emptyScope() {}, { authorization: 'Bearer ydv_at_abc' });
-
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Route is not available to OAuth access tokens/,
-      );
-    });
-
-    it('refuses a revoked OAuth token even on a route with the right scope', async () => {
+/**
+ * P0 — the status code split. A bad token is 401; a good token without the right
+ * scope is 403. OAuth client libraries depend on this distinction: 401 means
+ * "refresh and retry", 403 means "re-consent for more scopes".
+ */
+describe('JwtAuthGuard — P0 HTTP status code split', () => {
+  describe('401 Unauthorized — token itself is bad', () => {
+    it('throws UnauthorizedException (401) for a revoked token', async () => {
       const reflector = reflectorWith(['tasks.read']);
       const prisma = prismaWithToken(['tasks.read'], true);
       const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Invalid or expired access token/,
-      );
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
-    it('refuses an expired OAuth token even on a route with the right scope', async () => {
+    it('throws UnauthorizedException (401) for an expired token', async () => {
       const reflector = reflectorWith(['tasks.read']);
       const prisma = prismaWithToken(['tasks.read'], false, true);
       const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Invalid or expired access token/,
-      );
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('throws UnauthorizedException (401) for a missing bearer token', async () => {
+      const reflector = reflectorWith(['tasks.read']);
+      const prisma = prismaWithToken(['tasks.read']);
+      const ctx = makeContext(function read() {}, {});
+
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 
-  describe('scope enforcement', () => {
-    it('admits an OAuth token that holds the required scope', async () => {
-      const reflector = reflectorWith(['tasks.read']);
+  describe('403 Forbidden — token is valid but scope is wrong', () => {
+    it('throws ForbiddenException (403) when the route has no @Scopes', async () => {
+      const reflector = reflectorWith(undefined);
       const prisma = prismaWithToken(['tasks.read']);
-      const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
+      const ctx = makeContext(function noScope() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('admits an OAuth token that holds more scopes than required', async () => {
-      const reflector = reflectorWith(['tasks.read']);
-      const prisma = prismaWithToken(['tasks.read', 'tasks.write']);
-      const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
+    it('throws ForbiddenException (403) when @Scopes is an empty array', async () => {
+      const reflector = reflectorWith([]);
+      const prisma = prismaWithToken(['tasks.read']);
+      const ctx = makeContext(function emptyScope() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('refuses an OAuth token missing the required write scope', async () => {
+    it('throws ForbiddenException (403) when the token is missing the required scope', async () => {
       const reflector = reflectorWith(['tasks.write']);
       const prisma = prismaWithToken(['tasks.read']);
       const ctx = makeContext(function write() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      // A tasks.read-only app must not reach POST /tasks.
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Access token is missing scope: tasks\.write/,
-      );
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('refuses a planning.read-only token on planning.write routes', async () => {
+    it('throws ForbiddenException (403) for a planning.read token on a planning.write route', async () => {
       const reflector = reflectorWith(['planning.write']);
       const prisma = prismaWithToken(['planning.read']);
       const ctx = makeContext(function approve() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      // The most consequential route in the app: approving a change set the AI
-      // proposed. A read-only app must not reach it.
-      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toThrow(
-        /Access token is missing scope: planning\.write/,
-      );
+      await expect(guard(reflector, prisma).canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
+});
 
-  describe('JWT session is the user in person', () => {
-    it('admits a JWT session token regardless of @Scopes', async () => {
-      const reflector = reflectorWith(['tasks.write']);
-      const prisma = prismaWithToken([]);
-      const jwt = {
-        verifyAsync: jest.fn(async () => ({ sub: USER, email: 'u@e.x', type: 'access' })),
-      } as unknown as JwtService;
-      const config = { get: jest.fn(() => 'test-secret') } as unknown as ConfigService;
-      const g = new JwtAuthGuard(reflector, jwt, config, prisma);
-      const ctx = makeContext(function write() {}, { authorization: 'Bearer eyJhbGc...' });
+/**
+ * P0 — the response payload. The 403 carries INSUFFICIENT_SCOPE with the
+ * required, held and missing scopes so the client library can prompt for the
+ * right re-consent instead of guessing.
+ */
+describe('JwtAuthGuard — P0 scope enforcement payload', () => {
+  it('names the missing scope in the error payload', async () => {
+    const reflector = reflectorWith(['tasks.write']);
+    const prisma = prismaWithToken(['tasks.read']);
+    const ctx = makeContext(function write() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(g.canActivate(ctx)).resolves.toBe(true);
-    });
+    let caught: unknown;
+    try {
+      await guard(reflector, prisma).canActivate(ctx);
+    } catch (e) {
+      caught = e;
+    }
 
-    it('admits a JWT session token on a route with no @Scopes', async () => {
-      const reflector = reflectorWith(undefined);
-      const prisma = prismaWithToken([]);
-      const jwt = {
-        verifyAsync: jest.fn(async () => ({ sub: USER, email: 'u@e.x', type: 'access' })),
-      } as unknown as JwtService;
-      const config = { get: jest.fn(() => 'test-secret') } as unknown as ConfigService;
-      const g = new JwtAuthGuard(reflector, jwt, config, prisma);
-      const ctx = makeContext(function noScope() {}, { authorization: 'Bearer eyJhbGc...' });
-
-      await expect(g.canActivate(ctx)).resolves.toBe(true);
-    });
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    const response = (caught as ForbiddenException).getResponse() as Record<string, unknown>;
+    expect(response.code).toBe('INSUFFICIENT_SCOPE');
+    expect(response.missing).toEqual(['tasks.write']);
+    expect(response.required).toEqual(['tasks.write']);
+    expect(response.held).toEqual(['tasks.read']);
   });
 
-  describe('public routes', () => {
-    it('admits any request on a @Public route', async () => {
-      const reflector = reflectorWith(undefined, true);
-      const prisma = prismaWithToken([]);
-      const ctx = makeContext(function publicRoute() {}, { authorization: 'Bearer anything' });
+  it('carries the INSUFFICIENT_SCOPE code when the route has no @Scopes', async () => {
+    const reflector = reflectorWith(undefined);
+    const prisma = prismaWithToken(['tasks.read']);
+    const ctx = makeContext(function noScope() {}, { authorization: 'Bearer ydv_at_abc' });
 
-      await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
-    });
+    let caught: unknown;
+    try {
+      await guard(reflector, prisma).canActivate(ctx);
+    } catch (e) {
+      caught = e;
+    }
+
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    const response = (caught as ForbiddenException).getResponse() as Record<string, unknown>;
+    expect(response.code).toBe('INSUFFICIENT_SCOPE');
+    expect(response.required).toEqual([]);
+  });
+});
+
+/**
+ * P0 — the happy paths. An OAuth token with the right scope passes; a JWT
+ * session (the user in person) passes regardless of scopes.
+ */
+describe('JwtAuthGuard — P0 happy paths', () => {
+  it('admits an OAuth token that holds the required scope', async () => {
+    const reflector = reflectorWith(['tasks.read']);
+    const prisma = prismaWithToken(['tasks.read']);
+    const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
+
+    await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('admits an OAuth token that holds more scopes than required', async () => {
+    const reflector = reflectorWith(['tasks.read']);
+    const prisma = prismaWithToken(['tasks.read', 'tasks.write']);
+    const ctx = makeContext(function read() {}, { authorization: 'Bearer ydv_at_abc' });
+
+    await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('admits a JWT session token regardless of @Scopes', async () => {
+    const reflector = reflectorWith(['tasks.write']);
+    const prisma = prismaWithToken([]);
+    const jwt = {
+      verifyAsync: jest.fn(async () => ({ sub: USER, email: 'u@e.x', type: 'access' })),
+    } as unknown as JwtService;
+    const ctx = makeContext(function write() {}, { authorization: 'Bearer eyJhbGc...' });
+
+    await expect(guard(reflector, prisma, jwt).canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('admits a JWT session token on a route with no @Scopes', async () => {
+    const reflector = reflectorWith(undefined);
+    const prisma = prismaWithToken([]);
+    const jwt = {
+      verifyAsync: jest.fn(async () => ({ sub: USER, email: 'u@e.x', type: 'access' })),
+    } as unknown as JwtService;
+    const ctx = makeContext(function noScope() {}, { authorization: 'Bearer eyJhbGc...' });
+
+    await expect(guard(reflector, prisma, jwt).canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('admits any request on a @Public route', async () => {
+    const reflector = reflectorWith(undefined, true);
+    const prisma = prismaWithToken([]);
+    const ctx = makeContext(function publicRoute() {}, { authorization: 'Bearer anything' });
+
+    await expect(guard(reflector, prisma).canActivate(ctx)).resolves.toBe(true);
   });
 });

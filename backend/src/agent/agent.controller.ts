@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Scopes } from '../common/auth/scopes.decorator';
 import { AppError } from '../common/http/app-error';
+import { AgentAskService } from './agent-ask.service';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
@@ -17,6 +18,11 @@ import { ToolError } from './tool-contract';
  * widen what the agent can do.
  */
 
+const AskSchema = z.object({
+  question: z.string().trim().min(2).max(500),
+  locale: z.enum(['fa', 'en']).optional(),
+});
+
 const InvokeSchema = z.object({
   input: z.unknown().optional(),
   version: z.number().int().positive().optional(),
@@ -28,7 +34,27 @@ export class AgentController {
   constructor(
     private readonly router: ToolRouterService,
     private readonly runs: AgentRunService,
+    private readonly asker: AgentAskService,
   ) {}
+
+  /**
+   * A1 — one question, answered from the user's own data.
+   *
+   * Read-only by construction: the planner only ever plans read tools, and the
+   * router refuses a write tool even if one were planned. The response carries the
+   * citations and the list of calls that produced the answer, so the client can
+   * show *what was read* instead of asking the user to trust the prose.
+   */
+  @Scopes('tasks.read')
+  @Post('ask')
+  async ask(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const parsed = AskSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation('question must be between 2 and 500 characters');
+    }
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale);
+  }
 
   /** What this caller may use, filtered by the scopes they actually hold. */
   @Scopes('tasks.read')

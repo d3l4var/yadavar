@@ -4,6 +4,7 @@ import { CalendarModule } from '../calendar/calendar.module';
 import { NotesModule } from '../notes/notes.module';
 import { LabelsModule } from '../labels/labels.module';
 import { AgentController } from './agent.controller';
+import { AgentAskService } from './agent-ask.service';
 import { AgentRunService } from './agent-run.service';
 import { AgentToolsService } from './agent-tools.service';
 import { ToolRegistry } from './tool-registry';
@@ -23,7 +24,7 @@ import { ToolRouterService } from './tool-router.service';
 @Module({
   imports: [TasksModule, CalendarModule, NotesModule, LabelsModule],
   controllers: [AgentController],
-  providers: [ToolRegistry, ToolRouterService, AgentRunService, AgentToolsService],
-  exports: [ToolRegistry, ToolRouterService, AgentRunService],
+  providers: [ToolRegistry, ToolRouterService, AgentRunService, AgentToolsService, AgentAskService],
+  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService],
 })
 export class AgentModule {}

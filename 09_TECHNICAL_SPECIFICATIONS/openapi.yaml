@@ -2917,6 +2917,41 @@ paths:
         '403':
           description: ابزار نوشتاری در فاز خواندنی، یا scope ناکافی
 
+  /agent/ask:
+    post:
+      tags: [Agent]
+      summary: یک پرسش، پاسخ از دادهٔ خودِ کاربر (A1)
+      description: |
+        فاز A1 یک copilot **خواندنی** است: هیچ ابزار نوشتاری برنامه‌ریزی یا اجرا
+        نمی‌شود. برنامه‌ریز (rule-based و محلی — بدون شبکه و بدون کلید) تصمیم
+        می‌گیرد کدام ابزارها لازم‌اند (حداکثر ۴)، روتر آن‌ها را با همان بررسی
+        scope و همان دفتر اجرا اجرا می‌کند، و پاسخ همراه با **citations** و
+        فهرست «چه چیزی خوانده شد» برمی‌گردد.
+
+        سؤالی که برنامه‌ریز نمی‌فهمد، با `intent: UNSUPPORTED` و بدون هیچ
+        فراخوانی ابزار پاسخ می‌گیرد — حدس زدن به‌جای اعتراف، رفتار این فاز نیست.
+      operationId: askAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                  minLength: 2
+                  maxLength: 500
+                locale:
+                  type: string
+                  enum: [fa, en]
+      responses:
+        '201':
+          description: پاسخ با intent، citations، tool_calls و run_id
+        '400':
+          description: پرسش کوتاه‌تر از ۲ یا بلندتر از ۵۰۰ نویسه
+
   /agent/runs:
     get:
       tags: [Agent]

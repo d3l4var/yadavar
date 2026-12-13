@@ -1663,6 +1663,70 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('UNKNOWN_TOOL');
     });
 
+    it('answers "what is today" from the user’s own data, and says what it read', async () => {
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'Ask-visible task' }).expect(201);
+
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'برنامهٔ امروز من چیست؟', locale: 'fa' })
+        .expect(201);
+
+      expect(res.body.data.intent).toBe('TODAY');
+      expect(res.body.data.deterministic).toBe(true);
+      expect(res.body.data.tool_calls.map((call: { tool: string }) => call.tool)).toEqual(['calendar.entries', 'tasks.list']);
+      expect(res.body.data.tool_calls.every((call: { status: string }) => call.status === 'OK')).toBe(true);
+
+      // Every citation is a real record the caller owns, and the answer names it —
+      // the point of a citation is that the UI can link to it.
+      const citations = res.body.data.citations as Array<{ type: string; id: string; title: string }>;
+      expect(citations.length).toBeGreaterThan(0);
+      expect(citations.every((citation) => ['task', 'event', 'note'].includes(citation.type) && citation.id && citation.title)).toBe(true);
+      expect(res.body.data.answer).toContain(citations[0].title);
+
+      const taskCitation = citations.find((citation) => citation.type === 'task');
+      if (taskCitation) {
+        await request(http).get(`/api/v1/tasks/${taskCitation.id}`).set(auth()).expect(200);
+      }
+
+      // The turn is in the ledger, with both calls.
+      const runs = await request(http).get('/api/v1/agent/runs').set(auth()).expect(200);
+      const run = runs.body.data.find((entry: { run_id: string }) => entry.run_id === res.body.data.run_id);
+      expect(run.calls).toHaveLength(2);
+    });
+
+    it('answers a note question without ever seeing a private note', async () => {
+      const marker = `ask-${Date.now()}`;
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: `${marker} private body`, privacy_level: 'PRIVATE' }).expect(201);
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: `${marker} public body` }).expect(201);
+
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `یادداشت ${marker}` })
+        .expect(201);
+
+      expect(res.body.data.intent).toBe('SEARCH_NOTES');
+      expect(res.body.data.answer).toContain('public');
+      expect(res.body.data.answer).not.toContain('private');
+    });
+
+    it('refuses a question outside its scope instead of inventing an answer', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'قیمت دلار چقدر است؟' })
+        .expect(201);
+
+      expect(res.body.data.intent).toBe('UNSUPPORTED');
+      expect(res.body.data.tool_calls).toHaveLength(0);
+      expect(res.body.data.citations).toHaveLength(0);
+    });
+
+    it('rejects a question that is too short to answer', async () => {
+      await request(http).post('/api/v1/agent/ask').set(auth()).send({ question: 'x' }).expect(400);
+    });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

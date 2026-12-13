@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۲۴ ماژول، ۱۵۸ مسیر (۱۳۹ در openapi، ۲۲ شکاف شناخته‌شدهٔ مستند) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۹ صفحه، تقویم با ۵ نما، کشوی مطالعهٔ بلوک/رویداد، بخش وب‌هوک و اپ‌های متصل در تنظیمات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۶۴ جدول، ۵۹ ENUM، ۱۱ مایگریشن (۰۰۱۰ وب‌هوک، ۰۰۱۱ OAuth)) |
-| تست | ۵۳۹ unit + ۸۷ e2e (PostgreSQL/Redis واقعی) + ۸۶ Playwright + smoke با ۱۰۸ بررسی + ۱۰۴ پروب HTTP |
+| تست | ۵۴۵ unit + ۸۹ e2e (PostgreSQL/Redis واقعی) + ۸۶ Playwright + smoke با ۱۰۸ بررسی + ۱۰۴ پروب HTTP |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |

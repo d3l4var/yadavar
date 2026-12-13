@@ -1,6 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
 import { NestFactory } from '@nestjs/core';
-import helmet from 'helmet';
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { ResponseInterceptor } from './common/http/response.interceptor';
@@ -14,7 +13,8 @@ import { installBigIntSerializer } from './common/bigint-serializer';
 async function bootstrap() {
   installBigIntSerializer();
   const app = await NestFactory.create(AppModule, { bufferLogs: false });
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // Security headers are applied by SecurityHeadersMiddleware in AppModule, so the
+  // e2e suite exercises the same code path as production.
   // API4 (Unrestricted Resource Consumption): cap request handling at 10s.
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setTimeout(10_000, () => {

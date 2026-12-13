@@ -1556,4 +1556,28 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('transport hardening (G1 evidence)', () => {
+    it('sends the security headers a browser needs', async () => {
+      const res = await request(http).get('/health').expect(200);
+      // helmet sets these; the nginx layer repeats them for the SPA.
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['referrer-policy']).toBeTruthy();
+      expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
+    });
+
+    it('caps the JSON body, so a huge payload cannot reach a validator', async () => {
+      // The zod advisory (GHSA-mrhx-c7xc-m3w5) is about memory exhaustion while
+      // validating oversized collections. Express's 100kb JSON limit is the
+      // mitigation, so it is asserted rather than assumed.
+      const huge = 'x'.repeat(200 * 1024);
+      const res = await request(http)
+        .post('/api/v1/capture')
+        .set(auth())
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ content: huge }));
+      expect([413, 400]).toContain(res.status);
+    });
+  });
+
 });

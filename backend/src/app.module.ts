@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -35,6 +35,7 @@ import { AuditModule } from './audit/audit.module';
 import { EventBusModule } from './common/event-bus/event-bus.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { CalDavModule } from './caldav/caldav.module';
+import { SecurityHeadersMiddleware } from './common/http/security-headers.middleware';
 import { DiscoveryModule } from './discovery/discovery.module';
 
 @Module({
@@ -100,4 +101,13 @@ import { DiscoveryModule } from './discovery/discovery.module';
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * Security headers live here, not in `main.ts`: the e2e suite builds the app
+   * from this module and never runs the bootstrap function, so a header applied
+   * there is a header nobody tests.
+   */
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(SecurityHeadersMiddleware).forRoutes('*');
+  }
+}

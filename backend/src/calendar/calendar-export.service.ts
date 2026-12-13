@@ -108,18 +108,18 @@ export class CalendarExportService {
     if (!token.startsWith('ydv_feed_')) return null;
     const tokenHash = sha256(token);
 
-    // Filter on the JSONB field inside the database instead of loading every
-    // active user into memory and scanning in JS (which did not scale).
+    // Look the hash up on its own, so the partial expression index
+    // (`0015_feed_token_index`) is the access path. Adding `status = 'ACTIVE'` to the
+    // WHERE makes the planner prefer the status index and scan every active user —
+    // measured with EXPLAIN on the live database, not assumed. The account checks
+    // happen on the one row that came back.
     const user = await this.prisma.users.findFirst({
-      where: {
-        status: 'ACTIVE',
-        deleted_at: null,
-        preferences: { path: ['calendarFeedToken'], equals: tokenHash },
-      },
-      select: { id: true },
+      where: { preferences: { path: ['calendarFeedToken'], equals: tokenHash } },
+      select: { id: true, status: true, deleted_at: true },
     });
 
-    return user?.id ?? null;
+    if (!user || user.status !== 'ACTIVE' || user.deleted_at !== null) return null;
+    return user.id;
   }
 
   /**

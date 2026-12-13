@@ -195,11 +195,6 @@ export function revokeFeedToken() {
   return del<void>('/calendar/feed-token');
 }
 
-export function getCalendarFeedUrl(): string {
-  // The feed URL is constructed client-side from the API base + /calendar/feed.ics
-  // The token is stored in user preferences and returned by generateFeedToken
-  return `${API_BASE.replace('/api/v1', '')}/api/v1/calendar/export.ics`;
-}
 
 // ---------- AI Audit Log API ----------
 

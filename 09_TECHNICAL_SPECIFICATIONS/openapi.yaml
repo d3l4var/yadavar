@@ -2952,6 +2952,100 @@ paths:
         '400':
           description: پرسش کوتاه‌تر از ۲ یا بلندتر از ۵۰۰ نویسه
 
+  /agent/proposals:
+    get:
+      tags: [Agent]
+      summary: پیشنهادهای نوشتن (A2)
+      description: |
+        هر نوشتن یک **پیشنهاد** است، نه یک اجرا. پیشنهاد مالک، تصمیم و مهلت
+        دارد؛ پس از ۱۵ دقیقه منقضی می‌شود و تأیید دیرهنگام آن را زنده نمی‌کند.
+      operationId: listAgentProposals
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, EXPIRED]
+      responses:
+        '200':
+          description: پیشنهادها، جدیدترین اول
+    post:
+      tags: [Agent]
+      summary: ساخت پیشنهاد نوشتن (A2)
+      description: |
+        ورودی و scope بررسی می‌شود، ولی **هیچ چیزی در جدول‌های دامنه نوشته
+        نمی‌شود**. پاسخ `applied: false` دارد و یک `summary` که همان جمله‌ای است
+        که کاربر تأیید می‌کند — تأیید باید دربارهٔ یک جمله باشد، نه یک JSON.
+      operationId: proposeAgentWrite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool]
+              properties:
+                tool:
+                  type: string
+                  example: tasks.create
+                input:
+                  type: object
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '201':
+          description: پیشنهاد با id و expires_at؛ چیزی تغییر نکرده
+        '400':
+          description: ابزار ناشناخته، ابزار خواندنی، یا ورودی نامعتبر
+        '403':
+          description: scope ناکافی
+
+  /agent/proposals/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: تأیید و اعمال پیشنهاد (A2)
+      description: |
+        تنها مسیری که می‌تواند ابزار نوشتاری را اجرا کند. تصاحب ردیف اتمیک است
+        (`status = PENDING AND expires_at > now`)، پس دو تأیید هم‌زمان نمی‌توانند
+        هر دو برنده شوند و پیشنهاد منقضی با یک کلیک دیر revive نمی‌شود.
+      operationId: approveAgentProposal
+      responses:
+        '201':
+          description: اعمال شد؛ نتیجه و run_id
+        '404':
+          description: پیشنهاد کاربر دیگری است (پاسخ وجود id را تأیید نمی‌کند)
+        '409':
+          description: قبلاً تصمیم گرفته شده یا منقضی است
+
+  /agent/proposals/{id}/reject:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: رد پیشنهاد (A2)
+      operationId: rejectAgentProposal
+      responses:
+        '201':
+          description: رد شد؛ چیزی اعمال نشد
+        '404':
+          description: پیدا نشد
+        '409':
+          description: قبلاً تصمیم گرفته شده
+
   /agent/runs:
     get:
       tags: [Agent]

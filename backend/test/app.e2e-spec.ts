@@ -1727,6 +1727,128 @@ describe('Yadavar API (e2e)', () => {
       await request(http).post('/api/v1/agent/ask').set(auth()).send({ question: 'x' }).expect(400);
     });
 
+    it('refuses to run a write tool directly — it must be proposed first', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/tools/tasks.create')
+        .set(auth())
+        .send({ input: { title: 'Direct write' } })
+        .expect(403);
+      expect(res.body.error.code).toBe('WRITE_REQUIRES_CONFIRMATION');
+
+      // And the read-only listing still does not advertise it.
+      const tools = await request(http).get('/api/v1/agent/tools').set(auth()).expect(200);
+      expect(tools.body.data.map((tool: { name: string }) => tool.name)).not.toContain('tasks.create');
+    });
+
+    it('proposes a task without creating it, then creates it only on approval', async () => {
+      const title = `Proposed ${Date.now()}`;
+
+      const proposed = await request(http)
+        .post('/api/v1/agent/proposals')
+        .set(auth())
+        .send({ tool: 'tasks.create', input: { title } })
+        .expect(201);
+      expect(proposed.body.data).toMatchObject({ tool: 'tasks.create', status: 'PENDING', applied: false });
+      expect(proposed.body.data.summary).toContain(title);
+
+      // Nothing changed yet.
+      const before = await request(http).get('/api/v1/tasks?limit=100').set(auth()).expect(200);
+      expect(before.body.data.map((task: { title: string }) => task.title)).not.toContain(title);
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${proposed.body.data.id}/approve`)
+        .set(auth())
+        .expect(201);
+      expect(approved.body.data).toMatchObject({ status: 'APPROVED', applied: true });
+
+      const after = await request(http).get('/api/v1/tasks?limit=100').set(auth()).expect(200);
+      expect(after.body.data.map((task: { title: string }) => task.title)).toContain(title);
+
+      // A second approval cannot apply twice.
+      const again = await request(http)
+        .post(`/api/v1/agent/proposals/${proposed.body.data.id}/approve`)
+        .set(auth())
+        .expect(409);
+      expect(again.body.error.code).toBeTruthy();
+    });
+
+    it('rejects a proposal without applying it', async () => {
+      const title = `Rejected ${Date.now()}`;
+      const proposed = await request(http)
+        .post('/api/v1/agent/proposals')
+        .set(auth())
+        .send({ tool: 'tasks.create', input: { title } })
+        .expect(201);
+
+      const rejected = await request(http)
+        .post(`/api/v1/agent/proposals/${proposed.body.data.id}/reject`)
+        .set(auth())
+        .expect(201);
+      expect(rejected.body.data).toMatchObject({ status: 'REJECTED', applied: false });
+
+      const tasks = await request(http).get('/api/v1/tasks?limit=100').set(auth()).expect(200);
+      expect(tasks.body.data.map((task: { title: string }) => task.title)).not.toContain(title);
+    });
+
+    it('refuses to apply an expired proposal', async () => {
+      const proposed = await request(http)
+        .post('/api/v1/agent/proposals')
+        .set(auth())
+        .send({ tool: 'tasks.create', input: { title: `Expired ${Date.now()}` } })
+        .expect(201);
+
+      // Age the row instead of waiting fifteen minutes.
+      await prisma.agent_proposals.update({
+        where: { id: proposed.body.data.id },
+        data: { created_at: new Date(Date.now() - 3_600_000), expires_at: new Date(Date.now() - 1_000) },
+      });
+
+      const res = await request(http)
+        .post(`/api/v1/agent/proposals/${proposed.body.data.id}/approve`)
+        .set(auth())
+        .expect(409);
+      expect(res.body.error.details?.status).toBe('EXPIRED');
+    });
+
+    it('404s an approval of a proposal that belongs to someone else', async () => {
+      const stranger = await prisma.users.create({
+        data: {
+          email: `proposal-stranger-${Date.now()}@yadavar.test`,
+          password_hash: 'x',
+          display_name: 'Stranger',
+        },
+      });
+      const foreign = await prisma.agent_proposals.create({
+        data: {
+          user_id: stranger.id,
+          tool_name: 'tasks.create',
+          tool_version: 1,
+          input: { title: 'not yours' },
+          summary: 'ساخت کار «not yours»',
+          expires_at: new Date(Date.now() + 600_000),
+        },
+      });
+
+      await request(http).post(`/api/v1/agent/proposals/${foreign.id}/approve`).set(auth()).expect(404);
+      await request(http).post(`/api/v1/agent/proposals/${foreign.id}/reject`).set(auth()).expect(404);
+    });
+
+    it('refuses to propose a read tool or an unknown one', async () => {
+      const read = await request(http)
+        .post('/api/v1/agent/proposals')
+        .set(auth())
+        .send({ tool: 'tasks.list', input: {} })
+        .expect(400);
+      expect(read.body.error.code).toBe('INVALID_INPUT');
+
+      const unknown = await request(http)
+        .post('/api/v1/agent/proposals')
+        .set(auth())
+        .send({ tool: 'tasks.delete', input: {} })
+        .expect(400);
+      expect(unknown.body.error.code).toBe('UNKNOWN_TOOL');
+    });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

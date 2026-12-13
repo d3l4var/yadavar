@@ -35,6 +35,15 @@ export interface ToolContext {
   correlationId: string;
 }
 
+/**
+ * A write tool may only run with an approved proposal behind it. The type is the
+ * enforcement: `invoke` refuses a write tool without one, and the proposals service
+ * is the only caller that has a real id to pass.
+ */
+export interface WriteAuthorization {
+  proposal_id: string;
+}
+
 export interface ToolDefinition<TIn extends z.ZodTypeAny = z.ZodTypeAny, TOut extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Dotted, module-prefixed: `tasks.list`, `notes.search`. */
   name: string;
@@ -56,6 +65,7 @@ export type ToolErrorCode =
   | 'INVALID_OUTPUT'
   | 'SCOPE_DENIED'
   | 'WRITE_NOT_ALLOWED'
+  | 'WRITE_REQUIRES_CONFIRMATION'
   | 'TOOL_FAILED';
 
 export class ToolError extends Error {

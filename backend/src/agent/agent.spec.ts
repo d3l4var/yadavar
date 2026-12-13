@@ -107,15 +107,16 @@ describe('ToolRouterService', () => {
     await expect(router.invoke('tasks.delete', {}, ctx())).rejects.toMatchObject({ code: 'UNKNOWN_TOOL' });
   });
 
-  it('refuses a write tool before any permission check, and records the refusal', async () => {
+  it('refuses a write tool without an approved proposal, before any permission check', async () => {
     const { registry, router, calls } = harness();
     registry.register(readTool({ name: 'tasks.create', kind: 'write', scopes: ['tasks.write'] }));
 
+    // A2 opened writes, but only behind an approval: having the scope is not enough.
     await expect(router.invoke('tasks.create', {}, ctx({ scopes: ['tasks.write'] }))).rejects.toMatchObject({
-      code: 'WRITE_NOT_ALLOWED',
+      code: 'WRITE_REQUIRES_CONFIRMATION',
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ status: 'DENIED', errorCode: 'WRITE_NOT_ALLOWED' });
+    expect(calls[0]).toMatchObject({ status: 'DENIED', errorCode: 'WRITE_REQUIRES_CONFIRMATION' });
   });
 
   it('refuses a tool the caller has no scope for', async () => {

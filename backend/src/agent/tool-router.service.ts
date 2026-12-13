@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AgentRunService } from './agent-run.service';
 import { ToolRegistry } from './tool-registry';
-import { ToolError, type ToolContext, type ToolInvocation, type ToolKind } from './tool-contract';
+import { ToolError, type ToolContext, type ToolInvocation, type ToolKind, type WriteAuthorization } from './tool-contract';
 
 /**
  * The Tool Router — the only way in.
@@ -30,10 +30,20 @@ export class ToolRouterService {
     private readonly runs: AgentRunService,
   ) {}
 
-  /** A0/A1 are read-only by phase. Flip this when A2 lands the confirmation flow. */
-  private readonly allowedKinds: ToolKind[] = ['read'];
+  /**
+   * A2 opens `write`, but only behind an approved proposal. The kind list says what
+   * the phase allows; `authorization` says what this particular call is allowed to
+   * do. A read tool ignores it.
+   */
+  private readonly allowedKinds: ToolKind[] = ['read', 'write'];
 
-  async invoke(name: string, rawInput: unknown, ctx: ToolContext, version?: number): Promise<ToolInvocation> {
+  async invoke(
+    name: string,
+    rawInput: unknown,
+    ctx: ToolContext,
+    version?: number,
+    authorization?: WriteAuthorization,
+  ): Promise<ToolInvocation> {
     const started = Date.now();
     let tool;
     try {
@@ -56,10 +66,20 @@ export class ToolRouterService {
     };
 
     if (!this.allowedKinds.includes(tool.kind)) {
-      throw await deny('WRITE_NOT_ALLOWED', `Tool ${tool.name} is a write tool; the agent is read-only until A2`, {
+      throw await deny('WRITE_NOT_ALLOWED', `Tool ${tool.name} is not allowed in this phase`, {
         tool: tool.name,
         kind: tool.kind,
       });
+    }
+
+    // A write never runs because a model asked. It runs because a human approved a
+    // specific proposal — and the proposal id is the only thing that says so.
+    if (tool.kind === 'write' && !authorization?.proposal_id) {
+      throw await deny(
+        'WRITE_REQUIRES_CONFIRMATION',
+        `Tool ${tool.name} writes; propose it first and let the user approve it`,
+        { tool: tool.name, propose_at: '/agent/proposals' },
+      );
     }
 
     const missing = tool.scopes.filter((scope) => !ctx.scopes.includes(scope));

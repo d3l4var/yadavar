@@ -4,6 +4,7 @@ import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Scopes } from '../common/auth/scopes.decorator';
 import { AppError } from '../common/http/app-error';
 import { AgentAskService } from './agent-ask.service';
+import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
@@ -23,6 +24,12 @@ const AskSchema = z.object({
   locale: z.enum(['fa', 'en']).optional(),
 });
 
+const ProposeSchema = z.object({
+  tool: z.string().min(3).max(80),
+  input: z.unknown().optional(),
+  version: z.number().int().positive().optional(),
+});
+
 const InvokeSchema = z.object({
   input: z.unknown().optional(),
   version: z.number().int().positive().optional(),
@@ -35,7 +42,56 @@ export class AgentController {
     private readonly router: ToolRouterService,
     private readonly runs: AgentRunService,
     private readonly asker: AgentAskService,
+    private readonly proposals: AgentProposalsService,
   ) {}
+
+  /**
+   * A2 — propose a write. Nothing changes here; the response is an intent with an
+   * id and a deadline, and `applied: false` says so in the payload itself.
+   */
+  @Scopes('tasks.write')
+  @Post('proposals')
+  async propose(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const parsed = ProposeSchema.safeParse(body ?? {});
+    if (!parsed.success) throw AppError.validation('tool and input are required');
+
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    try {
+      return await this.proposals.propose(user.userId, scopes, parsed.data.tool, parsed.data.input ?? {}, parsed.data.version);
+    } catch (error) {
+      throw this.mapToolError(error);
+    }
+  }
+
+  @Scopes('tasks.write')
+  @Get('proposals')
+  listProposals(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
+    return this.proposals.list(user.userId, status);
+  }
+
+  /** Approve: the only path that can execute a write tool. */
+  @Scopes('tasks.write')
+  @Post('proposals/:id/approve')
+  async approve(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    try {
+      return await this.proposals.approve(user.userId, id, scopes);
+    } catch (error) {
+      throw this.mapToolError(error);
+    }
+  }
+
+  @Scopes('tasks.write')
+  @Post('proposals/:id/reject')
+  async reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.proposals.reject(user.userId, id);
+  }
+
+  /** A tool refusal is a client-facing answer, not a 500. */
+  private mapToolError(error: unknown): unknown {
+    if (!(error instanceof ToolError)) return error;
+    return new AppError(error.code, error.message, toolErrorStatus(error.code), error.details);
+  }
 
   /**
    * A1 — one question, answered from the user's own data.
@@ -86,8 +142,7 @@ export class AgentController {
       if (error instanceof ToolError) {
         // A tool refusal is a client-facing answer, not a 500: the caller asked for
         // something the contract does not allow, and the code says which.
-        const status = error.code === 'SCOPE_DENIED' || error.code === 'WRITE_NOT_ALLOWED' ? 403 : 400;
-        throw new AppError(error.code, error.message, status, error.details);
+        throw new AppError(error.code, error.message, toolErrorStatus(error.code), error.details);
       }
       throw error;
     }
@@ -106,6 +161,15 @@ export class AgentController {
  * carries its own list, which the guard attaches to `req.user`. This helper keeps
  * the controller honest about that difference instead of hardcoding a list.
  */
+/**
+ * A refusal is not a malformed request. Scope and approval are policy: the caller is
+ * authenticated and the input is well-formed, so 403 says "you may not", while 400
+ * stays for input the contract rejects.
+ */
+function toolErrorStatus(code: string): number {
+  return code === 'SCOPE_DENIED' || code === 'WRITE_NOT_ALLOWED' || code === 'WRITE_REQUIRES_CONFIRMATION' ? 403 : 400;
+}
+
 function allScopes(): string[] {
   return ['tasks.read', 'tasks.write', 'calendar.read', 'calendar.write', 'notes.read', 'notes.write', 'planning.read', 'planning.write'];
 }

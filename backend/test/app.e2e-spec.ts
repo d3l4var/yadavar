@@ -1849,6 +1849,121 @@ describe('Yadavar API (e2e)', () => {
       expect(unknown.body.error.code).toBe('UNKNOWN_TOOL');
     });
 
+  /**
+   * Issue #10 — the audit log must be scoped to the caller.
+   *
+   * The code was fixed when the audit controller moved into the AI module (it reads
+   * `@CurrentUser()` and passes `user.userId`); what was missing was the proof. These
+   * tests create a second user with their own rows and assert that A's log cannot
+   * see them.
+   */
+  describe('audit log isolation (issue #10)', () => {
+    let strangerId: string;
+    let mineIds: string[] = [];
+    let theirsIds: string[] = [];
+
+    beforeAll(async () => {
+      // The suite's own user, captured in beforeAll — not a hardcoded email.
+      const me = { id: userId };
+      const stranger = await prisma.users.create({
+        data: {
+          email: `audit-stranger-${Date.now()}@yadavar.test`,
+          password_hash: 'x',
+          display_name: 'Audit stranger',
+        },
+      });
+      strangerId = stranger.id;
+
+      const mine = await Promise.all(
+        ['READ', 'DENIED'].map((action) =>
+          prisma.ai_audit_log.create({
+            data: {
+              user_id: me.id,
+              actor_type: 'AI_ENHANCEMENT',
+              action: action as 'READ' | 'DENIED',
+              target_entity: 'note',
+              reason: `isolation-mine-${action}`,
+            },
+            select: { id: true },
+          }),
+        ),
+      );
+      const theirs = await Promise.all(
+        ['READ', 'WRITE'].map((action) =>
+          prisma.ai_audit_log.create({
+            data: {
+              user_id: stranger.id,
+              actor_type: 'AI_ENHANCEMENT',
+              action: action as 'READ' | 'WRITE',
+              target_entity: 'note',
+              reason: `isolation-theirs-${action}`,
+            },
+            select: { id: true },
+          }),
+        ),
+      );
+      mineIds = mine.map((row) => row.id);
+      theirsIds = theirs.map((row) => row.id);
+    });
+
+    it('returns the caller’s rows and none of another user’s', async () => {
+      const res = await request(http).get('/api/v1/users/me/ai-audit-log?limit=100').set(auth()).expect(200);
+      const ids = res.body.data.map((row: { id: string }) => row.id);
+
+      expect(ids).toEqual(expect.arrayContaining(mineIds));
+      for (const foreign of theirsIds) expect(ids).not.toContain(foreign);
+    });
+
+    it('cannot be pointed at another user by any parameter', async () => {
+      // There is no user parameter; a stray one must be ignored, not honoured.
+      const res = await request(http)
+        .get(`/api/v1/users/me/ai-audit-log?user_id=${strangerId}&actor_id=${strangerId}&limit=100`)
+        .set(auth())
+        .expect(200);
+      const ids = res.body.data.map((row: { id: string }) => row.id);
+      for (const foreign of theirsIds) expect(ids).not.toContain(foreign);
+    });
+
+    it('keeps the action filter and the date window working', async () => {
+      const denied = await request(http).get('/api/v1/users/me/ai-audit-log?action=DENIED&limit=100').set(auth()).expect(200);
+      expect(denied.body.data.every((row: { action: string }) => row.action === 'DENIED')).toBe(true);
+
+      const future = new Date(Date.now() + 86_400_000).toISOString();
+      const empty = await request(http)
+        .get(`/api/v1/users/me/ai-audit-log?from=${future}&limit=100`)
+        .set(auth())
+        .expect(200);
+      expect(empty.body.data).toHaveLength(0);
+
+      const bad = await request(http).get('/api/v1/users/me/ai-audit-log?from=not-a-date').set(auth()).expect(400);
+      expect(bad.body.error.code).toBeTruthy();
+    });
+
+    it('never returns a prompt, note body or credential', async () => {
+      const res = await request(http).get('/api/v1/users/me/ai-audit-log?limit=5').set(auth()).expect(200);
+      const serialized = JSON.stringify(res.body.data);
+      expect(serialized).not.toMatch(/"(prompt|content|body|password|token|secret)"/i);
+    });
+
+    it('refuses an unauthenticated request', async () => {
+      await request(http).get('/api/v1/users/me/ai-audit-log').expect(401);
+      await request(http).get('/api/v1/users/me/ai-audit-log').set({ Authorization: 'Bearer not-a-token' }).expect(401);
+    });
+
+    it('has no controller reading req.user.id', async () => {
+      // The defect in #10 was an identity mismatch, so the guard is a grep: the
+      // decorator is the only sanctioned way to read the caller.
+      const { execFileSync } = await import('node:child_process');
+      const { join } = await import('node:path');
+      const repoRoot = join(__dirname, '..', '..');
+      const hits = execFileSync('bash', ['-lc', "grep -rn 'req\\.user\\.id' backend/src --include=*.ts || true"], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+      });
+      expect(hits.trim()).toBe('');
+    });
+  });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

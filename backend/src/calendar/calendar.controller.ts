@@ -130,7 +130,7 @@ export class CalendarController {
 
   @Scopes('calendar.write')
   @Post('recurrence-patterns')
-  recurrence(@Body(new ZodValidationPipe(RecurrencePatternCreateSchema)) body: z.infer<typeof RecurrencePatternCreateSchema>) {
-    return this.calendar.createRecurrencePattern(body);
+  recurrence(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(RecurrencePatternCreateSchema)) body: z.infer<typeof RecurrencePatternCreateSchema>) {
+    return this.calendar.createRecurrencePattern(user.userId, body);
   }
 }

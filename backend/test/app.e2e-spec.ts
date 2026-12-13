@@ -1280,6 +1280,26 @@ describe('Yadavar API (e2e)', () => {
   });
 
 
+  describe('recurrence patterns belong to their owner (P0)', () => {
+    it('stamps the caller on the row instead of writing a global pattern', async () => {
+      const res = await request(http)
+        .post('/api/v1/calendar/recurrence-patterns')
+        .set(auth())
+        .send({ pattern_type: 'WEEKLY', rule: { byweekday: ['MO', 'WE'] }, start_date: '2026-03-01' })
+        .expect(201);
+
+      const row = await prisma.recurrence_patterns.findUnique({ where: { id: res.body.data.id } });
+      expect(row?.user_id).toBe(userId);
+    });
+
+    it('refuses the endpoint without a session', async () => {
+      await request(http)
+        .post('/api/v1/calendar/recurrence-patterns')
+        .send({ pattern_type: 'DAILY', rule: {}, start_date: '2026-03-01' })
+        .expect(401);
+    });
+  });
+
   describe('OAuth 2.0 authorization code (P3.4)', () => {
     const redirect = 'https://app.example/callback';
     let clientId = '';
@@ -1343,10 +1363,12 @@ describe('Yadavar API (e2e)', () => {
       expect(Array.isArray(tasks.body.data)).toBe(true);
 
       // ...and nothing it did not ask for.
+      // 403, not 401: the token is valid, it just does not hold the scope. A 401
+      // would tell the client to re-authenticate, which would not help.
       const calendar = await request(http)
         .get('/api/v1/calendar/entries')
         .set({ Authorization: `Bearer ${accessToken}` })
-        .expect(401);
+        .expect(403);
       expect(calendar.body.error.message).toMatch(/missing scope/i);
 
       // A code is single-use.

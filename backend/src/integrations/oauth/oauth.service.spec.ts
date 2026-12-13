@@ -268,7 +268,8 @@ describe('OAuthService — P0 concurrency', () => {
     const failures = [first, second].filter((r) => r.status === 'rejected');
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(1);
-    expect((failures[0] as PromiseRejectedResult).reason).toThrow(/already been used/);
+    expect((failures[0] as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+    expect(((failures[0] as PromiseRejectedResult).reason as Error).message).toMatch(/already been used/);
   });
 
   it('refuses a second concurrent refresh of the same refresh token', async () => {
@@ -294,7 +295,8 @@ describe('OAuthService — P0 concurrency', () => {
     const failures = [a, b].filter((r) => r.status === 'rejected');
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(1);
-    expect((failures[0] as PromiseRejectedResult).reason).toThrow(/revoked/);
+    expect((failures[0] as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+    expect(((failures[0] as PromiseRejectedResult).reason as Error).message).toMatch(/revoked/);
   });
 
   it('issues only one valid access token from a concurrent code exchange', async () => {

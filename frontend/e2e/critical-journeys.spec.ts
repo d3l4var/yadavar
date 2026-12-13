@@ -145,8 +145,16 @@ test('search finds a note and never returns a PRIVATE one', async ({ page }) => 
 
 test('every main route renders without console errors', async ({ page }) => {
   await open(page);
+  // Record which URL answered 429: "a console error said 429" is a symptom, and
+  // guessing the route from it costs a CI round trip every time.
+  const throttled: string[] = [];
+  page.on('response', (response) => {
+    if (response.status() === 429) throttled.push(`${response.request().method()} ${response.url()}`);
+  });
+
   for (const route of ['/today', '/calendar', '/tasks', '/notes', '/events', '/labels', '/planning', '/settings']) {
     await page.goto(route);
     await expect(page.locator('main')).toBeVisible({ timeout: 10_000 });
   }
+  expect(throttled, `throttled requests: ${throttled.join(', ')}`).toEqual([]);
 });

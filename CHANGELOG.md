@@ -5,6 +5,32 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [0.9.3] — 2026-12-13 — P0 امنیتی OAuth (PR #21) + مالکیت الگوی تکرار
+
+### رفع نقص امنیتی
+
+- **Deny پیش‌فرض برای توکن OAuth:** مسیری که `@Scopes` ندارد دیگر با توکن
+  OAuth قابل صدا زدن نیست. پیش از این، اپ شخص ثالث با `tasks.read` می‌توانست
+  مسیرهای بدون scope را هم صدا بزند — از جمله `POST /tasks` و تأیید
+  change set.
+- **`@Scopes` روی تمام مسیرهای** Tasks/Notes/Calendar/Planning با تفکیک
+  read و write؛ `notes.write` و `planning.write` به فهرست scopeها اضافه شد.
+- **مصرف اتمیک کد و چرخش refresh:** الگوی check-then-act با
+  `updateMany ... WHERE consumed_at IS NULL` (و `revoked_at IS NULL`) جایگزین
+  شد؛ دو درخواست هم‌زمان دیگر نمی‌توانند هر دو موفق شوند.
+- **الگوی تکرار صاحب دارد:** `POST /calendar/recurrence-patterns` بدون
+  `@CurrentUser` ردیفی جهانی می‌ساخت که هر حسابی می‌توانست با id به آن ارجاع
+  دهد. مهاجرت ۰۰۱۲ ستون `user_id` را اضافه می‌کند (فقط برای ردیف‌های قدیمی
+  nullable است) و سرویس، صاحب را از توکن می‌گیرد.
+
+### آزمون‌ها
+
+۵۶۲ unit (۱۷ تازه: ۱۰ برای گارد، ۳ هم‌زمانی، ۲ مالکیت الگو) · ۱۰۱ e2e ·
+۸۶ Playwright. گارد جدید با ۱۰ تست، از جمله «توکن با `tasks.read` به
+`tasks.write` نمی‌رسد».
+
+---
+
 ## [0.9.2] — 2026-12-13 — ارتقا به zod 4.6.7 (بستن GHSA-mrhx-c7xc-m3w5)
 
 ### رفع نقص امنیتی

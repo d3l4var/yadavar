@@ -76,6 +76,11 @@ jobs:
       - name: E2E tests (real PostgreSQL + Redis)
         run: npm run test:e2e
 
+      # The post-audit asked for a migration test against a database that already
+      # has data; every migration had only ever run against an empty one.
+      - name: Migration drill (upgrade over live data)
+        run: bash ../scripts/migration-drill.sh
+
       - name: Build
         run: npm run build
 

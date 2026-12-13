@@ -638,9 +638,14 @@ export class CalendarService {
     });
   }
 
-  async createRecurrencePattern(dto: z.infer<typeof RecurrencePatternCreateSchema>) {
+  /**
+   * P0 — the pattern belongs to the caller. Without `user_id` this endpoint wrote
+   * a row that was global: any account could reference it by id.
+   */
+  async createRecurrencePattern(userId: string, dto: z.infer<typeof RecurrencePatternCreateSchema>) {
     return this.prisma.recurrence_patterns.create({
       data: {
+        user_id: userId,
         pattern_type: dto.pattern_type,
         rule: dto.rule,
         start_date: dto.start_date,

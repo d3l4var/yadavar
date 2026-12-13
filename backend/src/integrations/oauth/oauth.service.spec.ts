@@ -3,9 +3,10 @@ import { OAuthService, ACCESS_TTL_MS, CODE_TTL_MS, type OAuthScope } from './oau
 
 /**
  * OAuth is the one place where a bug means "someone else's app can read your
- * calendar", so the tests pin the four properties the flow depends on: a code is
+ * calendar", so the tests pin the properties the flow depends on: a code is
  * single-use and short-lived, a redirect must match exactly, a refresh rotates the
- * pair, and an app cannot be granted more than it registered.
+ * pair, an app cannot be granted more than it registered, and — P0 — two
+ * concurrent exchanges of the same code or refresh token cannot both succeed.
  */
 
 const USER = '11111111-1111-1111-1111-111111111111';
@@ -49,6 +50,19 @@ function fakePrisma() {
         Object.assign(row, data);
         return row;
       },
+      // P0 — the atomic compare-and-swap. The WHERE clause includes consumed_at:
+      // null, so only a code that is still unconsumed is affected. A count of zero
+      // means another request won the race.
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const row of codes) {
+          if (where.id && row.id !== where.id) continue;
+          if (where.consumed_at === null && row.consumed_at) continue;
+          Object.assign(row, data);
+          count += 1;
+        }
+        return { count };
+      },
     },
     oauth_tokens: {
       create: async ({ data }: any) => {
@@ -71,7 +85,10 @@ function fakePrisma() {
       updateMany: async ({ where, data }: any) => {
         let count = 0;
         for (const row of tokens) {
+          if (where.id && row.id !== where.id) continue;
           if (where.client_id && row.client_id !== where.client_id) continue;
+          // P0 — the atomic rotation guard. revoked_at: null in the WHERE means
+          // only an unrevoked token is affected.
           if (where.revoked_at === null && row.revoked_at) continue;
           const digests = where.OR as { access_token_hash?: string; refresh_token_hash?: string }[];
           if (digests && !digests.some((d) => d.access_token_hash === row.access_token_hash || d.refresh_token_hash === row.refresh_token_hash)) continue;
@@ -203,5 +220,107 @@ describe('OAuthService — token', () => {
     const token = await oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code });
     await oauth.revoke(client.client_id, client.client_secret, token.access_token);
     expect(await oauth.validateAccessToken(token.access_token)).toBeNull();
+  });
+});
+
+/**
+ * P0 — concurrency. The race condition the audit found: two concurrent exchanges
+ * of the same authorization code (or the same refresh token) could both pass the
+ * check-then-act and both issue a token pair. The fix is an atomic
+ * compare-and-swap (`updateMany` with `consumed_at: null` / `revoked_at: null`
+ * in the WHERE clause), and these tests pin that the loser of the race is
+ * refused.
+ *
+ * The fake Prisma above honours the conditional WHERE, so the second call sees
+ * a count of zero and throws. On a real PostgreSQL the same thing happens at the
+ * row level: only one `UPDATE` can match the `WHERE consumed_at IS NULL`
+ * predicate.
+ */
+describe('OAuthService — P0 concurrency', () => {
+  async function issued() {
+    const ctx = service();
+    const client = await ctx.oauth.registerClient(USER, {
+      name: 'App',
+      redirect_uris: ['https://app.example/cb'],
+      scopes: ['tasks.read', 'tasks.write'],
+    });
+    const auth = await ctx.oauth.authorize(USER, {
+      client_id: client.client_id,
+      redirect_uri: 'https://app.example/cb',
+      approve: true,
+    });
+    return { ...ctx, client, code: auth.code! };
+  }
+
+  it('refuses a second concurrent exchange of the same authorization code', async () => {
+    const { oauth, client, code } = await issued();
+
+    // Two concurrent requests with the same code. Both pass the read-check
+    // (code exists, not consumed, not expired, client matches). The atomic
+    // updateMany is the gate: only the first to reach it wins.
+    const [first, second] = await Promise.allSettled([
+      oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code }),
+      oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code }),
+    ]);
+
+    // Exactly one succeeds; the other is refused with "already been used".
+    const successes = [first, second].filter((r) => r.status === 'fulfilled');
+    const failures = [first, second].filter((r) => r.status === 'rejected');
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    expect((failures[0] as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+    expect(((failures[0] as PromiseRejectedResult).reason as Error).message).toMatch(/already been used/);
+  });
+
+  it('refuses a second concurrent refresh of the same refresh token', async () => {
+    const { oauth, client, code } = await issued();
+    const first = await oauth.token({
+      grant_type: 'authorization_code',
+      client_id: client.client_id,
+      client_secret: client.client_secret,
+      code,
+    });
+
+    // Two concurrent refreshes with the same refresh token. Both pass the
+    // read-check (token exists, not revoked, not expired, client matches). The
+    // atomic updateMany with `revoked_at: null` is the gate: only the first to
+    // reach it wins, the other gets a count of zero and is refused.
+    const [a, b] = await Promise.allSettled([
+      oauth.token({ grant_type: 'refresh_token', client_id: client.client_id, client_secret: client.client_secret, refresh_token: first.refresh_token }),
+      oauth.token({ grant_type: 'refresh_token', client_id: client.client_id, client_secret: client.client_secret, refresh_token: first.refresh_token }),
+    ]);
+
+    // Exactly one succeeds; the other is refused with "Token has been revoked".
+    const successes = [a, b].filter((r) => r.status === 'fulfilled');
+    const failures = [a, b].filter((r) => r.status === 'rejected');
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    expect((failures[0] as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+    expect(((failures[0] as PromiseRejectedResult).reason as Error).message).toMatch(/revoked/);
+  });
+
+  it('issues only one valid access token from a concurrent code exchange', async () => {
+    const { oauth, client, code } = await issued();
+
+    const [a, b] = await Promise.allSettled([
+      oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code }),
+      oauth.token({ grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, code }),
+    ]);
+
+    // Narrow both settled results explicitly: the type system must not assume
+    // either promise fulfilled merely because the other branch is selected.
+    const winnerResult = a.status === 'fulfilled' ? a : b;
+    if (winnerResult.status !== 'fulfilled') {
+      throw new Error('Expected exactly one concurrent exchange to succeed');
+    }
+    const loserResult = a.status === 'rejected' ? a : b;
+    if (loserResult.status !== 'rejected') {
+      throw new Error('Expected the losing concurrent exchange to be rejected');
+    }
+
+    const winner = winnerResult.value;
+    expect(winner.access_token).toMatch(/^ydv_at_/);
+    expect(await oauth.validateAccessToken(winner.access_token)).not.toBeNull();
+    expect(loserResult.reason).toBeDefined();
   });
 });

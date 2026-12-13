@@ -271,13 +271,13 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
   const chip = page.locator('[data-today="true"]');
   await expect(chip).toBeVisible({ timeout: 15_000 });
 
-  // The header carries `transition`, so a computed style read mid-fade returns an
-  // interpolated colour and the measured ratio is meaningless. Freeze animations
-  // before measuring.
+  // The header carries `transition`, and the resolved theme is applied after
+  // mount, so the first frames are a fade from the default palette: a single
+  // computed-style read can catch an interpolated colour and measure nothing.
+  // Freeze what we can, then read until two consecutive reads agree.
   await page.addStyleTag({ content: '*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}' });
-  await page.waitForTimeout(50);
 
-  const shape = await chip.evaluate((element) => {
+  const measure = () => chip.evaluate((element) => {
     const style = getComputedStyle(element);
     const parse = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
     const bgOf = (node: Element | null): number[] => {
@@ -314,6 +314,19 @@ test('today is a tinted header button, not a ring around the cell', async ({ pag
       contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
     };
   });
+
+  let shape = await measure();
+  await expect
+    .poll(
+      async () => {
+        const next = await measure();
+        const stable = next.fg === shape.fg && next.bg === shape.bg;
+        shape = next;
+        return stable;
+      },
+      { timeout: 10_000, intervals: [100, 200, 400] },
+    )
+    .toBe(true);
 
   // A tinted, curved header set in a weight that reads at 11–12px…
   expect(shape.tinted, 'the today header must be tinted').toBe(true);

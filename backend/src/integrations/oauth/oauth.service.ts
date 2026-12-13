@@ -12,17 +12,25 @@ import { AuditService } from '../../audit/audit.service';
  * user to `/oauth/authorize`, receives a short-lived code, and exchanges it for
  * an access token and a refresh token.
  *
- * Four decisions worth naming:
+ * Decisions worth naming:
  *
  *  * **Scopes are chosen at registration and narrowed at consent.** An app cannot
  *    ask the user for more than it declared, and the token carries what the user
  *    actually approved — not what the app requested.
  *  * **Codes are single-use and short-lived (10 minutes).** A replayed code is
  *    refused, which is the whole point of the code being separate from the token.
+ *    Consumption is an atomic compare-and-swap (P0): two concurrent exchanges of
+ *    the same code cannot both succeed.
  *  * **Secrets are hashed, not encrypted.** Unlike a webhook signing key, nothing
  *    ever needs the plaintext back: the client presents it and we compare hashes.
  *  * **A refresh rotates the tokens and kills the old pair.** A leaked refresh
- *    token must not stay useful after the legitimate client refreshes.
+ *    token must not stay useful after the legitimate client refreshes. Rotation
+ *    is an atomic compare-and-swap (P0): two concurrent refreshes of the same
+ *    token cannot both issue a new pair.
+ *
+ * Read and write scopes are separate (P0): `tasks.read` must not let an app
+ * mutate tasks, and `notes.write` / `planning.write` are granted only when the
+ * app actually needs to act, not just to display.
  */
 
 export const OAUTH_SCOPES = [
@@ -31,7 +39,9 @@ export const OAUTH_SCOPES = [
   'calendar.read',
   'calendar.write',
   'notes.read',
+  'notes.write',
   'planning.read',
+  'planning.write',
 ] as const;
 
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
@@ -197,23 +207,46 @@ export class OAuthService {
       if (!dto.code) throw AppError.validation('code is required for authorization_code');
       const row = await this.prisma.oauth_authorization_codes.findUnique({ where: { code_hash: hash(dto.code) } });
       if (!row || row.client_id !== client.id) throw AppError.unauthorized('Unknown authorization code');
-      if (row.consumed_at) throw AppError.unauthorized('Authorization code has already been used');
       if (row.expires_at.getTime() < Date.now()) throw AppError.unauthorized('Authorization code has expired');
       if (dto.redirect_uri && dto.redirect_uri !== row.redirect_uri) {
         throw AppError.unauthorized('redirect_uri does not match the authorization request');
       }
-      await this.prisma.oauth_authorization_codes.update({ where: { id: row.id }, data: { consumed_at: new Date() } });
+
+      // P0 — atomic consumption. Two concurrent exchanges of the same code race
+      // on the check-then-act below; the conditional UPDATE makes the winner the
+      // only one who proceeds. `updateMany` with `consumed_at: null` in the WHERE
+      // clause is the Prisma equivalent of `UPDATE ... WHERE consumed_at IS NULL`,
+      // and `count` tells us whether we won the race. A count of zero means
+      // another request consumed the code between our read and our write.
+      const consumed = await this.prisma.oauth_authorization_codes.updateMany({
+        where: { id: row.id, consumed_at: null },
+        data: { consumed_at: new Date() },
+      });
+      if (consumed.count === 0) {
+        throw AppError.unauthorized('Authorization code has already been used');
+      }
+
       return this.issue(client.id, row.user_id, row.scopes, 'authorization_code');
     }
 
     if (!dto.refresh_token) throw AppError.validation('refresh_token is required for refresh_token');
     const existing = await this.prisma.oauth_tokens.findUnique({ where: { refresh_token_hash: hash(dto.refresh_token) } });
     if (!existing || existing.client_id !== client.id) throw AppError.unauthorized('Unknown refresh token');
-    if (existing.revoked_at) throw AppError.unauthorized('Token has been revoked');
     if (existing.refresh_expires_at.getTime() < Date.now()) throw AppError.unauthorized('Refresh token has expired');
 
-    // Rotation: the old pair dies with the refresh that replaced it.
-    await this.prisma.oauth_tokens.update({ where: { id: existing.id }, data: { revoked_at: new Date() } });
+    // P0 — atomic rotation (compare-and-swap). Two concurrent refreshes of the
+    // same token race on the check-then-act; the conditional UPDATE makes the
+    // winner the only one who issues a new pair. `revoked_at: null` in the WHERE
+    // clause is the guard: a count of zero means another request already revoked
+    // this token, and the loser must not issue a second pair from it.
+    const rotated = await this.prisma.oauth_tokens.updateMany({
+      where: { id: existing.id, revoked_at: null },
+      data: { revoked_at: new Date() },
+    });
+    if (rotated.count === 0) {
+      throw AppError.unauthorized('Token has been revoked');
+    }
+
     return this.issue(client.id, existing.user_id, existing.scopes, 'refresh_token');
   }
 

@@ -43,9 +43,22 @@ const walk = (dir, out = []) => {
   return out;
 };
 
+/**
+ * Additive namespaces live in their own modules and are merged in `i18n/index.ts`.
+ * This check has to merge them the same way, or a namespace added after the first
+ * release is never verified — which is exactly what happened to the P3 keys.
+ */
+const ADDITIVE = ['p3-keys', 'agent-keys'];
+
 const load = async (lang) => {
   const module = await import(pathToFileURL(join(ROOT, 'frontend/src/i18n/locales', `${lang}.ts`)).href);
-  return flatten(module.default);
+  const merged = { ...module.default };
+  for (const name of ADDITIVE) {
+    const additive = await import(pathToFileURL(join(ROOT, 'frontend/src/i18n/locales', `${name}.ts`)).href);
+    const keys = additive[`${name.replace(/-keys$/, '')}Keys`];
+    if (keys?.[lang]) Object.assign(merged, keys[lang]);
+  }
+  return flatten(merged);
 };
 
 const tables = {};

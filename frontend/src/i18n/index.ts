@@ -4,6 +4,7 @@ import fa from './locales/fa';
 import en from './locales/en';
 import ar from './locales/ar';
 import { p3Keys } from './locales/p3-keys';
+import { agentKeys } from './locales/agent-keys';
 
 export const LANGS = ['fa', 'en', 'ar'] as const;
 export type Lang = (typeof LANGS)[number];
@@ -84,9 +85,9 @@ void i18n.use(initReactI18next).init({
     // P3 keys are spread on top of the base locale objects so existing
     // keys are preserved and P3 namespaces (discovery, suggested,
     // integrations, auditLog, etc.) are added.
-    fa: { translation: { ...fa, ...p3Keys.fa } },
-    en: { translation: { ...en, ...p3Keys.en } },
-    ar: { translation: { ...ar, ...p3Keys.ar } },
+    fa: { translation: { ...fa, ...p3Keys.fa, ...agentKeys.fa } },
+    en: { translation: { ...en, ...p3Keys.en, ...agentKeys.en } },
+    ar: { translation: { ...ar, ...p3Keys.ar, ...agentKeys.ar } },
   },
   lng: detectLanguage(),
   fallbackLng: 'fa',

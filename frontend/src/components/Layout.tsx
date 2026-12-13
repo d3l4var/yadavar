@@ -19,6 +19,7 @@ import clsx from 'clsx';
 import { useAuth } from '../store/auth';
 import WeatherBadge from './WeatherBadge';
 import { QuickCapture } from './QuickCapture';
+import { AgentAssistant } from './AgentAssistant';
 import { BrainDump } from './BrainDump';
 
 const NAV = [
@@ -145,6 +146,7 @@ export default function Layout() {
         </main>
       </div>
 
+      <AgentAssistant />
       <QuickCapture open={captureOpen} onClose={() => setCaptureOpen(false)} />
       <BrainDump open={brainDumpOpen} onClose={() => setBrainDumpOpen(false)} />
     </div>

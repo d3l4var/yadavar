@@ -1,0 +1,29 @@
+import { Module } from '@nestjs/common';
+import { TasksModule } from '../tasks/tasks.module';
+import { CalendarModule } from '../calendar/calendar.module';
+import { NotesModule } from '../notes/notes.module';
+import { LabelsModule } from '../labels/labels.module';
+import { AgentController } from './agent.controller';
+import { AgentRunService } from './agent-run.service';
+import { AgentToolsService } from './agent-tools.service';
+import { ToolRegistry } from './tool-registry';
+import { ToolRouterService } from './tool-router.service';
+
+/**
+ * The agent module — A0.
+ *
+ * It imports the domain modules rather than reaching into Prisma: the tools are
+ * adapters over the same services the API uses, so the agent cannot develop its own
+ * idea of what "my tasks" means or its own idea of what privacy allows.
+ *
+ * `ToolRegistry` is a provider (not a global singleton) so a test can build a
+ * registry with exactly the tools it wants, and `AgentToolsService` populates it at
+ * boot — registration is an explicit act, never a scan of the filesystem.
+ */
+@Module({
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule],
+  controllers: [AgentController],
+  providers: [ToolRegistry, ToolRouterService, AgentRunService, AgentToolsService],
+  exports: [ToolRegistry, ToolRouterService, AgentRunService],
+})
+export class AgentModule {}

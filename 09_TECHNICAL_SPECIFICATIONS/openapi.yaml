@@ -2864,6 +2864,79 @@ paths:
               schema:
                 type: string
 
+  /agent/tools:
+    get:
+      tags: [Agent]
+      summary: ابزارهای مجاز برای این فراخوان (A0)
+      description: |
+        فقط ابزارهای **خواندنی** که scope لازم را دارید فهرست می‌شوند. ابزار
+        نوشتاری در فاز A0/A1 ثبت نمی‌شود؛ روتر پیش از هر بررسی مجوز آن را رد
+        می‌کند.
+      operationId: listAgentTools
+      responses:
+        '200':
+          description: فهرست ابزارها با schema ورودی
+
+  /agent/tools/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          example: tasks.list
+    post:
+      tags: [Agent]
+      summary: فراخوانی یک ابزار (A0)
+      description: |
+        ترتیب بررسی‌ها عمدی است: allow-list → نوع (خواندن/نوشتن) → scope →
+        اعتبارسنجی ورودی → اجرا → اعتبارسنجی خروجی. هر نتیجه، از جمله رد، در
+        دفتر اجرا ثبت می‌شود و فقط **digest** ورودی/خروجی ذخیره می‌گردد، نه
+        خود داده.
+      operationId: invokeAgentTool
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                version:
+                  type: integer
+                  minimum: 1
+                correlation_id:
+                  type: string
+                  maxLength: 100
+      responses:
+        '201':
+          description: نتیجهٔ ابزار همراه run_id و call_id
+        '400':
+          description: ابزار ناشناخته، نسخهٔ ناشناخته، یا ورودی نامعتبر
+        '403':
+          description: ابزار نوشتاری در فاز خواندنی، یا scope ناکافی
+
+  /agent/runs:
+    get:
+      tags: [Agent]
+      summary: دفتر اجرای عامل (A0)
+      description: |
+        اجراهای خود کاربر و فراخوانی‌های درونشان. برای پاسخ به «عامل چه چیزی
+        خواند؟» — همان وعده‌ای که ردّ ممیزی AI می‌دهد.
+      operationId: listAgentRuns
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: اجراها و فراخوانی‌ها
+
   /caldav/{path}:
     parameters:
       - name: path

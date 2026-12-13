@@ -1,0 +1,85 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
+import { Scopes } from '../common/auth/scopes.decorator';
+import { AppError } from '../common/http/app-error';
+import { AgentRunService } from './agent-run.service';
+import { ToolRouterService } from './tool-router.service';
+import { ToolError } from './tool-contract';
+
+/**
+ * A0 — the tool surface, reachable but read-only.
+ *
+ * A1 will add the conversation endpoint that drives these tools from a model. Until
+ * then this is how the router is exercised and tested: list what you may use, call
+ * one, read your own run ledger. A `write` tool cannot be reached from here — the
+ * router refuses it before the handler — so exposing the surface early does not
+ * widen what the agent can do.
+ */
+
+const InvokeSchema = z.object({
+  input: z.unknown().optional(),
+  version: z.number().int().positive().optional(),
+  correlation_id: z.string().max(100).optional(),
+});
+
+@Controller('agent')
+export class AgentController {
+  constructor(
+    private readonly router: ToolRouterService,
+    private readonly runs: AgentRunService,
+  ) {}
+
+  /** What this caller may use, filtered by the scopes they actually hold. */
+  @Scopes('tasks.read')
+  @Get('tools')
+  tools(@CurrentUser() user: AuthUser) {
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    return this.router.list(scopes);
+  }
+
+  @Scopes('tasks.read')
+  @Post('tools/:name')
+  async invoke(
+    @CurrentUser() user: AuthUser,
+    @Param('name') name: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = InvokeSchema.safeParse(body ?? {});
+    if (!parsed.success) throw AppError.validation('Malformed request body');
+
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    const ctx = await this.runs.begin(user.userId, scopes, parsed.data.correlation_id, `invoke ${name}`);
+
+    try {
+      const result = await this.router.invoke(name, parsed.data.input ?? {}, ctx, parsed.data.version);
+      await this.runs.finish(ctx.runId, 'COMPLETED');
+      return result;
+    } catch (error) {
+      await this.runs.finish(ctx.runId, 'FAILED');
+      if (error instanceof ToolError) {
+        // A tool refusal is a client-facing answer, not a 500: the caller asked for
+        // something the contract does not allow, and the code says which.
+        const status = error.code === 'SCOPE_DENIED' || error.code === 'WRITE_NOT_ALLOWED' ? 403 : 400;
+        throw new AppError(error.code, error.message, status, error.details);
+      }
+      throw error;
+    }
+  }
+
+  /** The user's own trail: runs and the calls inside them. */
+  @Scopes('tasks.read')
+  @Get('runs')
+  listRuns(@CurrentUser() user: AuthUser, @Query('limit') limit?: string) {
+    return this.runs.listRuns(user.userId, Number(limit ?? 20));
+  }
+}
+
+/**
+ * A session holds every scope by definition (the user is the user); an OAuth token
+ * carries its own list, which the guard attaches to `req.user`. This helper keeps
+ * the controller honest about that difference instead of hardcoding a list.
+ */
+function allScopes(): string[] {
+  return ['tasks.read', 'tasks.write', 'calendar.read', 'calendar.write', 'notes.read', 'notes.write', 'planning.read', 'planning.write'];
+}

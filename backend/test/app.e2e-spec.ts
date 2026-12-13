@@ -1602,4 +1602,72 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+
+  describe('agent tool router (A0)', () => {
+    it('advertises only read tools the caller can actually use', async () => {
+      const res = await request(http).get('/api/v1/agent/tools').set(auth()).expect(200);
+      const names = res.body.data.map((tool: { name: string }) => tool.name);
+      expect(names).toEqual(expect.arrayContaining(['tasks.list', 'calendar.entries', 'notes.search', 'labels.list']));
+      // A1 is read-only by phase: no write tool is registered or advertised.
+      expect(res.body.data.every((tool: { kind: string }) => tool.kind === 'read')).toBe(true);
+    });
+
+    it('invokes a read tool and returns only the caller’s data', async () => {
+      const mine = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'Agent visible task' }).expect(201);
+
+      const res = await request(http)
+        .post('/api/v1/agent/tools/tasks.list')
+        .set(auth())
+        .send({ input: { limit: 50 } })
+        .expect(201);
+
+      expect(res.body.data.tool).toBe('tasks.list');
+      expect(res.body.data.kind).toBe('read');
+      const ids = res.body.data.data.tasks.map((task: { id: string }) => task.id);
+      expect(ids).toContain(mine.body.data.id);
+
+      // The ledger knows about the call, without keeping the payload.
+      const runs = await request(http).get('/api/v1/agent/runs').set(auth()).expect(200);
+      const call = runs.body.data[0].calls.find((entry: { tool_name: string }) => entry.tool_name === 'tasks.list');
+      expect(call).toBeTruthy();
+      expect(call.status).toBe('OK');
+
+      const rows = await prisma.agent_tool_calls.findMany({ where: { tool_name: 'tasks.list' }, orderBy: { created_at: 'desc' }, take: 1 });
+      expect(rows[0].input_digest).toHaveLength(32);
+      // The digest is not the payload.
+      expect(rows[0].input_digest).not.toContain('limit');
+    });
+
+    it('never returns a PRIVATE note from the search tool', async () => {
+      const marker = `secret-${Date.now()}`;
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: `${marker} private`, privacy_level: 'PRIVATE' }).expect(201);
+      await request(http).post('/api/v1/notes').set(auth()).send({ content: `${marker} public` }).expect(201);
+
+      const res = await request(http)
+        .post('/api/v1/agent/tools/notes.search')
+        .set(auth())
+        .send({ input: { query: marker } })
+        .expect(201);
+
+      const titles = JSON.stringify(res.body.data.data.notes);
+      expect(titles).toContain('public');
+      expect(titles).not.toContain('private');
+    });
+
+    it('refuses an unregistered tool instead of guessing', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/tools/tasks.delete')
+        .set(auth())
+        .send({ input: {} })
+        .expect(400);
+      expect(res.body.error.code).toBe('UNKNOWN_TOOL');
+    });
+
+    /**
+     * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
+     * no scope for") rather than here: reaching it over HTTP needs a second OAuth
+     * token, and the token endpoint's own 20/min ceiling is a test in this file —
+     * spending it on a duplicate assertion makes both tests flaky.
+     */
+  });
 });

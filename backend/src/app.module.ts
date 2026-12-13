@@ -35,6 +35,7 @@ import { AuditModule } from './audit/audit.module';
 import { EventBusModule } from './common/event-bus/event-bus.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { CalDavModule } from './caldav/caldav.module';
+import { AgentModule } from './agent/agent.module';
 import { SecurityHeadersMiddleware } from './common/http/security-headers.middleware';
 import { DiscoveryModule } from './discovery/discovery.module';
 
@@ -94,6 +95,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
     // P3.1 — External Integration (Service Token, Webhook, Calendar Export)
     IntegrationsModule,
     CalDavModule,
+    AgentModule,
   ],
   controllers: [HealthController],
   providers: [

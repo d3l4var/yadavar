@@ -1072,6 +1072,7 @@ model users {
   oauth_authorization_codes oauth_authorization_codes[]
   oauth_tokens          oauth_tokens[]
   recurrence_patterns   recurrence_patterns[]
+  agent_runs            agent_runs[]
   tasks             tasks[]
 }
 
@@ -1639,4 +1640,58 @@ model oauth_tokens {
 
   @@index([user_id], map: "idx_oauth_tokens_user")
   @@index([client_id], map: "idx_oauth_tokens_client")
+}
+
+// =============================================================================
+// A0 — agent run ledger (migration 0013)
+// =============================================================================
+
+model agent_runs {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String           @db.Uuid
+  correlation_id String           @db.VarChar(100)
+  intent         String?          @db.VarChar(200)
+  status         agent_run_status @default(RUNNING)
+  started_at     DateTime         @default(now()) @db.Timestamptz(6)
+  finished_at    DateTime?        @db.Timestamptz(6)
+  users          users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_tool_calls agent_tool_calls[]
+
+  @@index([user_id, started_at(sort: Desc)], map: "idx_agent_runs_user")
+}
+
+/// One tool call. Digests only — the ledger must not become a copy of user data.
+model agent_tool_calls {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_id        String            @db.Uuid
+  tool_name     String            @db.VarChar(80)
+  tool_version  Int
+  kind          agent_tool_kind
+  input_digest  String?           @db.VarChar(64)
+  output_digest String?           @db.VarChar(64)
+  status        agent_call_status
+  error_code    String?           @db.VarChar(40)
+  duration_ms   Int               @default(0)
+  created_at    DateTime          @default(now()) @db.Timestamptz(6)
+  agent_runs    agent_runs        @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([run_id, created_at], map: "idx_agent_calls_run")
+  @@index([tool_name, created_at(sort: Desc)], map: "idx_agent_calls_tool")
+}
+
+enum agent_run_status {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum agent_tool_kind {
+  read
+  write
+}
+
+enum agent_call_status {
+  OK
+  DENIED
+  FAILED
 }

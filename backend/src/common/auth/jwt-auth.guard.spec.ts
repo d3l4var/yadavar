@@ -55,7 +55,7 @@ function prismaWithToken(scopes: string[], revoked = false, expired = false) {
   } as any;
 }
 
-function guard(reflector: Reflector, prisma: any, jwt?: Partial<JwtService>): JwtAuthGuard {
+function guard(reflector: Reflector, prisma: any, jwt?: JwtService): JwtAuthGuard {
   const jwtService = jwt ?? ({ verifyAsync: jest.fn() } as unknown as JwtService);
   const config = { get: jest.fn(() => 'test-secret-32-bytes-ok-for-tests-only') } as unknown as ConfigService;
   return new JwtAuthGuard(reflector, jwtService, config, prisma);

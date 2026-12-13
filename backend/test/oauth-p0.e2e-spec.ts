@@ -4,7 +4,6 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
-import { PrismaService } from '../src/common/prisma/prisma.service';
 import { OAuthService } from '../src/integrations/oauth/oauth.service';
 
 /**
@@ -28,7 +27,6 @@ const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://yadavar:yadavar_d
 describe('OAuth P0 — scope enforcement and concurrency (e2e)', () => {
   let app: INestApplication;
   let http: any;
-  let prisma: PrismaService;
   let oauth: OAuthService;
   let userToken: string;
   let userId: string;
@@ -46,7 +44,6 @@ describe('OAuth P0 — scope enforcement and concurrency (e2e)', () => {
     app.useGlobalFilters(new AllExceptionsFilter());
     await app.init();
     http = app.getHttpServer();
-    prisma = app.get(PrismaService);
     oauth = app.get(OAuthService);
 
     // Register a user and get a JWT session token (the user in person).

@@ -36,69 +36,85 @@ interface UploadedFile {
 export class NotesController {
   constructor(private readonly notes: NotesService) {}
 
+  // P0 — every route declares its scope. notes.read is display and search;
+  // notes.write is create, update, delete, convert, attach and link. An app that
+  // the user only allowed to read notes cannot create or alter them.
+
   @Scopes('notes.read')
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
     return this.notes.list(user.userId, q);
   }
 
+  @Scopes('notes.write')
   @Post()
   create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NoteCreateSchema)) body: z.infer<typeof NoteCreateSchema>) {
     return this.notes.create(user.userId, body);
   }
 
+  @Scopes('notes.read')
   @Get('search')
   search(@CurrentUser() user: AuthUser, @Query('q') q: string) {
     return this.notes.search(user.userId, q);
   }
 
   /** Bulk archive / re-folder for a ticked selection. */
+  @Scopes('notes.write')
   @Post('bulk')
   bulk(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(NoteBulkSchema)) body: z.infer<typeof NoteBulkSchema>) {
     return this.notes.bulk(user.userId, body);
   }
 
+  @Scopes('notes.read')
   @Get('folders')
   folders(@CurrentUser() user: AuthUser) {
     return this.notes.listFolders(user.userId);
   }
 
+  @Scopes('notes.write')
   @Post('folders')
   createFolder(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(FolderCreateSchema)) body: z.infer<typeof FolderCreateSchema>) {
     return this.notes.createFolder(user.userId, body);
   }
 
+  @Scopes('notes.write')
   @UseInterceptors(UuidParamsInterceptor)
   @Delete('folders/:id')
   deleteFolder(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.deleteFolder(user.userId, id);
   }
 
+  @Scopes('notes.read')
   @Get('daily/:date')
   daily(@CurrentUser() user: AuthUser, @Param('date') date: string) {
     return this.notes.daily(user.userId, date);
   }
 
+  @Scopes('notes.read')
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.get(user.userId, id);
   }
 
+  @Scopes('notes.write')
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteUpdateSchema)) body: z.infer<typeof NoteUpdateSchema>) {
     return this.notes.update(user.userId, id, body);
   }
 
+  @Scopes('notes.write')
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.remove(user.userId, id);
   }
 
+  @Scopes('notes.write')
   @Post(':id/convert-to-task')
   convert(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(ConvertToTaskSchema)) body: z.infer<typeof ConvertToTaskSchema>) {
     return this.notes.convertToTask(user.userId, id, body);
   }
 
+  @Scopes('notes.write')
   @Post(':id/convert-and-schedule')
   convertAndSchedule(
     @CurrentUser() user: AuthUser,
@@ -108,11 +124,13 @@ export class NotesController {
     return this.notes.convertAndSchedule(user.userId, id, body);
   }
 
+  @Scopes('notes.read')
   @Get(':id/attachments')
   attachments(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.listAttachments(user.userId, id);
   }
 
+  @Scopes('notes.write')
   @Post(':id/attachments')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -131,6 +149,7 @@ export class NotesController {
     return this.notes.addAttachment(user.userId, id, file);
   }
 
+  @Scopes('notes.write')
   @Post(':id/links')
   link(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(NoteLinkSchema)) body: z.infer<typeof NoteLinkSchema>) {
     return this.notes.createLink(user.userId, id, body);
@@ -141,6 +160,7 @@ export class NotesController {
 export class AttachmentsController {
   constructor(private readonly notes: NotesService) {}
 
+  @Scopes('notes.write')
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.removeAttachment(user.userId, id);

@@ -11,6 +11,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { scaled } from '../common/http/throttle';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { DiscoveryService } from './discovery.service';
@@ -20,10 +21,15 @@ import { DiscoveryService } from './discovery.service';
  *
  * All endpoints are JWT-guarded (the user owns their suggestions).
  * Rate: 30/min (Discovery §10.3 — same ceiling as planning).
+ *
+ * `scaled()` matters here: the Playwright job drives every journey from one IP and
+ * this card loads on several routes, so a fixed 30/min made the route-render gate
+ * fail with a 429 that said nothing about the product. Production never sets
+ * `THROTTLE_SCALE`, so the documented ceiling is unchanged there.
  */
 @Controller('events/suggested')
 @UseGuards(JwtAuthGuard)
-@Throttle({ minute: { limit: 30, ttl: 60_000 } })
+@Throttle({ minute: { limit: scaled(30), ttl: 60_000 } })
 export class DiscoveryUserController {
   constructor(private discovery: DiscoveryService) {}
 

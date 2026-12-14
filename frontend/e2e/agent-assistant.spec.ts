@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { registerAccount } from './register';
 
 /**
  * A1 — the floating assistant, end to end.
@@ -6,10 +7,51 @@ import { expect, test } from '@playwright/test';
  * What is asserted is what the product promises: the panel says it is read-only,
  * an answer names the records it came from, and a question outside the planner's
  * three shapes gets an honest refusal instead of a confident invention.
+ *
+ * The suite registers its own account instead of borrowing the shared session, and
+ * leaves AI consent off. That is not incidental: with an external provider configured,
+ * consent is what decides whether a question the local planner cannot read is answered
+ * by a model. A test named "refuses a question it does not understand" must not depend
+ * on which account another spec happened to switch on — it would pass or fail with the
+ * network and say nothing about the product.
  */
 
+const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+const PASSWORD = 'E2eAgent12345!';
+
+interface Session {
+  token: string;
+  refreshToken: string;
+  user: unknown;
+}
+
+async function signIn(page: Page, current: Session) {
+  await page.addInitScript((value) => {
+    localStorage.setItem('yadavar-auth', JSON.stringify({ state: value, version: 0 }));
+  }, current);
+}
+
 test.describe('agent assistant (A1)', () => {
+  test.describe.configure({ timeout: 120_000 });
+  let current: Session;
+
+  test.beforeAll(async ({ request }: { request: APIRequestContext }) => {
+    current = await registerAccount(request, {
+      api: API,
+      prefix: 'e2e-agent',
+      password: PASSWORD,
+      timezone: 'Asia/Tehran',
+      displayName: 'Agent E2E',
+    });
+    // Consent off, explicitly: the local planner is the subject here.
+    await request.patch(`${API}/ai/settings`, {
+      headers: { authorization: `Bearer ${current.token}` },
+      data: { enabled: false },
+    });
+  });
+
   test.beforeEach(async ({ page }) => {
+    await signIn(page, current);
     await page.goto('/today');
     await page.getByTestId('agent-open').click();
     await expect(page.getByTestId('agent-panel')).toBeVisible();

@@ -15,7 +15,15 @@ test('the check-in card records how the day feels and then collapses', async ({ 
   const summary = page.getByTestId('checkin-summary');
 
   // A previous run may have left a check-in; open the editor in that case.
-  if (await summary.isVisible().catch(() => false)) {
+  //
+  // The wait comes first, and it waits for *either* state. Checking `summary` straight
+  // after `goto` raced the query: when a check-in existed but had not rendered yet, the
+  // editor was never opened and the card never appeared. That is why this test passed
+  // alone and failed in a full run, where the account already had a check-in.
+  await expect(page.locator('[data-testid="checkin-card"], [data-testid="checkin-summary"]').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  if (await summary.isVisible()) {
     await summary.getByRole('button', { name: /ویرایش/ }).click();
   }
 

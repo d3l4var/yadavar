@@ -259,6 +259,98 @@ async function main() {
     return 'available';
   });
 
+  // ---- 16. notifications: read and dismiss --------------------------------
+  await journey('notifications', 'mark a due reminder read', async () => {
+    const created = await call('POST', '/notifications', {
+      notification_type: 'TIME_BASED',
+      title: `یادآور ${Date.now()}`,
+      body: 'متن',
+      scheduled_at: new Date().toISOString(),
+    });
+    must(created.ok, `create ${created.status}`);
+    const id = data(created).id;
+
+    const sent = await call('PATCH', `/notifications/${id}`, { status: 'SENT' });
+    must(sent.ok, `mark sent ${sent.status}`);
+
+    const read = await call('PATCH', `/notifications/${id}`, { status: 'READ' });
+    must(read.ok, `mark read ${read.status}`);
+
+    const list = await call('GET', '/notifications?status=READ');
+    must(list.ok, `list ${list.status}`);
+    must((data(list) ?? []).some((row) => row.id === id), 'the read row is missing from the list');
+    return 'SENT → READ';
+  });
+
+  // ---- 17. relations: link, list both ways, remove ------------------------
+  await journey('relations', 'link a note to a task and remove it', async () => {
+    const linked = await call('POST', '/relations', {
+      relation_type: 'NOTE_TO_TASK',
+      source_entity_type: 'NOTE',
+      source_entity_id: noteId,
+      target_entity_type: 'TASK',
+      target_entity_id: taskId,
+    });
+    must(linked.ok, `link ${linked.status}`);
+    const relationId = data(linked).id;
+
+    // The UI reads both directions; the API only returns relations whose source the
+    // caller owns, so an incoming link must be found by asking for the target side.
+    const incoming = await call('GET', `/relations?target_entity_type=TASK&target_entity_id=${taskId}`);
+    must(incoming.ok, `incoming ${incoming.status}`);
+    must((data(incoming) ?? []).some((row) => row.id === relationId), 'the link is invisible from the task side');
+
+    const removed = await call('DELETE', `/relations/${relationId}`);
+    must(removed.ok, `remove ${removed.status}`);
+    return 'linked, seen from both sides, removed';
+  });
+
+  // ---- 18. daily review: read and decide ----------------------------------
+  await journey('review', 'record a decision for an open task', async () => {
+    const created = await call('POST', '/tasks', { title: `تصمیم ${Date.now()}` });
+    must(created.ok, `task ${created.status}`);
+    const id = data(created).id;
+
+    const review = await call('GET', '/planning/daily-review');
+    must(review.ok, `review ${review.status}`);
+
+    const decided = await call('POST', '/planning/daily-review/decisions', {
+      decisions: [{ task_id: id, action: 'drop' }],
+    });
+    must(decided.ok, `decisions ${decided.status}`);
+    must(data(decided).applied === 1, 'the decision was not applied');
+
+    const after = await call('GET', `/tasks/${id}`);
+    must(data(after).status === 'CANCELED', `expected CANCELED, got ${data(after).status}`);
+    return 'dropped → CANCELED';
+  });
+
+  // ---- 19. ranking weights are readable -----------------------------------
+  await journey('ranking', 'read the active weights and their version', async () => {
+    const weights = await call('GET', '/ranking/weights');
+    must(weights.ok, `weights ${weights.status}`);
+    const active = data(weights).active;
+    must(active, 'no active weight version');
+    for (const key of ['p', 'd', 'i', 'e', 'h', 'c']) {
+      must(typeof active.weights[key] === 'number', `component ${key} is missing`);
+    }
+    return `version ${active.version}`;
+  });
+
+  // ---- 20. the agent ledger records what was read -------------------------
+  await journey('agent', 'the run ledger keeps the tool calls, not the payloads', async () => {
+    await call('POST', '/agent/ask', { question: 'برنامهٔ امروز من چیست؟', locale: 'fa' });
+    const runs = await call('GET', '/agent/runs?limit=5');
+    must(runs.ok, `runs ${runs.status}`);
+    const latest = (data(runs) ?? [])[0];
+    must(latest, 'no run recorded');
+    must(latest.calls.length > 0, 'the run has no tool calls');
+    must(latest.calls[0].tool_name, 'the call has no tool name');
+    // The ledger must not carry the input itself.
+    must(!JSON.stringify(latest).includes('برنامهٔ امروز'), 'the ledger stored the question text');
+    return `${latest.calls.length} call(s)`;
+  });
+
   // ---- 15. logout revokes the session --------------------------------------
   await journey('auth', 'logout revokes the refresh token', async () => {
     // Access tokens are stateless JWTs and stay valid until they expire (one hour) --

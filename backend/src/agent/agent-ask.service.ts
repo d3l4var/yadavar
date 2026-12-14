@@ -185,7 +185,10 @@ export class AgentAskService {
     // explicitly could not read is offered to the provider, and only with consent.
     const fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
 
-    const ctx = await this.runs.begin(user.userId, user.scopes, undefined, `ask: ${trimmed.slice(0, 120)}`);
+    // The ledger records the *intent*, not the sentence. Storing the question text would
+    // make `agent_runs` a second copy of what the user typed — the one thing the ledger's
+    // whole design (digests, no payloads) exists to avoid.
+    const ctx = await this.runs.begin(user.userId, user.scopes, undefined, `agent.ask:${plan.intent}`);
 
     const results: Array<{ tool: string; data: unknown; error?: string }> = [];
     const calls = plan.calls.slice(0, MAX_CALLS_PER_TURN);

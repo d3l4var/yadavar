@@ -1,6 +1,6 @@
 {
   "name": "yadavar-backend",
-  "version": "0.28.1",
+  "version": "0.28.2",
   "private": true,
   "description": "Yadavar API — NestJS + Prisma + PostgreSQL",
   "license": "UNLICENSED",

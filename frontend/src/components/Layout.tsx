@@ -21,6 +21,7 @@ import { signOut } from '../lib/api';
 import WeatherBadge from './WeatherBadge';
 import { QuickCapture } from './QuickCapture';
 import { AgentAssistant } from './AgentAssistant';
+import { NotificationBell } from './NotificationBell';
 import { BrainDump } from './BrainDump';
 
 const NAV = [
@@ -121,6 +122,7 @@ export default function Layout() {
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-ink-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-8">
           <WeatherBadge />
           <div className="flex items-center gap-2">
+            <NotificationBell />
             <button
               className="btn-ghost px-2 py-1 md:hidden"
               onClick={() => setMobileNav((value) => !value)}

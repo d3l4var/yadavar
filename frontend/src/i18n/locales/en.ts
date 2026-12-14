@@ -948,6 +948,14 @@ const en = {
       nothing_fits: 'Nothing fits in the time that is left.',
     },
   },
+  notifications: {
+    bell: 'Reminders',
+    title: 'Reminders',
+    empty: 'Nothing due right now.',
+    markRead: 'Read',
+    dismiss: 'Dismiss',
+    hint: 'Dismissing means "seen, not needed" — the row stays.',
+  },
 };
 
 export default en;

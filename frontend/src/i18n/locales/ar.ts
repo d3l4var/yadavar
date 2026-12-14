@@ -948,6 +948,14 @@ const ar = {
       nothing_fits: 'لا شيء يناسب الوقت المتبقي.',
     },
   },
+  notifications: {
+    bell: 'التذكيرات',
+    title: 'التذكيرات',
+    empty: 'لا توجد تذكيرات الآن.',
+    markRead: 'قرأت',
+    dismiss: 'تجاهل',
+    hint: 'التجاهل يعني «رأيته ولا حاجة له» — يبقى السجل.',
+  },
 };
 
 export default ar;

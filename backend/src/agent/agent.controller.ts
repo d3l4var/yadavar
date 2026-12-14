@@ -22,6 +22,21 @@ import { ToolError } from './tool-contract';
 const AskSchema = z.object({
   question: z.string().trim().min(2).max(500),
   locale: z.enum(['fa', 'en']).optional(),
+  /**
+   * A3.2 — the previous turn's entity, so a pronoun ("این رو تبدیل کن") resolves.
+   * It is a hint, not stored state: the server keeps no conversation text.
+   */
+  context: z
+    .object({
+      last_entity: z
+        .object({
+          type: z.enum(['task', 'note', 'event']),
+          id: z.string().uuid(),
+          title: z.string().max(500).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 
 const ProposeSchema = z.object({
@@ -109,7 +124,7 @@ export class AgentController {
       throw AppError.validation('question must be between 2 and 500 characters');
     }
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
-    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale);
+    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale, parsed.data.context);
   }
 
   /** What this caller may use, filtered by the scopes they actually hold. */

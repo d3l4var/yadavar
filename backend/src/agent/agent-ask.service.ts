@@ -81,7 +81,17 @@ export class AgentAskService {
     private readonly proposals: AgentProposalsService,
   ) {}
 
-  async ask(user: { userId: string; scopes: string[] }, question: string, locale?: 'fa' | 'en') {
+  async ask(
+    user: { userId: string; scopes: string[] },
+    question: string,
+    locale?: 'fa' | 'en',
+    /**
+     * A3.2 — the previous turn's entity, supplied by the client. It is a *hint for
+     * resolving a pronoun* ("این رو تبدیل کن"), not stored state: the server keeps no
+     * conversation text, so there is no retention question to answer.
+     */
+    context?: { last_entity?: { type: 'task' | 'note' | 'event'; id: string; title?: string } },
+  ) {
     const trimmed = (question ?? '').trim().slice(0, MAX_QUESTION);
     const now = new Date();
     const plan = this.planner.plan(trimmed, now);
@@ -106,6 +116,10 @@ export class AgentAskService {
 
     const tasks =
       (results.find((entry) => entry.tool === 'tasks.list' && !entry.error)?.data as { tasks?: TaskRow[] } | undefined)?.tasks ?? [];
+    const notes =
+      (results.find((entry) => entry.tool === 'notes.list' && !entry.error)?.data as
+        | { notes?: Array<{ id: string; title: string | null; excerpt: string }> }
+        | undefined)?.notes ?? [];
     const entries =
       (results.find((entry) => entry.tool === 'calendar.entries' && !entry.error)?.data as
         | { entries?: Array<{ id: string; title: string; start_at: string }> }
@@ -116,8 +130,16 @@ export class AgentAskService {
     let citations: Array<{ type: 'task' | 'event' | 'note'; id: string; title: string }> = [];
 
     if (plan.intent === 'UPDATE_TASK' || plan.intent === 'DELETE_TASK') {
-      const resolved = this.resolve(plan.target?.reference ?? '', tasks);
+      const resolved = plan.target?.pronoun ? this.fromContext(context, 'task', tasks) : this.resolve(plan.target?.reference ?? '', tasks);
       const outcome = await this.decideWrite(user, plan.intent, resolved, plan.target?.due_date, persian);
+      answerText = outcome.answer;
+      citations = outcome.citations;
+      proposal = outcome.proposal;
+    } else if (plan.intent === 'UPDATE_NOTE' || plan.intent === 'DELETE_NOTE' || plan.intent === 'CONVERT_NOTE') {
+      const resolved = plan.target?.pronoun
+        ? this.fromContext(context, 'note', notes)
+        : this.resolveNotes(plan.target?.reference ?? '', notes);
+      const outcome = await this.decideNote(user, plan.intent, resolved, plan.target, persian);
       answerText = outcome.answer;
       citations = outcome.citations;
       proposal = outcome.proposal;
@@ -224,6 +246,113 @@ export class AgentAskService {
           ? 'این را آماده کردم؛ تا تأیید نکنی چیزی تغییر نمی‌کند.'
           : 'Prepared; nothing changes until you approve.',
         citations: [{ type: 'task', id: target.id, title: target.title }],
+        proposal: { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool },
+      };
+    } catch (error) {
+      const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
+      return {
+        answer: persian ? `نتوانستم پیشنهاد بسازم (${code}).` : `Could not prepare the change (${code}).`,
+        citations: [],
+        proposal: null,
+      };
+    }
+  }
+
+
+  /** The previous turn's entity, when it is the kind this intent needs. */
+  private fromContext(
+    context: { last_entity?: { type: string; id: string; title?: string } } | undefined,
+    kind: 'task' | 'note',
+    pool: Array<{ id: string; title: string | null }>,
+  ): Array<{ task: TaskRow; score: number }> {
+    const last = context?.last_entity;
+    if (!last || last.type !== kind) return [];
+    // Prefer the row we actually read (it carries the current title); fall back to the
+    // hint itself so a pronoun still works when the list did not include it.
+    const row = pool.find((entry) => entry.id === last.id);
+    return [
+      {
+        task: {
+          id: last.id,
+          title: row?.title ?? last.title ?? '',
+          status: 'READY',
+          due_date: null,
+        },
+        score: 1,
+      },
+    ];
+  }
+
+  private resolveNotes(reference: string, notes: Array<{ id: string; title: string | null; excerpt: string }>): Array<{ task: TaskRow; score: number }> {
+    if (!reference) return [];
+    return notes
+      .map((note) => ({
+        task: { id: note.id, title: note.title ?? note.excerpt.slice(0, 80), status: 'NOTE', due_date: null },
+        score: matchScore(reference, `${note.title ?? ''} ${note.excerpt}`),
+      }))
+      .filter((entry) => entry.score >= MATCH_THRESHOLD)
+      .sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * Notes follow the same rule as tasks: one match becomes a proposal, several become
+   * a question, none is said plainly. A rename needs the new value, and a sentence
+   * that does not quote one gets a question instead of a guess.
+   */
+  private async decideNote(
+    user: { userId: string; scopes: string[] },
+    intent: 'UPDATE_NOTE' | 'DELETE_NOTE' | 'CONVERT_NOTE',
+    matches: Array<{ task: TaskRow; score: number }>,
+    target: { new_value?: string } | undefined,
+    persian: boolean,
+  ): Promise<{
+    answer: string;
+    citations: Array<{ type: 'note'; id: string; title: string }>;
+    proposal: { id: string; summary: string; expires_at: Date; tool: string } | null;
+  }> {
+    if (matches.length === 0) {
+      return {
+        answer: persian ? 'یادداشتی با این عنوان پیدا نکردم؛ چیزی تغییر نکرد.' : 'No note matched that; nothing changed.',
+        citations: [],
+        proposal: null,
+      };
+    }
+    if (matches.length > 1) {
+      const top = matches.slice(0, 3);
+      return {
+        answer: persian
+          ? `چند یادداشت با این عنوان هست:\n${top.map((entry, index) => `${index + 1}. «${entry.task.title}»`).join('\n')}\nکدام را منظورت بود؟`
+          : `Several notes match:\n${top.map((entry, index) => `${index + 1}. "${entry.task.title}"`).join('\n')}\nWhich one?`,
+        citations: top.map((entry) => ({ type: 'note' as const, id: entry.task.id, title: entry.task.title })),
+        proposal: null,
+      };
+    }
+
+    const note = matches[0].task;
+    if (intent === 'UPDATE_NOTE' && !target?.new_value) {
+      return {
+        answer: persian
+          ? 'چه چیزی را عوض کنم و به چه؟ مقدار تازه را در گیومه بنویس، مثلاً: عنوانش را به «گزارش هفتگی» تغییر بده.'
+          : 'Change what, to what? Put the new value in quotes, e.g. rename it to "weekly report".',
+        citations: [{ type: 'note', id: note.id, title: note.title }],
+        proposal: null,
+      };
+    }
+
+    const tool =
+      intent === 'DELETE_NOTE' ? 'notes.delete' : intent === 'CONVERT_NOTE' ? 'notes.convert_to_task' : 'notes.update';
+    const input =
+      intent === 'DELETE_NOTE'
+        ? { note_id: note.id, note_title: note.title }
+        : intent === 'CONVERT_NOTE'
+          ? { note_id: note.id, note_title: note.title }
+          : { note_id: note.id, note_title: note.title, title: target?.new_value };
+
+    try {
+      const created = await this.proposals.propose(user.userId, user.scopes, tool, input);
+      return {
+        answer: persian ? 'این را آماده کردم؛ تا تأیید نکنی چیزی تغییر نمی‌کند.' : 'Prepared; nothing changes until you approve.',
+        citations: [{ type: 'note', id: note.id, title: note.title }],
         proposal: { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool },
       };
     } catch (error) {

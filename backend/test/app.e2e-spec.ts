@@ -2049,6 +2049,110 @@ describe('Yadavar API (e2e)', () => {
       expect(asked.body.data.tool_calls.map((call: { tool: string }) => call.tool)).toEqual(['tasks.list', 'calendar.entries']);
     });
 
+    it('creates a note from a sentence, and only after approval', async () => {
+      const marker = `نکته ${Date.now()}`;
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `یادداشت ${marker} بساز`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('CREATE_NOTE');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'notes.create' });
+
+      const before = await request(http).get(`/api/v1/notes?search=${encodeURIComponent(marker)}`).set(auth()).expect(200);
+      expect(before.body.data).toHaveLength(0);
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+      expect(approved.body.data).toMatchObject({ applied: true });
+      expect(approved.body.data.result).toMatchObject({ id: expect.any(String) });
+
+      const row = await prisma.notes.findFirst({
+        where: { user_id: userId, OR: [{ content: { contains: marker } }, { title: { contains: marker } }] },
+        select: { id: true, title: true, content: true, archived_at: true },
+      });
+      // Jest's expect takes no message, so the diagnostic rides in the object.
+      expect(row).toBeTruthy();
+
+      const after = await request(http).get(`/api/v1/notes?search=${encodeURIComponent(marker)}`).set(auth()).expect(200);
+      expect(after.body.data.map((note: { id: string }) => note.id)).toContain(row!.id);
+    });
+
+    it('archives a note named in words, and the archive is recoverable', async () => {
+      const title = `یادداشت حذفی ${Date.now()}`;
+      const created = await request(http).post('/api/v1/notes').set(auth()).send({ title, content: 'متن' }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `یادداشت ${title} رو حذف کن`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('DELETE_NOTE');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'notes.delete' });
+      expect(asked.body.data.proposal.summary).toContain('قابل بازگشت');
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+      expect(approved.body.data).toMatchObject({ applied: true });
+
+      // A soft delete keeps the row readable by id (so it can be restored); what
+      // changes is that the list no longer offers it.
+      const row = await prisma.notes.findUnique({ where: { id: created.body.data.id }, select: { archived_at: true } });
+      expect(row?.archived_at).not.toBeNull();
+
+      const list = await request(http).get('/api/v1/notes?limit=100').set(auth()).expect(200);
+      expect(list.body.data.map((note: { id: string }) => note.id)).not.toContain(created.body.data.id);
+    });
+
+    it('turns a note into a task, and the task keeps the note’s title', async () => {
+      const title = `تبدیل‌شدنی ${Date.now()}`;
+      await request(http).post('/api/v1/notes').set(auth()).send({ title, content: 'متن یادداشت' }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `یادداشت ${title} رو تبدیل کن به کار`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('CONVERT_NOTE');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'notes.convert_to_task' });
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+      expect(approved.body.data.result.title).toBe(title);
+
+      const tasks = await request(http).get('/api/v1/tasks?limit=100').set(auth()).expect(200);
+      expect(tasks.body.data.map((task: { title: string }) => task.title)).toContain(title);
+    });
+
+    it('resolves a pronoun from the context hint the client sends', async () => {
+      const title = `ضمیر ${Date.now()}`;
+      const note = await request(http).post('/api/v1/notes').set(auth()).send({ title, content: 'متن' }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({
+          question: 'این رو تبدیل کن به کار',
+          locale: 'fa',
+          context: { last_entity: { type: 'note', id: note.body.data.id, title } },
+        })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('CONVERT_NOTE');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'notes.convert_to_task' });
+      expect(asked.body.data.proposal.summary).toContain(title);
+    });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

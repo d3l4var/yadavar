@@ -33,6 +33,10 @@ export interface Plan {
     | 'PROPOSE_TASK'
     | 'UPDATE_TASK'
     | 'DELETE_TASK'
+    | 'CREATE_NOTE'
+    | 'UPDATE_NOTE'
+    | 'DELETE_NOTE'
+    | 'CONVERT_NOTE'
     | 'COUNSEL'
     | 'UNSUPPORTED';
   calls: PlannedCall[];
@@ -48,7 +52,7 @@ export interface Plan {
    * A3.1 — what the sentence named, when the action needs an existing record. The
    * ask service resolves it against `tasks.list`; the planner never guesses an id.
    */
-  target?: { reference: string; due_date?: string };
+  target?: { reference?: string; due_date?: string; pronoun?: boolean; new_value?: string };
 }
 
 export interface AnswerInput {
@@ -160,19 +164,40 @@ export class RuleBasedPlanner implements Planner {
       };
     }
 
-    if ((intent.action === 'DELETE' || intent.action === 'UPDATE') && intent.extracted.reference) {
-      return {
-        intent: intent.action === 'DELETE' ? 'DELETE_TASK' : 'UPDATE_TASK',
-        // One read to find the record the sentence named; the write is proposed
-        // afterwards, never executed here.
-        calls: [{ tool: 'tasks.list', input: { limit: 50 }, reason: 'پیدا کردن موردی که گفتی' }],
-        target: { reference: intent.extracted.reference, due_date: intent.extracted.due_date },
+    // A3.2 — the same verbs now work on notes, and a pronoun ("این", "it") is a
+    // reference to the previous turn. The caller supplies that hint; the planner only
+    // records that one is needed, so nothing about the conversation is stored here.
+    const PRONOUNS = ['این', 'اینو', 'این را', 'همین', 'it', 'this', 'that'];
+    const isPronoun = !intent.extracted.reference && PRONOUNS.some((word) => text.includes(word));
+
+    if (intent.action === 'DELETE' || intent.action === 'UPDATE' || intent.action === 'CONVERT') {
+      const noteTarget = intent.entity === 'note';
+      const reference = intent.extracted.reference;
+      if (!reference && !isPronoun) {
+        return { intent: 'UNSUPPORTED', calls: [], refusal: intent.clarification ?? 'کدام مورد را منظورت بود؟' };
+      }
+      const listTool = noteTarget ? 'notes.list' : 'tasks.list';
+      const target = {
+        reference,
+        due_date: intent.extracted.due_date,
+        ...(isPronoun ? { pronoun: true } : {}),
+        ...(intent.extracted.new_value ? { new_value: intent.extracted.new_value } : {}),
       };
+      const read = [{ tool: listTool, input: { limit: 50 }, reason: 'پیدا کردن موردی که گفتی' }];
+
+      if (intent.action === 'CONVERT') return { intent: 'CONVERT_NOTE', calls: read, target };
+      if (noteTarget) {
+        return { intent: intent.action === 'DELETE' ? 'DELETE_NOTE' : 'UPDATE_NOTE', calls: read, target };
+      }
+      return { intent: intent.action === 'DELETE' ? 'DELETE_TASK' : 'UPDATE_TASK', calls: read, target };
     }
 
-    if ((intent.action === 'DELETE' || intent.action === 'UPDATE') && intent.clarification) {
-      // The verb was understood but the object was not: ask, do not guess.
-      return { intent: 'UNSUPPORTED', calls: [], refusal: intent.clarification };
+    if (intent.action === 'CREATE' && intent.entity === 'note' && intent.extracted.title) {
+      return {
+        intent: 'CREATE_NOTE',
+        calls: [],
+        proposal: { tool: 'notes.create', input: { content: intent.extracted.title }, reason: 'ساخت یادداشت از پرسش' },
+      };
     }
 
     const day = { start_date: startOfDay(now).toISOString(), end_date: endOfDay(now).toISOString(), limit: 50 };
@@ -274,7 +299,14 @@ export class RuleBasedPlanner implements Planner {
       return { answer: '', citations: [], deterministic: true };
     }
 
-    if (plan.intent === 'UPDATE_TASK' || plan.intent === 'DELETE_TASK') {
+    if (
+      plan.intent === 'UPDATE_TASK' ||
+      plan.intent === 'DELETE_TASK' ||
+      plan.intent === 'UPDATE_NOTE' ||
+      plan.intent === 'DELETE_NOTE' ||
+      plan.intent === 'CONVERT_NOTE' ||
+      plan.intent === 'CREATE_NOTE'
+    ) {
       // The ask service resolves the reference and writes the sentence; the planner
       // has nothing to add here.
       return { answer: '', citations: [], deterministic: true };

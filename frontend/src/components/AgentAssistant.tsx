@@ -69,6 +69,12 @@ export function AgentAssistant() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [decision, setDecision] = useState<{ id: string; outcome: 'applied' | 'rejected' | 'expired' | 'failed' } | null>(null);
+  /**
+   * A3.2 — the previous turn's entity, kept in the browser so a pronoun ("این رو
+   * تبدیل کن") resolves. The server stores no conversation text; this is a hint the
+   * client sends, and it dies with the tab.
+   */
+  const [lastEntity, setLastEntity] = useState<{ type: 'task' | 'note' | 'event'; id: string; title: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
@@ -110,8 +116,15 @@ export function AgentAssistant() {
     setError(null);
     try {
       const locale = i18n.language === 'en' ? 'en' : 'fa';
-      const result = await post<AskResponse>('/agent/ask', { question: trimmed, locale });
+      const result = await post<AskResponse>('/agent/ask', {
+        question: trimmed,
+        locale,
+        ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
+      });
       setAnswer(result);
+      // Remember what this turn was about, so the next one can say "این".
+      const first = result.citations[0];
+      if (first) setLastEntity({ type: first.type, id: first.id, title: first.title });
     } catch {
       setError(t('agent.error'));
     } finally {
@@ -203,6 +216,7 @@ export function AgentAssistant() {
                         <li key={`${citation.type}-${citation.id}`}>
                           <Link
                             to={citationHref(citation)}
+                            onClick={() => setLastEntity({ type: citation.type, id: citation.id, title: citation.title })}
                             className="badge bg-primary-50 text-primary-800 hover:bg-primary-100"
                           >
                             {citation.title}

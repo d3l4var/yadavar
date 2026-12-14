@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 import { TasksService } from '../tasks/tasks.service';
+import { NotesService } from '../notes/notes.service';
 import { ToolRegistry } from './tool-registry';
 import type { ToolDefinition } from './tool-contract';
 
@@ -28,6 +29,41 @@ export interface WriteToolDefinition<TIn extends z.ZodTypeAny = z.ZodTypeAny, TO
   /** One sentence describing the effect, built from the validated input. */
   summarize: (input: z.infer<TIn>) => string;
 }
+
+const NOTE_CREATE_INPUT = z
+  .object({
+    content: z.string().trim().min(1).max(20_000),
+    title: z.string().trim().max(500).optional(),
+    privacy_level: z.enum(['PUBLIC', 'STANDARD', 'PRIVATE']).optional(),
+  })
+  .strict();
+const NOTE_OUTPUT = z.object({ id: z.string(), title: z.string().nullable(), privacy_level: z.string() });
+
+const NOTE_UPDATE_INPUT = z
+  .object({
+    note_id: z.string().uuid(),
+    /** Display-only: names the note in the approval sentence. */
+    note_title: z.string().max(500).optional(),
+    title: z.string().trim().max(500).optional(),
+    content: z.string().trim().min(1).max(20_000).optional(),
+  })
+  .strict()
+  .refine((value) => value.title !== undefined || value.content !== undefined, {
+    message: 'at least one of title or content is required',
+  });
+
+const NOTE_ID_INPUT = z.object({ note_id: z.string().uuid(), note_title: z.string().max(500).optional() }).strict();
+const NOTE_CONVERT_INPUT = z
+  .object({
+    note_id: z.string().uuid(),
+    note_title: z.string().max(500).optional(),
+    selected_text: z.string().trim().min(1).max(2000).optional(),
+  })
+  .strict();
+const CONVERT_OUTPUT = z.object({ task_id: z.string(), title: z.string(), note_id: z.string() });
+
+const noteLabel = (input: { note_id: string; note_title?: string }): string =>
+  input.note_title ? `«${input.note_title}»` : `${input.note_id.slice(0, 8)}…`;
 
 /**
  * Schemas live at module scope so a factory can name its own types. Declaring them
@@ -77,6 +113,7 @@ export class AgentWriteToolsService implements OnModuleInit {
   constructor(
     private readonly registry: ToolRegistry,
     private readonly tasks: TasksService,
+    private readonly notes: NotesService,
   ) {}
 
   onModuleInit(): void {
@@ -86,6 +123,10 @@ export class AgentWriteToolsService implements OnModuleInit {
     this.registry.register(this.tasksStart() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.tasksUncomplete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.tasksDelete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.notesCreate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.notesUpdate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.notesDelete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.notesConvert() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
   }
 
   private tasksCreate(): WriteToolDefinition<typeof CREATE_INPUT, typeof CREATE_OUTPUT> {
@@ -212,6 +253,95 @@ export class AgentWriteToolsService implements OnModuleInit {
       handler: async (input, ctx) => {
         await this.tasks.remove(ctx.userId, input.task_id);
         return { id: input.task_id, title: input.task_title ?? '', status: 'DELETED' };
+      },
+    };
+  }
+  private notesCreate(): WriteToolDefinition<typeof NOTE_CREATE_INPUT, typeof NOTE_OUTPUT> {
+    return {
+      name: 'notes.create',
+      version: 1,
+      kind: 'write',
+      description: 'Propose a new note. The user approves before it is created.',
+      scopes: ['notes.write'],
+      input: NOTE_CREATE_INPUT,
+      output: NOTE_OUTPUT,
+      summarize: (input) => {
+        const title = input.title ? `«${input.title}»` : 'بدون عنوان';
+        const privacy = input.privacy_level === 'PRIVATE' ? ' (خصوصی)' : '';
+        return `ساخت یادداشت ${title}${privacy}`;
+      },
+      handler: async (input, ctx) => {
+        const created = await this.notes.create(ctx.userId, {
+          content: input.content,
+          ...(input.title ? { title: input.title } : {}),
+          ...(input.privacy_level ? { privacy_level: input.privacy_level } : {}),
+        });
+        const note = created as { id: string; title: string | null; privacy_level: string };
+        return { id: note.id, title: note.title ?? null, privacy_level: note.privacy_level };
+      },
+    };
+  }
+
+  private notesUpdate(): WriteToolDefinition<typeof NOTE_UPDATE_INPUT, typeof NOTE_OUTPUT> {
+    return {
+      name: 'notes.update',
+      version: 1,
+      kind: 'write',
+      description: 'Propose changing a note’s title or content. The user approves first.',
+      scopes: ['notes.write'],
+      input: NOTE_UPDATE_INPUT,
+      output: NOTE_OUTPUT,
+      summarize: (input) => {
+        const what = input.title !== undefined ? `عنوان «${input.title}»` : 'متن';
+        return `تغییر ${what} در یادداشت ${noteLabel({ note_id: input.note_id, note_title: input.note_title })}`;
+      },
+      handler: async (input, ctx) => {
+        const updated = await this.notes.update(ctx.userId, input.note_id, {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.content !== undefined ? { content: input.content } : {}),
+        });
+        const note = updated as { id: string; title: string | null; privacy_level: string };
+        return { id: note.id, title: note.title ?? null, privacy_level: note.privacy_level };
+      },
+    };
+  }
+
+  private notesDelete(): WriteToolDefinition<typeof NOTE_ID_INPUT, typeof NOTE_OUTPUT> {
+    return {
+      name: 'notes.delete',
+      version: 1,
+      kind: 'write',
+      description: 'Propose archiving a note (recoverable). The user approves first.',
+      scopes: ['notes.write'],
+      input: NOTE_ID_INPUT,
+      output: NOTE_OUTPUT,
+      summarize: (input) => `حذف یادداشت ${noteLabel(input)} (قابل بازگشت)`,
+      handler: async (input, ctx) => {
+        await this.notes.remove(ctx.userId, input.note_id);
+        return { id: input.note_id, title: input.note_title ?? null, privacy_level: 'ARCHIVED' };
+      },
+    };
+  }
+
+  private notesConvert(): WriteToolDefinition<typeof NOTE_CONVERT_INPUT, typeof CONVERT_OUTPUT> {
+    return {
+      name: 'notes.convert_to_task',
+      version: 1,
+      kind: 'write',
+      description: 'Propose turning a note into a task. The user approves first.',
+      scopes: ['notes.write', 'tasks.write'],
+      input: NOTE_CONVERT_INPUT,
+      output: CONVERT_OUTPUT,
+      summarize: (input) => `تبدیل یادداشت ${noteLabel(input)} به کار`,
+      handler: async (input, ctx) => {
+        // `convertToTask` needs a snippet; the note's own title is the honest default
+        // when the user approved "turn this note into a task" without selecting text.
+        const result = await this.notes.convertToTask(ctx.userId, input.note_id, {
+          selected_text: input.selected_text ?? input.note_title ?? 'یادداشت',
+          ...(input.note_title ? { title: input.note_title } : {}),
+        });
+        const task = result.task as { id: string; title: string };
+        return { task_id: task.id, title: task.title, note_id: input.note_id };
       },
     };
   }

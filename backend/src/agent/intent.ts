@@ -40,6 +40,8 @@ export interface Extracted {
   emotion?: string;
   /** A status the sentence asks for, when it is unambiguous. */
   status?: 'COMPLETED' | 'IN_PROGRESS' | 'INBOX';
+  /** A value the sentence quotes — «…» or "…" — used for a rename. */
+  new_value?: string;
 }
 
 export interface ClassifiedIntent {
@@ -135,6 +137,8 @@ export function extractDate(text: string, now: Date): string | null {
 const REFERENCE_STOPWORDS = new Set([
   'را', 'رو', 'که', 'به', 'از', 'در', 'با', 'برای', 'یک', 'این', 'آن', 'هم', 'من', 'مال', 'کار', 'وظیفه', 'تسک',
   'ببر', 'عوض', 'تغییر', 'کن', 'کنید', 'بده', 'بنداز', 'منتقل', 'جابه‌جا', 'جابجا', 'حذف', 'پاک', 'بردار',
+  'عنوان', 'عنوانش', 'متن', 'متنش', 'محتوا', 'title', 'content', 'rename',
+  'یادداشت', 'یادداشت‌ها', 'یادداشتم', 'نوت', 'رویداد', 'جلسه', 'قرار',
   'یادم', 'باشه', 'بنداز', 'اضافه', 'بساز', 'ثبت', 'جدید', 'تبدیل', 'چی', 'چند', 'کدام', 'است', 'هست', 'شده',
   'the', 'a', 'an', 'to', 'of', 'my', 'me', 'it', 'is', 'are', 'and', 'for', 'in', 'on', 'move', 'change',
   'delete', 'remove', 'create', 'add', 'task', 'note', 'event', 'due', 'date', 'please', 'can', 'you',
@@ -143,12 +147,24 @@ const REFERENCE_STOPWORDS = new Set([
   'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday',
 ]);
 
+/** The quoted value in a sentence, if any: «گزارش هفتگی» or "weekly report". */
+export function quotedValue(text: string): string | undefined {
+  const match = text.match(/[«"“]([^»"”]{1,200})[»"”]/);
+  return match ? match[1].trim() : undefined;
+}
+
 export function referenceOf(text: string): string {
   const tokens = text
-    .replace(/[?؟!.،,;:"']/g, ' ')
+    // A quoted value is what the sentence wants to *set*, not what it points at:
+    // leaving it in the reference makes the match fail on the very sentence that
+    // names both the target and the new value.
+    .replace(/[«"“][^»"”]{1,200}[»"”]/g, ' ')
+    .replace(/[?؟!.،,;:"'«»“”]/g, ' ')
     .split(/\s+/)
     .map((token) => token.trim())
-    .filter((token) => token.length > 0 && !REFERENCE_STOPWORDS.has(token.toLowerCase()) && !/^\d+$/.test(token));
+    // Drop short numbers ("3 روز دیگر" → the 3 is a duration, not content) but keep
+    // long ones: a 13-digit number in a sentence is part of what the user named.
+    .filter((token) => token.length > 0 && !REFERENCE_STOPWORDS.has(token.toLowerCase()) && !/^\d{1,2}$/.test(token));
   return tokens.join(' ').trim().slice(0, 120);
 }
 
@@ -188,6 +204,7 @@ export function classifyIntent(question: string, now: Date): ClassifiedIntent {
 
   const due_date = extractDate(text, now) ?? undefined;
   const reference = referenceOf(question);
+  const new_value = quotedValue(question);
   const entity = entityOf(text);
 
   if (hasAny(text, DELETE_WORDS)) {
@@ -213,18 +230,25 @@ export function classifyIntent(question: string, now: Date): ClassifiedIntent {
         clarification: persian ? 'کدام مورد را تغییر دهم؟ عنوانش را بنویس.' : 'Which one should I change? Name it.',
       };
     }
-    if (!due_date) {
+    // A rename quotes the new value and needs no date; a reschedule needs a date and
+    // quotes nothing. Only a sentence with neither is a question.
+    if (!due_date && !new_value) {
       return {
         action: 'UPDATE',
         entity: entity === 'unknown' ? 'task' : entity,
         confidence: 0.45,
         extracted: { reference },
         clarification: persian
-          ? 'به چه تاریخی ببرم؟ (مثلاً «فردا»، «پنجشنبه»، یا ۲۰۲۶-۱۲-۲۰)'
-          : 'To which date? (e.g. "tomorrow", "Thursday", or 2026-12-20)',
+          ? 'به چه تاریخی ببرم، یا چه چیزی را عوض کنم؟ (مثلاً «فردا» یا عنوانش را به «…» تغییر بده)'
+          : 'To which date, or change what? (e.g. "tomorrow", or rename it to "...")',
       };
     }
-    return { action: 'UPDATE', entity: entity === 'unknown' ? 'task' : entity, confidence: 0.85, extracted: { reference, due_date } };
+    return {
+      action: 'UPDATE',
+      entity: entity === 'unknown' ? 'task' : entity,
+      confidence: 0.85,
+      extracted: { reference, ...(due_date ? { due_date } : {}), ...(new_value ? { new_value } : {}) },
+    };
   }
 
   if (hasAny(text, CONVERT_WORDS)) {

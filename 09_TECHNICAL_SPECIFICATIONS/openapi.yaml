@@ -2959,6 +2959,26 @@ paths:
                 locale:
                   type: string
                   enum: [fa, en]
+                context:
+                  type: object
+                  description: |
+                    اشاره به نوبت قبل، تا ضمیر («این رو تبدیل کن») حل شود. سرور
+                    هیچ متنی از مکالمه نگه نمی‌دارد؛ این فقط یک راهنماست که
+                    کلاینت می‌فرستد و با بستن تب از بین می‌رود.
+                  properties:
+                    last_entity:
+                      type: object
+                      required: [type, id]
+                      properties:
+                        type:
+                          type: string
+                          enum: [task, note, event]
+                        id:
+                          type: string
+                          format: uuid
+                        title:
+                          type: string
+                          maxLength: 500
       responses:
         '201':
           description: پاسخ با intent، citations، tool_calls و run_id

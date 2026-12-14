@@ -44,6 +44,13 @@ const NoteOut = z.object({
   excerpt: z.string(),
 });
 
+const NoteListOut = z.object({
+  id: z.string(),
+  title: z.string().nullable(),
+  excerpt: z.string(),
+  privacy_level: z.string(),
+});
+
 const LabelOut = z.object({
   id: z.string(),
   name: z.string(),
@@ -72,6 +79,7 @@ export class AgentToolsService implements OnModuleInit {
     this.registry.register(asContract(this.calendarEntries()));
     this.registry.register(asContract(this.notesSearch()));
     this.registry.register(asContract(this.labelsList()));
+    this.registry.register(asContract(this.notesList()));
   }
 
   private tasksList() {
@@ -171,6 +179,46 @@ export class AgentToolsService implements OnModuleInit {
             id: String(row.id),
             title: (row.title as string | null) ?? null,
             excerpt: content.length > 200 ? `${content.slice(0, 200)}…` : content,
+          };
+        });
+        return { notes, count: notes.length };
+      },
+    };
+  }
+
+  /**
+   * A3.2 — the read that makes note references resolvable. `notes.list` already
+   * hides archived notes and PRIVATE ones are returned only to their owner (which is
+   * the caller), so the tool adds no filter of its own: one place decides visibility.
+   */
+  private notesList() {
+    const inputSchema = z
+      .object({
+        search: z.string().trim().max(200).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      })
+      .strict();
+    const outputSchema = z.object({ notes: z.array(NoteListOut), count: z.number() });
+    return {
+      name: 'notes.list',
+      version: 1,
+      kind: 'read' as const,
+      description: 'List or search the user’s notes (archived notes are excluded).',
+      scopes: ['notes.read'],
+      input: inputSchema,
+      output: outputSchema,
+      handler: async (input: { search?: string; limit?: number }, ctx: { userId: string }) => {
+        const rows = await this.notes.list(ctx.userId, {
+          ...(input.search ? { search: input.search } : {}),
+          limit: String(input.limit ?? 50),
+        });
+        const notes = (rows as Array<Record<string, unknown>>).map((row) => {
+          const content = String(row.content ?? '');
+          return {
+            id: String(row.id),
+            title: (row.title as string | null) ?? null,
+            excerpt: content.length > 160 ? `${content.slice(0, 160)}…` : content,
+            privacy_level: String(row.privacy_level),
           };
         });
         return { notes, count: notes.length };

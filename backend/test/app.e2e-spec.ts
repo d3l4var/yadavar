@@ -2235,6 +2235,37 @@ describe('Yadavar API (e2e)', () => {
       await request(http).get(`/api/v1/calendar/entries/${created.body.data.id}`).set(auth()).expect(404);
     });
 
+    it('proposes a plan and applies only what the autonomy policy allows', async () => {
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'هفته‌ام رو بچین', locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('PLAN_WEEK');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'planning.generate' });
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+
+      const result = approved.body.data.result as { change_set_id: string | null; applied: boolean; status: string };
+      // Either the policy allowed the moves (applied) or the set waits for review —
+      // both are honest outcomes; what must never happen is "applied" without a set.
+      if (result.applied) {
+        expect(result.change_set_id).toBeTruthy();
+        expect(result.status).toBe('APPLIED');
+      } else {
+        expect(['EMPTY', 'PENDING_USER', 'AUTO_APPROVED']).toContain(result.status);
+      }
+
+      if (result.change_set_id) {
+        const sets = await request(http).get('/api/v1/planning/change-sets').set(auth()).expect(200);
+        expect(sets.body.data.map((set: { id: string }) => set.id)).toContain(result.change_set_id);
+      }
+    });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

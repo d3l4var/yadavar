@@ -37,6 +37,7 @@ export interface Plan {
     | 'UPDATE_NOTE'
     | 'DELETE_NOTE'
     | 'CONVERT_NOTE'
+    | 'PLAN_WEEK'
     | 'CREATE_EVENT'
     | 'UPDATE_EVENT'
     | 'DELETE_EVENT'
@@ -213,6 +214,14 @@ export class RuleBasedPlanner implements Planner {
       return { intent: intent.action === 'DELETE' ? 'DELETE_TASK' : 'UPDATE_TASK', calls: read, target };
     }
 
+    if (intent.action === 'PLAN') {
+      return {
+        intent: 'PLAN_WEEK',
+        calls: [],
+        proposal: { tool: 'planning.generate', input: { days_ahead: 7 }, reason: 'ساخت برنامه با همان قاعدهٔ اختیار' },
+      };
+    }
+
     if (intent.action === 'CREATE' && intent.entity === 'event' && intent.extracted.title) {
       if (!intent.extracted.due_date) {
         return {
@@ -356,7 +365,8 @@ export class RuleBasedPlanner implements Planner {
       plan.intent === 'CONVERT_NOTE' ||
       plan.intent === 'CREATE_NOTE' ||
       plan.intent === 'UPDATE_EVENT' ||
-      plan.intent === 'DELETE_EVENT'
+      plan.intent === 'DELETE_EVENT' ||
+      plan.intent === 'PLAN_WEEK'
     ) {
       // The ask service resolves the reference and writes the sentence; the planner
       // has nothing to add here.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { TasksService } from '../tasks/tasks.service';
 import { NotesService } from '../notes/notes.service';
 import { CalendarService } from '../calendar/calendar.service';
+import { PlanningService } from '../planning/planning.service';
 import { ToolRegistry } from './tool-registry';
 import type { ToolDefinition } from './tool-contract';
 
@@ -88,6 +89,23 @@ const EVENT_UPDATE_INPUT = z
     message: 'at least one of title, start_at or end_at is required',
   });
 
+const PLAN_INPUT = z
+  .object({
+    days_ahead: z.number().int().min(1).max(30).optional(),
+    delay_minutes: z.number().int().min(15).max(480).optional(),
+  })
+  .strict();
+
+const PLAN_OUTPUT = z.object({
+  change_set_id: z.string().nullable(),
+  status: z.string(),
+  /** True only when the user's own autonomy policy allowed the moves to apply. */
+  applied: z.boolean(),
+  moved: z.number(),
+  pending: z.number(),
+  reason: z.string().optional(),
+});
+
 const EVENT_ID_INPUT = z.object({ entry_id: z.string().uuid(), entry_title: z.string().max(200).optional() }).strict();
 
 const eventLabel = (input: { entry_id: string; entry_title?: string }): string =>
@@ -146,6 +164,7 @@ export class AgentWriteToolsService implements OnModuleInit {
     private readonly tasks: TasksService,
     private readonly notes: NotesService,
     private readonly calendar: CalendarService,
+    private readonly planning: PlanningService,
   ) {}
 
   onModuleInit(): void {
@@ -162,6 +181,8 @@ export class AgentWriteToolsService implements OnModuleInit {
     this.registry.register(this.eventsCreate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.eventsUpdate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.eventsDelete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.planningGenerate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.planningRecovery() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
   }
 
   private tasksCreate(): WriteToolDefinition<typeof CREATE_INPUT, typeof CREATE_OUTPUT> {
@@ -483,6 +504,92 @@ export class AgentWriteToolsService implements OnModuleInit {
       handler: async (input, ctx) => {
         await this.calendar.deleteEntry(ctx.userId, input.entry_id);
         return { id: input.entry_id, title: input.entry_title ?? '', start_at: new Date(0).toISOString(), end_at: new Date(0).toISOString() };
+      },
+    };
+  }
+  /**
+   * Planning is the one place where the agent must not decide for the user.
+   *
+   * The product already has the machinery: `generateChangeSet` builds a set of
+   * proposed moves and marks it AUTO_APPROVED only when the user's own autonomy
+   * policy says so. This tool never applies anything the policy did not allow — it
+   * generates, then applies only if the set came back AUTO_APPROVED, and otherwise
+   * leaves it pending in the planning page for review.
+   */
+  private planningGenerate(): WriteToolDefinition<typeof PLAN_INPUT, typeof PLAN_OUTPUT> {
+    return {
+      name: 'planning.generate',
+      version: 1,
+      kind: 'write',
+      description: 'Propose a plan for the next days. Moves apply only if the user’s autonomy policy allows.',
+      scopes: ['planning.write'],
+      input: PLAN_INPUT,
+      output: PLAN_OUTPUT,
+      summarize: (input) =>
+        `ساخت برنامه برای ${input.days_ahead ?? 7} روز آینده (جابه‌جایی‌ها فقط اگر سیاست خودت اجازه بدهد اعمال می‌شوند)`,
+      handler: async (input, ctx) => {
+        const generated = await this.planning.generateChangeSet(ctx.userId, {
+          // The agent's request is a user request by definition — it exists because the
+          // user asked for a plan, and the approval is the evidence.
+          trigger_type: 'USER_REQUEST',
+          context: {
+            ...(input.days_ahead ? { days_ahead: input.days_ahead } : {}),
+            ...(input.delay_minutes ? { delay_minutes: input.delay_minutes } : {}),
+          },
+        });
+        const set = generated as { id?: string; status?: string; change_set_items?: unknown[] };
+        const moved = set.change_set_items?.length ?? 0;
+
+        if (!set.id) {
+          return { change_set_id: null, status: 'EMPTY', applied: false, moved: 0, pending: 0, reason: 'nothing_to_plan' };
+        }
+        if (set.status !== 'AUTO_APPROVED') {
+          return {
+            change_set_id: set.id,
+            status: String(set.status),
+            applied: false,
+            moved: 0,
+            pending: moved,
+            reason: 'needs_review',
+          };
+        }
+        await this.planning.applyAuto(ctx.userId, set.id);
+        return { change_set_id: set.id, status: 'APPLIED', applied: true, moved, pending: 0 };
+      },
+    };
+  }
+
+  private planningRecovery(): WriteToolDefinition<typeof PLAN_INPUT, typeof PLAN_OUTPUT> {
+    return {
+      name: 'planning.recovery',
+      version: 1,
+      kind: 'write',
+      description: 'Propose a recovery plan after a disruption. Same autonomy rule as planning.generate.',
+      scopes: ['planning.write'],
+      input: PLAN_INPUT,
+      output: PLAN_OUTPUT,
+      summarize: () => 'ساخت برنامهٔ جبران پس از اختلال (با همان قاعدهٔ اختیار)',
+      handler: async (input, ctx) => {
+        const recovered = await this.planning.proposeRecovery(ctx.userId);
+        const set = (recovered as { change_set?: { id?: string; status?: string; change_set_items?: unknown[] } | null }).change_set;
+        const reason = (recovered as { reason?: string }).reason;
+
+        if (!set?.id) {
+          return {
+            change_set_id: null,
+            status: 'EMPTY',
+            applied: false,
+            moved: 0,
+            pending: 0,
+            ...(reason ? { reason } : {}),
+          };
+        }
+        const moved = set.change_set_items?.length ?? 0;
+        if (set.status !== 'AUTO_APPROVED') {
+          return { change_set_id: set.id, status: String(set.status), applied: false, moved: 0, pending: moved, reason: 'needs_review' };
+        }
+        await this.planning.applyAuto(ctx.userId, set.id);
+        return { change_set_id: set.id, status: 'APPLIED', applied: true, moved, pending: 0 };
       },
     };
   }

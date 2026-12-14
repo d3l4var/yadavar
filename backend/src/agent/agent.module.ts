@@ -3,6 +3,7 @@ import { TasksModule } from '../tasks/tasks.module';
 import { CalendarModule } from '../calendar/calendar.module';
 import { NotesModule } from '../notes/notes.module';
 import { LabelsModule } from '../labels/labels.module';
+import { PlanningModule } from '../planning/planning.module';
 import { AgentController } from './agent.controller';
 import { AgentAskService } from './agent-ask.service';
 import { AgentProposalsService } from './agent-proposals.service';
@@ -24,7 +25,7 @@ import { ToolRouterService } from './tool-router.service';
  * boot — registration is an explicit act, never a scan of the filesystem.
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule],
   controllers: [AgentController],
   providers: [
     ToolRegistry,

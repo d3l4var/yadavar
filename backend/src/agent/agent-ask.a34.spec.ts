@@ -44,7 +44,7 @@ function harness(changeSet: { id?: string; status?: string; change_set_items?: u
     },
   };
   void changeSet;
-  return { service: new AgentAskService(router as never, runs as never, proposals as never), proposed };
+  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never), proposed };
 }
 
 describe('assistant — planning', () => {

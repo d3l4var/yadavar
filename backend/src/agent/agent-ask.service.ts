@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
-import { ToolError } from './tool-contract';
+import { ToolError, type ToolContext } from './tool-contract';
 import { RuleBasedPlanner, type Planner } from './planner';
 import { AgentProposalsService } from './agent-proposals.service';
+import { LlmGateService } from './llm/llm-gate.service';
 
 /**
  * A3.1 — one agent turn, now with a reference resolver and a supportive mode.
@@ -73,6 +74,83 @@ export function matchScore(reference: string, title: string): number {
 
 export const MATCH_THRESHOLD = 0.6;
 
+/**
+ * A deterministic rendering of a read result. The provider never sees this data, so
+ * the sentence has to be built here — which is also why it is a template and not a
+ * summary: a template cannot invent a fact.
+ */
+export function formatRead(
+  tool: string,
+  data: unknown,
+  persian: boolean,
+): { answer: string; citations: Array<{ type: 'task' | 'event' | 'note'; id: string; title: string }> } {
+  const citations: Array<{ type: 'task' | 'event' | 'note'; id: string; title: string }> = [];
+
+  if (tool === 'tasks.list') {
+    const tasks = (data as { tasks?: Array<{ id: string; title: string; status: string }> }).tasks ?? [];
+    const open = tasks.filter((task) => task.status !== 'COMPLETED' && task.status !== 'CANCELLED');
+    open.slice(0, 5).forEach((task) => citations.push({ type: 'task', id: task.id, title: task.title }));
+    return {
+      answer: open.length
+        ? persian
+          ? `${open.length} کار باز: ${open.slice(0, 5).map((task) => `«${task.title}»`).join('، ')}.`
+          : `${open.length} open task(s): ${open.slice(0, 5).map((task) => `"${task.title}"`).join(', ')}.`
+        : persian
+          ? 'کار بازی نداری.'
+          : 'No open tasks.',
+      citations,
+    };
+  }
+
+  if (tool === 'calendar.entries') {
+    const entries = (data as { entries?: Array<{ id: string; title: string; start_at: string }> }).entries ?? [];
+    entries.slice(0, 5).forEach((entry) => citations.push({ type: 'event', id: entry.id, title: entry.title }));
+    return {
+      answer: entries.length
+        ? persian
+          ? `${entries.length} بلوک: ${entries.slice(0, 5).map((entry) => `«${entry.title}»`).join('، ')}.`
+          : `${entries.length} block(s): ${entries.slice(0, 5).map((entry) => `"${entry.title}"`).join(', ')}.`
+        : persian
+          ? 'در این بازه چیزی نیست.'
+          : 'Nothing in that range.',
+      citations,
+    };
+  }
+
+  if (tool === 'notes.list' || tool === 'notes.search') {
+    const notes = (data as { notes?: Array<{ id: string; title: string | null; excerpt: string }> }).notes ?? [];
+    notes.slice(0, 5).forEach((note) =>
+      citations.push({ type: 'note', id: note.id, title: note.title ?? note.excerpt.slice(0, 40) }),
+    );
+    return {
+      answer: notes.length
+        ? persian
+          ? `${notes.length} یادداشت پیدا شد: ${notes.slice(0, 5).map((note) => `«${note.title ?? note.excerpt.slice(0, 40)}»`).join('، ')}.`
+          : `${notes.length} note(s): ${notes.slice(0, 5).map((note) => `"${note.title ?? note.excerpt.slice(0, 40)}"`).join(', ')}.`
+        : persian
+          ? 'یادداشتی پیدا نشد (یادداشت‌های خصوصی در جستجو نمی‌آیند).'
+          : 'No note matched (private notes are excluded).',
+      citations,
+    };
+  }
+
+  if (tool === 'labels.list') {
+    const labels = (data as { labels?: Array<{ name: string }> }).labels ?? [];
+    return {
+      answer: labels.length
+        ? persian
+          ? `${labels.length} برچسب: ${labels.slice(0, 8).map((label) => `«${label.name}»`).join('، ')}.`
+          : `${labels.length} label(s): ${labels.slice(0, 8).map((label) => `"${label.name}"`).join(', ')}.`
+        : persian
+          ? 'برچسبی نداری.'
+          : 'No labels.',
+      citations,
+    };
+  }
+
+  return { answer: persian ? 'خواندم، ولی نمایش این مورد را ندارم.' : 'Read it, but I cannot display this one.', citations };
+}
+
 @Injectable()
 export class AgentAskService {
   private readonly planner: Planner = new RuleBasedPlanner();
@@ -81,6 +159,7 @@ export class AgentAskService {
     private readonly router: ToolRouterService,
     private readonly runs: AgentRunService,
     private readonly proposals: AgentProposalsService,
+    private readonly llm: LlmGateService,
   ) {}
 
   async ask(
@@ -98,6 +177,11 @@ export class AgentAskService {
     const now = new Date();
     const plan = this.planner.plan(trimmed, now);
     const persian = locale ? locale === 'fa' : /[\u0600-\u06FF]/.test(trimmed);
+
+    // A3.5 — the rule-based planner is tried first and stays first: the common cases
+    // never cost a network call and never leave the machine. Only a question it
+    // explicitly could not read is offered to the provider, and only with consent.
+    const fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
 
     const ctx = await this.runs.begin(user.userId, user.scopes, undefined, `ask: ${trimmed.slice(0, 120)}`);
 
@@ -173,6 +257,13 @@ export class AgentAskService {
       }
     }
 
+    if (fallback) {
+      const outcome = await this.applyFallback(user, fallback, ctx, persian);
+      answerText = outcome.answer;
+      citations = outcome.citations;
+      proposal = outcome.proposal;
+    }
+
     const answer = this.planner.answer({ question: trimmed, plan, results, now, locale });
     const text =
       answerText ?? (proposal ? `${answer.answer}\n\n${persian ? 'پیشنهاد' : 'Proposed'}: ${proposal.summary}` : answer.answer);
@@ -182,7 +273,7 @@ export class AgentAskService {
     return {
       run_id: ctx.runId,
       correlation_id: ctx.correlationId,
-      planner: this.planner.name,
+      planner: fallback ? `rule-based+${this.llm.model ?? 'llm'}` : this.planner.name,
       intent: plan.intent,
       answer: text,
       citations: citations.length ? citations : answer.citations,
@@ -197,6 +288,67 @@ export class AgentAskService {
         error: results[index]?.error ?? null,
       })),
     };
+  }
+
+
+  /** The provider's choice, or null when it is unavailable, refused, or not consented. */
+  private async tryLlm(
+    user: { userId: string; scopes: string[] },
+    question: string,
+  ): Promise<{ tool: string; input: Record<string, unknown> } | null> {
+    if (!this.llm.configured) return null;
+    if (!(await this.llm.allowed(user.userId))) return null;
+
+    try {
+      // Only names and descriptions go out — never data.
+      const tools = this.router.list(user.scopes).map((tool) => ({ name: tool.name, description: tool.description }));
+      const choice = await this.llm.chooseTool(question, tools);
+      return choice ?? null;
+    } catch {
+      // A provider failure is not an answer: keep the local refusal, which is honest.
+      return null;
+    }
+  }
+
+  /**
+   * The provider can only *choose* a tool. A read is executed and formatted here; a
+   * write becomes a proposal like every other write, because the model must not be
+   * able to act on its own.
+   */
+  private async applyFallback(
+    user: { userId: string; scopes: string[] },
+    choice: { tool: string; input: Record<string, unknown> },
+    ctx: ToolContext,
+    persian: boolean,
+  ): Promise<{
+    answer: string;
+    citations: Array<{ type: 'task' | 'event' | 'note'; id: string; title: string }>;
+    proposal: { id: string; summary: string; expires_at: Date; tool: string } | null;
+  }> {
+    const definition = this.router.list(user.scopes, 'write').find((tool) => tool.name === choice.tool);
+
+    if (definition) {
+      try {
+        const created = await this.proposals.propose(user.userId, user.scopes, choice.tool, choice.input);
+        return {
+          answer: persian
+            ? 'این را از پرسشت ساختم؛ تا تأیید نکنی چیزی تغییر نمی‌کند.'
+            : 'Prepared from your sentence; nothing changes until you approve.',
+          citations: [],
+          proposal: { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool },
+        };
+      } catch {
+        return { answer: persian ? 'نتوانستم پیشنهاد بسازم.' : 'Could not prepare the change.', citations: [], proposal: null };
+      }
+    }
+
+    try {
+      const result = await this.router.invoke(choice.tool, choice.input, ctx);
+      const formatted = formatRead(choice.tool, result.data, persian);
+      return { answer: formatted.answer, citations: formatted.citations, proposal: null };
+    } catch {
+      return { answer: persian ? 'خواندنش ممکن نشد.' : 'Could not read that.', citations: [], proposal: null };
+    }
   }
 
   /** The best matches for a phrase, highest score first. */

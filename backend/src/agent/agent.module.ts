@@ -4,6 +4,7 @@ import { CalendarModule } from '../calendar/calendar.module';
 import { NotesModule } from '../notes/notes.module';
 import { LabelsModule } from '../labels/labels.module';
 import { PlanningModule } from '../planning/planning.module';
+import { AiModule } from '../ai/ai.module';
 import { AgentController } from './agent.controller';
 import { AgentAskService } from './agent-ask.service';
 import { AgentProposalsService } from './agent-proposals.service';
@@ -12,6 +13,7 @@ import { AgentRunService } from './agent-run.service';
 import { AgentToolsService } from './agent-tools.service';
 import { ToolRegistry } from './tool-registry';
 import { ToolRouterService } from './tool-router.service';
+import { LlmGateService } from './llm/llm-gate.service';
 
 /**
  * The agent module — A0.
@@ -25,7 +27,7 @@ import { ToolRouterService } from './tool-router.service';
  * boot — registration is an explicit act, never a scan of the filesystem.
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule],
   controllers: [AgentController],
   providers: [
     ToolRegistry,
@@ -35,6 +37,7 @@ import { ToolRouterService } from './tool-router.service';
     AgentWriteToolsService,
     AgentAskService,
     AgentProposalsService,
+    LlmGateService,
   ],
   exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService],
 })

@@ -186,7 +186,7 @@ describe('AgentAskService', () => {
         expires_at: new Date(Date.now() + 900_000),
       }),
     };
-    return { service: new AgentAskService(router as never, runs as never, proposals as never), invoked, finished };
+    return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never), invoked, finished };
   }
 
   it('answers a supported question from the tools it planned', async () => {

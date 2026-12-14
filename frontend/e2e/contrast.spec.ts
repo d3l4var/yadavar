@@ -9,6 +9,12 @@ import { expect, test } from '@playwright/test';
  */
 const ROUTES = ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/planning', '/settings'];
 
+// 8 routes x 2 themes, each walking every text node in the DOM. That is minutes of
+// work on a loaded machine, and the default 45s budget turned a slow test into a
+// failure that looked like a contrast regression. The budget is the test's, not the
+// product's.
+test.describe.configure({ timeout: 180_000 });
+
 test('every route meets WCAG AA contrast in light and dark mode', async ({ page }) => {
   const violations: Array<{ theme: string; route: string; ratio: number; text: string; fg: string; bg: string }> = [];
 

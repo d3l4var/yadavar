@@ -241,7 +241,10 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-ink-200 bg-white/60 p-8 text-center">
+    <div
+      className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-ink-200 bg-white/60 p-8 text-center"
+      data-testid="empty-state"
+    >
       <p className="text-sm font-medium text-ink-700">{title}</p>
       {hint && <p className="max-w-sm text-xs leading-6 text-ink-400">{hint}</p>}
       {action}

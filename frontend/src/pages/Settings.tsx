@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { LogOut, Sparkles } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { API_BASE, errorMessage, get, patch, post } from '../lib/api';
+import { API_BASE, errorMessage, get, patch, post, signOut } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
 import LanguageSettings from '../components/LanguageSettings';
@@ -128,8 +128,10 @@ export default function Settings() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
-  const logout = () => {
-    clear();
+  // Tell the server, then leave. `signOut` clears local state even if the request
+  // fails, so the navigation cannot strand a signed-in shell.
+  const logout = async () => {
+    await signOut();
     navigate('/login');
   };
 

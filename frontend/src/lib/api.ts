@@ -69,6 +69,38 @@ async function refreshSession(): Promise<boolean> {
   }
 }
 
+/**
+ * Sign out, and tell the server.
+ *
+ * Both logout buttons used to call `clear()` alone, which leaves the refresh token
+ * valid for its full 30 days: "sign out" on a shared machine would end the session in
+ * this browser and nowhere else. The access token is a stateless JWT and stays valid
+ * until it expires (one hour) -- that is a design choice -- but the refresh token is
+ * revocable and must be revoked.
+ *
+ * The local state is cleared whatever the request does: a user who clicks "sign out"
+ * while offline must still be signed out here.
+ */
+export async function signOut(): Promise<void> {
+  const { token, refreshToken, clear } = useAuth.getState();
+  try {
+    if (token) {
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+      });
+    }
+  } catch {
+    /* the session ends locally either way */
+  } finally {
+    clear();
+  }
+}
+
 function ensureRefresh(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = refreshSession().finally(() => {

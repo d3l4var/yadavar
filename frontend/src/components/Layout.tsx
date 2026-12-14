@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuth } from '../store/auth';
+import { signOut } from '../lib/api';
 import WeatherBadge from './WeatherBadge';
 import { QuickCapture } from './QuickCapture';
 import { AgentAssistant } from './AgentAssistant';
@@ -60,8 +61,10 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [navigate]);
 
-  const logout = () => {
-    clear();
+  // Tell the server, then leave. `signOut` clears local state even if the request
+  // fails, so the navigation cannot strand a signed-in shell.
+  const logout = async () => {
+    await signOut();
     navigate('/login');
   };
 

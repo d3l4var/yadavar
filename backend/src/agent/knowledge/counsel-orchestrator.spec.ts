@@ -1,0 +1,113 @@
+/**
+ * KAP-5 — Unit tests for the counsel orchestrator.
+ *
+ * These tests verify the fallback logic and the local counsel template
+ * without a real LLM provider. The LLM path is tested via the pure functions
+ * (buildPrompt, validateResponse, parseTextResponse) in their own spec files.
+ */
+
+import { describe, it, expect } from '@jest/globals';
+import { localCounsel, type CounselResult } from './counsel-orchestrator';
+
+describe('localCounsel', () => {
+  const tasks = [
+    { id: '1', title: 'گزارش ماهانه', status: 'COMPLETED' },
+    { id: '2', title: 'تماس با مشتری', status: 'COMPLETED' },
+    { id: '3', title: 'خواندن کتاب', status: 'READY' },
+    { id: '4', title: 'ایمیل به مدیر', status: 'INBOX' },
+  ];
+  const entries = [
+    { id: 'e1', title: 'جلسه تیم', start_at: '2026-12-14T10:00:00Z' },
+    { id: 'e2', title: 'ناهار', start_at: '2026-12-14T12:00:00Z' },
+  ];
+
+  it('names completed tasks in Persian', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.answer).toContain('گزارش ماهانه');
+    expect(result.answer).toContain('تماس با مشتری');
+  });
+
+  it('names completed tasks in English', () => {
+    const result = localCounsel(tasks, entries, false);
+    expect(result.answer).toContain('گزارش ماهانه');
+    expect(result.answer).toContain('تماس با مشتری');
+  });
+
+  it('counts today blocks', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.answer).toContain('۲ بلوک');
+  });
+
+  it('suggests the first open task', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.answer).toContain('خواندن کتاب');
+  });
+
+  it('includes the non-therapist disclaimer in Persian', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.answer).toContain('برنامه‌ریزم');
+    expect(result.answer).toContain('درمانگر');
+  });
+
+  it('includes the non-therapist disclaimer in English', () => {
+    result = localCounsel(tasks, entries, false);
+    expect(result.answer).toContain('planner');
+    expect(result.answer).toContain('therapist');
+  });
+
+  it('cites completed tasks', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.citations).toContainEqual({ type: 'task', id: '1', title: 'گزارش ماهانه' });
+    expect(result.citations).toContainEqual({ type: 'task', id: '2', title: 'تماس با مشتری' });
+  });
+
+  it('cites the first open task', () => {
+    const result = localCounsel(tasks, entries, true);
+    expect(result.citations).toContainEqual({ type: 'task', id: '3', title: 'خواندن کتاب' });
+  });
+
+  it('handles no completed tasks', () => {
+    const openOnly = tasks.filter((t) => t.status !== 'COMPLETED');
+    const result = localCounsel(openOnly, entries, true);
+    expect(result.answer).not.toContain('تمام کرده‌ای');
+    expect(result.answer).toContain('بلوک');
+  });
+
+  it('handles no open tasks', () => {
+    const doneOnly = tasks.filter((t) => t.status === 'COMPLETED');
+    const result = localCounsel(doneOnly, entries, true);
+    expect(result.answer).toContain('کار بازی نداری');
+  });
+
+  it('handles no entries', () => {
+    const result = localCounsel(tasks, [], true);
+    expect(result.answer).not.toContain('بلوک');
+  });
+
+  it('handles empty everything', () => {
+    const result = localCounsel([], [], true);
+    expect(result.answer).toContain('کار بازی نداری');
+    expect(result.citations).toEqual([]);
+  });
+
+  it('limits completed tasks to 3', () => {
+    const manyDone = Array.from({ length: 10 }, (_, i) => ({
+      id: String(i),
+      title: `Task ${i}`,
+      status: 'COMPLETED',
+    }));
+    const result = localCounsel(manyDone, [], true);
+    // Only 3 should be named
+    const completedMention = result.answer.match(/«Task \d+»/g);
+    expect(completedMention).toHaveLength(3);
+  });
+
+  it('handles CANCELLED tasks as neither done nor open', () => {
+    const withCancelled = [
+      ...tasks,
+      { id: '5', title: 'لغو شده', status: 'CANCELLED' },
+    ];
+    const result = localCounsel(withCancelled, entries, true);
+    expect(result.answer).not.toContain('لغو شده');
+  });
+});

@@ -82,7 +82,15 @@ test('UJ03 — a task can be opened and started from the list', async ({ page, r
   await expect(page.getByText(title).first()).toBeVisible({ timeout: 10_000 });
 });
 
-test('UJ05 — the daily note is reachable and editable', async ({ page }) => {
+test('UJ05 — the daily note is reachable and editable', async ({ page, request }) => {
+  // Self-contained: the notes list hides archived notes, and the demo account's
+  // seeded notes can be archived by ordinary use. `GET /notes/daily/:date` returns
+  // today's note or creates it, so the journey does not depend on ambient data.
+  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
+  const token = (await login.json()).data.access_token;
+  const today = new Date().toISOString().slice(0, 10);
+  await request.get(`/api/v1/notes/daily/${today}`, { headers: { authorization: `Bearer ${token}` } });
+
   await open(page);
   await page.goto('/notes');
 

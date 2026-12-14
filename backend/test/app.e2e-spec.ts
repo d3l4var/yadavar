@@ -1656,7 +1656,7 @@ describe('Yadavar API (e2e)', () => {
 
     it('refuses an unregistered tool instead of guessing', async () => {
       const res = await request(http)
-        .post('/api/v1/agent/tools/tasks.delete')
+        .post('/api/v1/agent/tools/tasks.teleport')
         .set(auth())
         .send({ input: {} })
         .expect(400);
@@ -1844,7 +1844,7 @@ describe('Yadavar API (e2e)', () => {
       const unknown = await request(http)
         .post('/api/v1/agent/proposals')
         .set(auth())
-        .send({ tool: 'tasks.delete', input: {} })
+        .send({ tool: 'tasks.teleport', input: {} })
         .expect(400);
       expect(unknown.body.error.code).toBe('UNKNOWN_TOOL');
     });
@@ -1963,6 +1963,91 @@ describe('Yadavar API (e2e)', () => {
       expect(hits.trim()).toBe('');
     });
   });
+
+    it('reschedules a task named in words, and only after approval', async () => {
+      const title = `گزارش ماهانه مالی ${Date.now()}`;
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `کار ${title} رو به پنجشنبه ببر`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('UPDATE_TASK');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'tasks.update' });
+      // The sentence the user approves names the task, not an id.
+      expect(asked.body.data.proposal.summary).toContain(title);
+
+      // Nothing changed yet.
+      const before = await request(http).get(`/api/v1/tasks/${created.body.data.id}`).set(auth()).expect(200);
+      expect(before.body.data.due_date).toBeNull();
+
+      await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+
+      const after = await request(http).get(`/api/v1/tasks/${created.body.data.id}`).set(auth()).expect(200);
+      expect(after.body.data.due_date).toBeTruthy();
+      expect(new Date(after.body.data.due_date).getDay()).toBe(4); // Thursday
+    });
+
+    it('asks which task when the words match more than one, and proposes nothing', async () => {
+      const stamp = Date.now();
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: `گزارش فروش ${stamp}` }).expect(201);
+      await request(http).post('/api/v1/tasks').set(auth()).send({ title: `گزارش هزینه ${stamp}` }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `گزارش ${stamp} رو به فردا ببر`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('UPDATE_TASK');
+      expect(asked.body.data.proposal).toBeNull();
+      expect(asked.body.data.answer).toContain('گزارش');
+      expect(asked.body.data.citations.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('deletes a task named in words, and the delete is a soft one', async () => {
+      const title = `حذف‌شدنی ${Date.now()}`;
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title }).expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `کار ${title} رو حذف کن`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('DELETE_TASK');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'tasks.delete' });
+      expect(asked.body.data.proposal.summary).toContain('قابل بازگشت');
+
+      await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+
+      await request(http).get(`/api/v1/tasks/${created.body.data.id}`).set(auth()).expect(404);
+      // Soft delete: the row is still there, just hidden.
+      const row = await prisma.tasks.findUnique({ where: { id: created.body.data.id }, select: { deleted_at: true } });
+      expect(row?.deleted_at).not.toBeNull();
+    });
+
+    it('answers a feeling from the data, and offers no change', async () => {
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'خسته‌ام، نمی‌تونم ادامه بدم', locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('COUNSEL');
+      expect(asked.body.data.proposal).toBeNull();
+      expect(asked.body.data.answer).toContain('درمانگر');
+      // It read the day and the work — the answer is not a template.
+      expect(asked.body.data.tool_calls.map((call: { tool: string }) => call.tool)).toEqual(['tasks.list', 'calendar.entries']);
+    });
 
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has

@@ -176,7 +176,14 @@ test('the workbench runs an analysis from the AI page', async ({ page, request }
     await expect(page.getByTestId('ai-workbench')).toBeVisible({ timeout: 15_000 });
 
     const select = page.getByTestId('ai-note-select');
-    await expect(select).toBeVisible({ timeout: 15_000 });
+    // The picker only renders when there is something to analyse. Asserting it is
+    // visible before checking that would turn "no notes" into a failure instead of a
+    // skip — and the demo account's notes can legitimately be archived.
+    const visible = await select
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!visible) test.skip(true, 'the demo account has no visible notes to analyse');
     const options = await select.locator('option').count();
     test.skip(options < 2, 'the demo account has no notes to analyse');
     await select.selectOption({ index: 1 });

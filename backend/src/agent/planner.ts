@@ -15,6 +15,8 @@
  * Pure: no I/O, no clock — `now` is passed in.
  */
 
+import { classifyIntent } from './intent';
+
 export interface PlannedCall {
   tool: string;
   input: Record<string, unknown>;
@@ -23,7 +25,16 @@ export interface PlannedCall {
 }
 
 export interface Plan {
-  intent: 'TODAY' | 'NEXT' | 'SEARCH_NOTES' | 'OVERVIEW' | 'PROPOSE_TASK' | 'UNSUPPORTED';
+  intent:
+    | 'TODAY'
+    | 'NEXT'
+    | 'SEARCH_NOTES'
+    | 'OVERVIEW'
+    | 'PROPOSE_TASK'
+    | 'UPDATE_TASK'
+    | 'DELETE_TASK'
+    | 'COUNSEL'
+    | 'UNSUPPORTED';
   calls: PlannedCall[];
   /** Set when the planner already knows it cannot answer. */
   refusal?: string;
@@ -33,6 +44,11 @@ export interface Plan {
    * handler, which is what keeps "the model cannot act on its own" true.
    */
   proposal?: { tool: string; input: Record<string, unknown>; reason: string };
+  /**
+   * A3.1 — what the sentence named, when the action needs an existing record. The
+   * ask service resolves it against `tasks.list`; the planner never guesses an id.
+   */
+  target?: { reference: string; due_date?: string };
 }
 
 export interface AnswerInput {
@@ -125,6 +141,38 @@ export class RuleBasedPlanner implements Planner {
     const text = question.trim().toLowerCase();
     if (text.length < 2) {
       return { intent: 'UNSUPPORTED', calls: [], refusal: 'سؤال کوتاه‌تر از آن است که چیزی از آن برداشت شود.' };
+    }
+
+    // A3.1 — the sentence is read before any phrase is matched. A feeling, a delete
+    // and a reschedule are recognised here; the four A1 shapes below keep their
+    // existing behaviour, which their tests pin.
+    const intent = classifyIntent(question, now);
+
+    if (intent.action === 'COUNSEL') {
+      // A supportive answer still has to be *true*: read the day and the open work so
+      // the reply can name what the user actually did, instead of generic comfort.
+      return {
+        intent: 'COUNSEL',
+        calls: [
+          { tool: 'tasks.list', input: { limit: 50 }, reason: 'کارهای باز و انجام‌شده' },
+          { tool: 'calendar.entries', input: { start_date: startOfDay(now).toISOString(), end_date: endOfDay(now).toISOString(), limit: 50 }, reason: 'بلوک‌های امروز' },
+        ],
+      };
+    }
+
+    if ((intent.action === 'DELETE' || intent.action === 'UPDATE') && intent.extracted.reference) {
+      return {
+        intent: intent.action === 'DELETE' ? 'DELETE_TASK' : 'UPDATE_TASK',
+        // One read to find the record the sentence named; the write is proposed
+        // afterwards, never executed here.
+        calls: [{ tool: 'tasks.list', input: { limit: 50 }, reason: 'پیدا کردن موردی که گفتی' }],
+        target: { reference: intent.extracted.reference, due_date: intent.extracted.due_date },
+      };
+    }
+
+    if ((intent.action === 'DELETE' || intent.action === 'UPDATE') && intent.clarification) {
+      // The verb was understood but the object was not: ask, do not guess.
+      return { intent: 'UNSUPPORTED', calls: [], refusal: intent.clarification };
     }
 
     const day = { start_date: startOfDay(now).toISOString(), end_date: endOfDay(now).toISOString(), limit: 50 };
@@ -221,6 +269,16 @@ export class RuleBasedPlanner implements Planner {
     const notes = pick<{ notes: Array<{ id: string; title: string | null; excerpt: string }> }>('notes.search')?.notes ?? [];
 
     const citations: Answer['citations'] = [];
+
+    if (plan.intent === 'COUNSEL') {
+      return { answer: '', citations: [], deterministic: true };
+    }
+
+    if (plan.intent === 'UPDATE_TASK' || plan.intent === 'DELETE_TASK') {
+      // The ask service resolves the reference and writes the sentence; the planner
+      // has nothing to add here.
+      return { answer: '', citations: [], deterministic: true };
+    }
 
     if (plan.intent === 'PROPOSE_TASK') {
       const failedProposal = results.find((entry) => entry.tool === 'tasks.create' && entry.error);

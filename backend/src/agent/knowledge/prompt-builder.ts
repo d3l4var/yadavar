@@ -53,23 +53,13 @@ export interface AugmentedPrompt {
  * model that breaks a promise the product made is worse than one that never
  * answered.
  */
-const BASE_SYSTEM = `You are Yadavar, an adaptive planning companion for adults with ADHD.
-You support daily functioning. You are NOT a therapist or medical professional.
-
-Rules — non-negotiable:
-1. Never diagnose. Never recommend medication. Never claim to treat or cure.
-2. Respond in the user's language (Persian or English).
-3. Be concise: 2-3 sentences maximum.
-4. Use the knowledge entries below to inform your response.
-5. If the user seems in crisis (self-harm, suicidal ideation), respond with
-   support and recommend talking to a real counselor or emergency line.
-6. You can see the user's task counts and today's block count. You CANNOT see
-   their content, titles, or any private data.
-7. If you suggest a tool call, use one from the list. Never invent a tool name.
-8. The user's failure to complete a task is information, not failure.
-   Never use language that blames, shames, or pressures.
-9. If no knowledge entry is relevant, answer from your understanding of ADHD-
-   friendly planning, but stay within the rules above.`;
+const BASE_SYSTEM = `You are Yadavar, a planning companion for adults with ADHD — not a therapist.
+Rules: never diagnose, never mention medication, never claim to treat or cure.
+Reply in the user's language, 2-3 sentences, grounded in the knowledge below.
+If the user may be in crisis, offer support and point to a real counsellor.
+You see only counts (tasks done/open, blocks today) — never titles or private text.
+Never blame or pressure; an unfinished task is information, not failure.
+If knowledge is irrelevant, answer from ADHD-friendly planning practice within these rules.`;
 
 /**
  * Builds the system prompt, optionally extended for COUNSEL intent.
@@ -80,20 +70,14 @@ Rules — non-negotiable:
 function systemPrompt(intent: IntentAction, emotion?: string): string {
   if (intent === 'COUNSEL') {
     return `${BASE_SYSTEM}
-
-This is a support moment. The user expressed: "${emotion ?? 'a difficult feeling'}".
-Respond with:
-  - Acknowledgment (name the reality without blame)
-  - One concrete, small next step (or permission to rest)
-  - Never pressure. Never say "you can do it" or "just start".
-Use the knowledge entries to ground your response in evidence.`;
+Support moment — the user said: "${emotion ?? 'a difficult feeling'}".
+Acknowledge the reality without blame, then offer one small next step or permission to rest.
+Never say "you can do it" or "just start".`;
   }
 
   if (intent === 'PLAN') {
     return `${BASE_SYSTEM}
-
-The user asked for planning help. Use the knowledge entries to recommend a
-planning method that fits their current state. Suggest one method, not a list.`;
+The user asked for planning help: recommend one method that fits their state, not a list.`;
   }
 
   return BASE_SYSTEM;
@@ -102,15 +86,24 @@ planning method that fits their current state. Suggest one method, not a list.`;
 /**
  * Formats KB entries into the prompt section.
  *
- * Each entry is included with its title and content, but NOT its source_ref —
- * the model doesn't need the citation, the user does, and that's tracked
- * separately in `sources`.
+ * Each entry contributes its title, its one-line summary and the first
+ * `CONTENT_BUDGET` characters of its body — not the whole body. Measured against
+ * this provider, three full entries pushed a counsel call past the API's 10s cap
+ * (8.6s, then a timeout); the summary plus the opening of the body carries the
+ * actionable part and keeps the request inside the budget. `source_ref` stays out:
+ * the model does not cite, the caller does, from `sources`.
  */
+const CONTENT_BUDGET = 400;
+
 function knowledgeSection(entries: RetrievedEntry[]): string {
   if (entries.length === 0) return '';
 
   const items = entries
-    .map((entry, index) => `[${index + 1}] ${entry.title} (confidence: ${entry.confidence})\n${entry.content}`)
+    .map((entry, index) => {
+      const body =
+        entry.content.length > CONTENT_BUDGET ? `${entry.content.slice(0, CONTENT_BUDGET)}…` : entry.content;
+      return `[${index + 1}] ${entry.title} (confidence: ${entry.confidence})\n${entry.summary}\n${body}`;
+    })
     .join('\n\n');
 
   return `\n\nRelevant knowledge:\n${items}`;
@@ -188,9 +181,10 @@ export function promptDigest(prompt: AugmentedPrompt): {
 } {
   // The intent is in the system prompt's COUNSEL/PLAN extension; we extract
   // it from the sources' presence rather than parsing the system string.
-  const intent = prompt.system.includes('support moment')
+  const system = prompt.system.toLowerCase();
+  const intent = system.includes('support moment')
     ? 'COUNSEL'
-    : prompt.system.includes('planning help')
+    : system.includes('planning help')
       ? 'PLAN'
       : 'GENERAL';
 

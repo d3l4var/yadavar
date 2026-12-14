@@ -1,4 +1,5 @@
 import { AgentAskService } from './agent-ask.service';
+import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 
 /**
  * A3.1 — the reference resolver and the supportive mode, end to end at the service
@@ -37,7 +38,7 @@ function harness(options: { tasks?: typeof TASKS; entries?: Array<{ id: string; 
       return { id: 'p1', tool, summary: `پیشنهاد ${tool}`, expires_at: new Date(Date.now() + 900_000) };
     },
   };
-  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never), proposed };
+  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never)), proposed };
 }
 
 describe('A3.1 — rescheduling by name', () => {

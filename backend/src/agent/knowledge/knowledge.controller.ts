@@ -10,9 +10,11 @@
  */
 
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { AuthUser, CurrentUser } from '../../common/auth/current-user.decorator';
 import { ZodValidationPipe } from '../../common/http/zod.pipe';
+import { scaled } from '../../common/http/throttle';
 import { KnowledgeService } from './knowledge.service';
 
 const CreateSchema = z.object({
@@ -40,6 +42,7 @@ const UpdateSchema = z.object({
 });
 
 @Controller('knowledge')
+@Throttle({ minute: { limit: scaled(60), ttl: 60_000 }, hour: { limit: scaled(2_000), ttl: 3_600_000 } })
 export class KnowledgeController {
   constructor(private readonly service: KnowledgeService) {}
 

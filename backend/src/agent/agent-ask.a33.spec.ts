@@ -1,4 +1,5 @@
 import { extractTime } from './intent';
+import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 import { RuleBasedPlanner } from './planner';
 import { AgentAskService } from './agent-ask.service';
 
@@ -93,7 +94,7 @@ function harness() {
       return { id: 'p1', tool, summary: `پیشنهاد ${tool}`, expires_at: new Date(Date.now() + 900_000) };
     },
   };
-  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never), proposed };
+  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never)), proposed };
 }
 
 describe('assistant — events', () => {

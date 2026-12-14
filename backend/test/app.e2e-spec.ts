@@ -2291,4 +2291,105 @@ describe('Yadavar API (e2e)', () => {
      * spending it on a duplicate assertion makes both tests flaky.
      */
   });
+
+  /**
+   * KAP-1/KAP-2 — the knowledge base, over HTTP and against a real database.
+   *
+   * Two properties matter here and neither is provable with a mock: `confidence` is
+   * `NUMERIC(3,2)` in PostgreSQL and must reach the client as a number (Prisma hands
+   * back a Decimal), and the admin allowlist must be the only door to a write — an
+   * authenticated user without `KNOWLEDGE_ADMIN_EMAILS` gets 403, not a silent edit
+   * to a product-wide table.
+   */
+  describe('knowledge base (KAP-1/KAP-2)', () => {
+    let entryId = '';
+
+    const entry = () => ({
+      category: 'counsel_pattern',
+      title: `الگوی خستگی ${Date.now()}`,
+      summary: 'خستگی نشانه شکست نیست',
+      content: 'وقتی انرژی کم است، یک کار کوچک بردار و بقیه را رها کن.',
+      tags: ['fatigue', 'rest', 'non_punitive'],
+      source_type: 'product_research',
+      source_ref: 'e2e',
+      confidence: 0.7,
+    });
+
+    it('refuses a write from a user who is not an operator', async () => {
+      delete process.env.KNOWLEDGE_ADMIN_EMAILS;
+      const res = await request(http).post('/api/v1/knowledge/entries').set(auth()).send(entry()).expect(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('creates an entry once the caller is on the allowlist', async () => {
+      process.env.KNOWLEDGE_ADMIN_EMAILS = email;
+      const res = await request(http).post('/api/v1/knowledge/entries').set(auth()).send(entry()).expect(201);
+      expect(res.body.data.version).toBe(1);
+      // NUMERIC arrives as a Decimal; the API must hand back a number.
+      expect(typeof res.body.data.confidence).toBe('number');
+      expect(res.body.data.confidence).toBeCloseTo(0.7, 2);
+      expect(res.body.data.is_active).toBe(true);
+      entryId = res.body.data.id;
+    });
+
+    it('lists it for any authenticated user, filtered by category', async () => {
+      const res = await request(http)
+        .get('/api/v1/knowledge/entries?category=counsel_pattern&active=true')
+        .set(auth())
+        .expect(200);
+      expect(res.body.data.entries.map((row: { id: string }) => row.id)).toContain(entryId);
+      expect(res.body.data.total).toBeGreaterThan(0);
+    });
+
+    it('bumps the version on update, and never lowers it on a no-op patch', async () => {
+      const first = await request(http)
+        .patch(`/api/v1/knowledge/entries/${entryId}`)
+        .set(auth())
+        .send({ title: `${entry().title} — بازبینی‌شده` })
+        .expect(200);
+      expect(first.body.data.version).toBe(2);
+
+      const second = await request(http).patch(`/api/v1/knowledge/entries/${entryId}`).set(auth()).send({}).expect(200);
+      expect(second.body.data.version).toBe(3);
+    });
+
+    it('marks a review without touching the content', async () => {
+      const res = await request(http).post(`/api/v1/knowledge/entries/${entryId}/review`).set(auth()).expect(201);
+      expect(res.body.data.reviewed_at).toBeTruthy();
+      expect(res.body.data.content).toContain('یک کار کوچک');
+    });
+
+    it('soft-deletes: the row stays, the list hides it', async () => {
+      const res = await request(http).delete(`/api/v1/knowledge/entries/${entryId}`).set(auth()).expect(200);
+      expect(res.body.data.is_active).toBe(false);
+
+      const row = await prisma.knowledge_entries.findUnique({ where: { id: entryId } });
+      expect(row).not.toBeNull();
+
+      const active = await request(http).get('/api/v1/knowledge/entries?active=true').set(auth()).expect(200);
+      expect(active.body.data.entries.map((r: { id: string }) => r.id)).not.toContain(entryId);
+    });
+
+    it('rejects a malformed id before it reaches Prisma', async () => {
+      const res = await request(http).get('/api/v1/knowledge/entries/not-a-uuid').set(auth()).expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('reports its sources on a counsel turn, whatever the provider did', async () => {
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'خسته‌ام، نمی‌تونم ادامه بدم', locale: 'fa' })
+        .expect(201);
+      // The contract is the shape: an array, empty when the template answered, and
+      // an engine that names which path ran. Never a deployment-dependent value.
+      expect(Array.isArray(asked.body.data.sources)).toBe(true);
+      expect(['llm', 'template']).toContain(asked.body.data.answer_engine);
+      expect(asked.body.data.answer).toContain('درمانگر');
+    });
+
+    afterAll(() => {
+      delete process.env.KNOWLEDGE_ADMIN_EMAILS;
+    });
+  });
 });

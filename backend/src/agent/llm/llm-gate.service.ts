@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AiService } from '../../ai/ai.service';
 import { LlmClient, LlmError, readLlmConfig, type LlmConfig } from './llm-client';
+import type { AugmentedPrompt } from '../knowledge/prompt-builder';
 
 /**
  * A3.5 — the gate in front of the external provider.
@@ -61,6 +62,20 @@ export class LlmGateService {
 
   async chooseTool(question: string, tools: Array<{ name: string; description: string }>) {
     return this.client.chooseTool(question, tools);
+  }
+
+  /**
+   * KAP-4 — text generation, behind the same gate as `chooseTool()`.
+   *
+   * The orchestrator asks the gate, never the client: the key and the endpoint stay
+   * inside this module, and there is one place that decides whether anything may
+   * leave the server at all.
+   */
+  async generateResponse(
+    prompt: AugmentedPrompt,
+    options: { maxTokens?: number; temperature?: number } = {},
+  ) {
+    return this.client.generateResponse(prompt, options);
   }
 
   static isLlmError(error: unknown): error is LlmError {

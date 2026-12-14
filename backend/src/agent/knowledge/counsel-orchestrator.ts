@@ -21,11 +21,11 @@
  * (more varied, evidence-informed), but the template is *always there*.
  */
 
-import { Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { KnowledgeRetriever } from '../knowledge/retriever.service';
-import { buildPrompt, promptDigest, type AugmentedPrompt, type UserStateSummary } from '../knowledge/prompt-builder';
-import { validateInput, validateResponse, crisisReferral, type ValidationResult } from '../knowledge/validator';
-import { buildGenerateBody, parseTextResponse, type LlmTextResponse } from '../llm/generate-response';
+import { buildPrompt, promptDigest, type UserStateSummary } from '../knowledge/prompt-builder';
+import { validateInput, validateResponse, crisisReferral } from '../knowledge/validator';
+import type { LlmTextResponse } from '../llm/generate-response';
 import { LlmGateService } from '../llm/llm-gate.service';
 import type { RetrievedEntry } from '../knowledge/retriever-logic';
 
@@ -47,6 +47,28 @@ export interface CounselResult {
   fallback_reason?: string;
   /** Token usage, if the LLM was used. */
   tokens_used: number | null;
+}
+
+/**
+ * The boundary, in one place. Every counsel answer carries it — the template and the
+ * model's prose alike. It used to live only inside the template, which meant the
+ * moment a provider answered, the sentence a user with a bad day most needs to read
+ * was the one sentence that disappeared.
+ */
+export function boundaryLine(persian: boolean): string {
+  return persian
+    ? 'من برنامه‌ریزم، نه درمانگر؛ اگر حال سختی داری، صحبت با یک مشاور واقعی کمک بیشتری می‌کند.'
+    : 'I am a planner, not a therapist; if this feels heavy, talking to a real counsellor helps more.';
+}
+
+/**
+ * Appends the boundary unless the answer already states it. Checking for the word
+ * rather than comparing strings keeps a provider that paraphrases the boundary from
+ * getting it twice.
+ */
+export function withBoundary(text: string, persian: boolean): string {
+  const marker = persian ? 'درمانگر' : 'therapist';
+  return text.includes(marker) ? text : `${text}\n\n${boundaryLine(persian)}`;
 }
 
 /**
@@ -90,11 +112,7 @@ export function localCounsel(
     parts.push(persian ? 'کار بازی نداری.' : 'Nothing open.');
   }
 
-  parts.push(
-    persian
-      ? 'من برنامه‌ریزم، نه درمانگر؛ اگر حال سختی داری، صحبت با یک مشاور واقعی کمک بیشتری می‌کند.'
-      : 'I am a planner, not a therapist; if this feels heavy, talking to a real counsellor helps more.',
-  );
+  parts.push(boundaryLine(persian));
 
   return { answer: parts.join(' '), citations };
 }
@@ -103,6 +121,7 @@ export function localCounsel(
  * The orchestrator. Injectable, but the logic is in the pure functions above
  * and in the KAP-1/3/4 modules. This class wires them together.
  */
+@Injectable()
 export class CounselOrchestrator {
   private readonly logger = new Logger(CounselOrchestrator.name);
 
@@ -144,7 +163,7 @@ export class CounselOrchestrator {
     const inputCheck = validateInput(question);
     if (!inputCheck.valid) {
       this.logger.warn(`counsel input rejected: ${inputCheck.reason}`);
-      return this.templateResult(template, inputCheck.reason);
+      return this.templateResult(template, inputCheck.reason ?? 'INVALID_INPUT');
     }
 
     // 4. Retrieve KB entries for the emotion.
@@ -154,7 +173,8 @@ export class CounselOrchestrator {
         intent: 'COUNSEL',
         emotion,
         language: persian ? 'fa' : 'en',
-        limit: 3,
+        // Two, not three: three full entries pushed the call past the API's 10s cap.
+        limit: 2,
       });
     } catch (error) {
       // A retriever failure is not fatal — the LLM can answer without KB.
@@ -176,20 +196,14 @@ export class CounselOrchestrator {
       userState,
     });
 
-    // 6. Call the provider.
+    // 6. Call the provider through the gate — the key and the endpoint never leave
+    //    the llm module, and a failure here falls back to the template.
     let llmResponse: LlmTextResponse | null = null;
     try {
-      const config = this.llmGate.getSnapshot();
-      if (!config) {
-        return this.templateResult(template, 'CONFIG_UNAVAILABLE');
-      }
-
-      const body = buildGenerateBody(config.model, prompt);
-      const raw = await this.callProvider(config.baseUrl, config.apiKey, body, config.timeoutMs);
-      llmResponse = parseTextResponse(raw, config.model);
+      llmResponse = await this.llmGate.generateResponse(prompt);
     } catch (error) {
       this.logger.warn(`counsel LLM call failed: ${(error as Error).message}`);
-      return this.templateResult(template, 'LLM_CALL_FAILED');
+      return this.templateResult(template, LlmGateService.isLlmError(error) ? error.code : 'LLM_CALL_FAILED');
     }
 
     if (!llmResponse) {
@@ -200,13 +214,14 @@ export class CounselOrchestrator {
     const responseCheck = validateResponse(llmResponse.text);
     if (!responseCheck.valid) {
       this.logger.warn(`counsel LLM response rejected: ${responseCheck.reason}`);
-      return this.templateResult(template, responseCheck.reason);
+      return this.templateResult(template, responseCheck.reason ?? 'INVALID_RESPONSE');
     }
 
-    // 8. Append crisis referral if flagged.
-    const answer = responseCheck.crisis
+    // 8. Append the crisis referral when flagged, and the boundary always.
+    const withCrisis = responseCheck.crisis
       ? `${llmResponse.text}\n\n${crisisReferral(persian)}`
       : llmResponse.text;
+    const answer = withBoundary(withCrisis, persian);
 
     // 9. Log the digest for audit (no question text, no response text).
     const digest = promptDigest(prompt);
@@ -226,44 +241,8 @@ export class CounselOrchestrator {
   }
 
   /**
-   * The actual HTTP call to the provider. Extracted so it can be mocked in tests.
+   * Shorthand for a template-only result.
    */
-  private async callProvider(
-    baseUrl: string,
-    apiKey: string,
-    body: Record<string, unknown>,
-    timeoutMs: number,
-  ): Promise<{ choices?: Array<{ message?: { content?: string } }>; usage?: { total_tokens?: number } } | null> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Provider answered ${response.status}`);
-      }
-
-      return await response.json().catch(() => null);
-    } catch (error) {
-      if ((error as Error).name === 'AbortError') {
-        throw new Error(`Provider timed out after ${timeoutMs}ms`);
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /** Shorthand for a template-only result. */
   private templateResult(
     template: { answer: string; citations: Array<{ type: 'task' | 'event'; id: string; title: string }> },
     reason: string,

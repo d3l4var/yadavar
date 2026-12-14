@@ -77,7 +77,7 @@ const CONVERT_WORDS = ['تبدیل', 'convert', 'turn into', 'make it a'];
 const CREATE_WORDS = ['یادم باشه', 'یادم بنداز', 'اضافه کن', 'بساز', 'ثبت کن', 'کار جدید', 'create', 'add a', 'remind me to', 'new task'];
 const PLAN_WORDS = ['برنامه‌ریزی', 'برنامه ریزی', 'بچین', 'plan my', 'plan the', 'schedule my'];
 const QUERY_WORDS = ['چی', 'چند', 'کدام', 'کجا', 'چطور', 'بگو', 'نشون', 'what', 'how many', 'which', 'show me', 'list'];
-const COUNSEL_WORDS = [
+export const COUNSEL_WORDS = [
   'خسته‌ام', 'خسته ام', 'خستم', 'نمی‌تونم', 'نمیتونم', 'نمی تونم', 'عقب موندم', 'عقبم', 'بی‌فایده', 'بی فایده',
   'استرس', 'مضطرب', 'کلافه', 'دلم نمی‌خواد', 'انگیزه ندارم', 'شروع کنم', 'گیر کردم',
   'overwhelmed', 'tired', "can't start", 'cannot start', 'burned out', 'burnout', 'anxious', 'stuck',

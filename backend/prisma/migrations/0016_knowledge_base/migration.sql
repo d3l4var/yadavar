@@ -88,5 +88,3 @@ CREATE TABLE knowledge_usage_log (
 CREATE INDEX idx_kb_usage_user ON knowledge_usage_log(user_id, created_at DESC);
 CREATE INDEX idx_kb_usage_entry ON knowledge_usage_log USING GIN(entry_ids);
 
--- 3. ledger
-INSERT INTO schema_migrations (version, name) VALUES ('0016_knowledge_base', 'KAP-1 Knowledge Base Foundation');

@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { localCounsel } from './counsel-orchestrator';
+import { localCounsel, boundaryLine, withBoundary } from './counsel-orchestrator';
 
 describe('localCounsel', () => {
   const tasks = [
@@ -110,5 +110,25 @@ describe('localCounsel', () => {
     ];
     const result = localCounsel(withCancelled, entries, true);
     expect(result.answer).not.toContain('لغو شده');
+  });
+});
+
+describe('withBoundary', () => {
+  it('appends the boundary to a model answer that omits it', () => {
+    const answer = withBoundary('خستگی الان واقعیه؛ فقط یک کار کوچک بردار.', true);
+    expect(answer).toContain('خستگی الان واقعیه');
+    expect(answer).toContain('درمانگر');
+  });
+
+  it('does not repeat the boundary when the model already stated it', () => {
+    const answer = withBoundary(`من برنامه‌ریزم، نه درمانگر. ${boundaryLine(true)}`, true);
+    expect(answer.match(/درمانگر/g)).toHaveLength(2); // once per sentence, not doubled
+    expect(answer).not.toContain(`${boundaryLine(true)}\n\n${boundaryLine(true)}`);
+  });
+
+  it('uses the English boundary for an English answer', () => {
+    const answer = withBoundary('That sounds heavy.', false);
+    expect(answer).toContain('therapist');
+    expect(answer).not.toContain('درمانگر');
   });
 });

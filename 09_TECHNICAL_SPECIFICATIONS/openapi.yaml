@@ -2981,7 +2981,64 @@ paths:
                           maxLength: 500
       responses:
         '201':
-          description: پاسخ با intent، citations، tool_calls و run_id
+          description: پاسخ با intent، citations، tool_calls، sources و run_id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      run_id:
+                        type: string
+                        format: uuid
+                      correlation_id:
+                        type: string
+                      planner:
+                        type: string
+                        description: '`rule-based-v1`، یا `rule-based+<model>` وقتی Provider خارجی انتخاب ابزار را انجام داده'
+                      intent:
+                        type: string
+                      answer:
+                        type: string
+                      citations:
+                        type: array
+                        items:
+                          type: object
+                      deterministic:
+                        type: boolean
+                      proposal:
+                        type: object
+                        nullable: true
+                      tool_calls:
+                        type: array
+                        items:
+                          type: object
+                      sources:
+                        type: array
+                        description: |
+                          KAP-5 — مدخل‌های پایگاه دانش که پاسخ COUNSEL بر آن‌ها
+                          بنا شده. خالی وقتی قالب محلی پاسخ داده؛ دانش عمومی است
+                          و هیچ داده کاربر در آن نیست.
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            title:
+                              type: string
+                            source_ref:
+                              type: string
+                              nullable: true
+                      answer_engine:
+                        type: string
+                        nullable: true
+                        enum: [llm, template]
+                        description: 'KAP-5 — نویسندهٔ پاسخ COUNSEL؛ `null` برای intentهای دیگر'
         '400':
           description: پرسش کوتاه‌تر از ۲ یا بلندتر از ۵۰۰ نویسه
 
@@ -3729,6 +3786,191 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/SavedPlace'
+        '404':
+          description: پیدا نشد
+
+  /knowledge/entries:
+    get:
+      tags: [Knowledge]
+      summary: فهرست مدخل‌های پایگاه دانش دستیار
+      description: |
+        خواندن برای هر کاربر احراز‌شده باز است — پایگاه دانش عمومی است (یافته‌های
+        پژوهشی منتشرشده و الگوهای برنامه‌ریزی)، نه داده کاربر. نوشتن فقط با
+        `KNOWLEDGE_ADMIN_EMAILS` ممکن است.
+      operationId: listKnowledgeEntries
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [adhd_research, planning_method, counsel_pattern, task_decomposition, time_management, behavioral_nudge]
+        - name: tags
+          in: query
+          description: فهرست جداشده با کاما؛ تطبیق هم‌پوشانی (OR)
+          schema:
+            type: string
+        - name: language
+          in: query
+          schema:
+            type: string
+            enum: [fa, en]
+        - name: active
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/limit'
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: فهرست مدخل‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      entries:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/KnowledgeEntry'
+                      total:
+                        type: integer
+    post:
+      tags: [Knowledge]
+      summary: افزودن مدخل (فقط اپراتور)
+      operationId: createKnowledgeEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeEntryInput'
+      responses:
+        '201':
+          description: مدخل ساخته‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/KnowledgeEntry'
+        '403':
+          description: '`KNOWLEDGE_ADMIN_EMAILS` این کاربر را شامل نمی‌شود'
+        '400':
+          description: دسته یا source_type نامعتبر، یا confidence بیرون از ۰..۱
+
+  /knowledge/entries/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Knowledge]
+      summary: یک مدخل
+      operationId: getKnowledgeEntry
+      responses:
+        '200':
+          description: مدخل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/KnowledgeEntry'
+        '404':
+          description: پیدا نشد
+    patch:
+      tags: [Knowledge]
+      summary: ویرایش مدخل (فقط اپراتور) — version یکی زیاد می‌شود
+      operationId: updateKnowledgeEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeEntryInput'
+      responses:
+        '200':
+          description: مدخل ویرایش‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/KnowledgeEntry'
+        '403':
+          description: دسترسی اپراتور لازم است
+        '404':
+          description: پیدا نشد
+    delete:
+      tags: [Knowledge]
+      summary: غیرفعال‌سازی مدخل (حذف نرم؛ ردیف برای حسابرسی می‌ماند)
+      operationId: deactivateKnowledgeEntry
+      responses:
+        '200':
+          description: مدخل غیرفعال‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/KnowledgeEntry'
+        '403':
+          description: دسترسی اپراتور لازم است
+        '404':
+          description: پیدا نشد
+
+  /knowledge/entries/{id}/review:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Knowledge]
+      summary: ثبت بازبینی دوره‌ای (فقط اپراتور)
+      description: مقدار `reviewed_at` را روی اکنون می‌گذارد؛ محتوا تغییر نمی‌کند.
+      operationId: reviewKnowledgeEntry
+      responses:
+        '200':
+          description: مدخل بازبینی‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/KnowledgeEntry'
+        '403':
+          description: دسترسی اپراتور لازم است
         '404':
           description: پیدا نشد
 
@@ -5824,3 +6066,91 @@ components:
           type: string
           format: date-time
           nullable: true
+    KnowledgeEntry:
+      type: object
+      description: یک مدخل پایگاه دانش — عمومی، بدون هیچ داده کاربر.
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          type: string
+          enum: [adhd_research, planning_method, counsel_pattern, task_decomposition, time_management, behavioral_nudge]
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: string
+          maxLength: 500
+        content:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        language:
+          type: string
+          enum: [fa, en]
+        source_type:
+          type: string
+          enum: [scientific_paper, clinical_guideline, product_research, expert_input]
+        source_ref:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        is_active:
+          type: boolean
+        version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+    KnowledgeEntryInput:
+      type: object
+      required: [category, title, summary, content, tags, source_type]
+      properties:
+        category:
+          type: string
+          enum: [adhd_research, planning_method, counsel_pattern, task_decomposition, time_management, behavioral_nudge]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 500
+        content:
+          type: string
+          minLength: 1
+        tags:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 50
+        language:
+          type: string
+          enum: [fa, en]
+        source_type:
+          type: string
+          enum: [scientific_paper, clinical_guideline, product_research, expert_input]
+        source_ref:
+          type: string
+          maxLength: 500
+          nullable: true
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1

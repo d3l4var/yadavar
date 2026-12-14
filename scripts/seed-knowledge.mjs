@@ -286,10 +286,31 @@ async function main() {
     process.exit(1);
   }
 
+  // Idempotency is checked here, not hoped for: the API has no unique constraint on
+  // (title, language) — two entries may legitimately share a title — so "run it twice
+  // and get 409" was never true and the second run silently duplicated the corpus.
+  const existing = await fetch(`${base}/api/v1/knowledge/entries?limit=100`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  if (!existing.ok) {
+    console.error(`cannot read the existing entries: ${existing.status} ${await existing.text()}`);
+    process.exit(1);
+  }
+  const seen = new Set(
+    ((await existing.json()).data.entries ?? []).map((row) => `${row.title}\u0000${row.language}`),
+  );
+
   let created = 0;
-  let updated = 0;
+  let skipped = 0;
 
   for (const entry of ENTRIES) {
+    const key = `${entry.title}\u0000fa`;
+    if (seen.has(key)) {
+      skipped++;
+      console.log(`  ~ ${entry.title} (already present)`);
+      continue;
+    }
+
     const res = await fetch(`${base}/api/v1/knowledge/entries`, {
       method: 'POST',
       headers: {
@@ -301,17 +322,15 @@ async function main() {
 
     if (res.status === 201) {
       created++;
+      seen.add(key);
       console.log(`  + ${entry.title}`);
-    } else if (res.status === 409) {
-      updated++;
-      console.log(`  ~ ${entry.title} (already exists)`);
     } else {
       const body = await res.text();
       console.error(`  ! ${entry.title}: ${res.status} ${body}`);
     }
   }
 
-  console.log(`\nSeed complete: ${created} created, ${updated} already existed, ${ENTRIES.length} total.`);
+  console.log(`\nSeed complete: ${created} created, ${skipped} already present, ${ENTRIES.length} total.`);
 }
 
 main().catch((err) => {

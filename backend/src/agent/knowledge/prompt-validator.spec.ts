@@ -170,9 +170,9 @@ describe('systemPrompt (via buildPrompt)', () => {
       knowledge: [],
       userState,
     });
-    expect(prompt.system).toContain('NOT a therapist');
-    expect(prompt.system).toContain('Never diagnose');
-    expect(prompt.system).toContain('concise');
+    expect(prompt.system).toContain('not a therapist');
+    expect(prompt.system).toContain('never diagnose');
+    expect(prompt.system).toContain('2-3 sentences');
   });
 
   it('adds COUNSEL extension for COUNSEL intent', () => {
@@ -183,9 +183,9 @@ describe('systemPrompt (via buildPrompt)', () => {
       knowledge: [],
       userState,
     });
-    expect(prompt.system).toContain('support moment');
+    expect(prompt.system).toContain('Support moment');
     expect(prompt.system).toContain('خسته‌ام');
-    expect(prompt.system).toContain('Never pressure');
+    expect(prompt.system).toContain('Never blame or pressure');
   });
 
   it('adds PLAN extension for PLAN intent', () => {

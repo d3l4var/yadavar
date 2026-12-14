@@ -40,9 +40,11 @@ describe('buildGenerateBody', () => {
     expect(body.temperature).toBe(0.3);
   });
 
-  it('defaults max_tokens to 300', () => {
+  it('defaults max_tokens to 150', () => {
+    // Measured: 300 tokens took 7.5s for a 107-character answer, 150 took 4.5-5.9s
+    // for a longer one. The budget buys latency, not length.
     const body = buildGenerateBody('model', mockPrompt);
-    expect(body.max_tokens).toBe(300);
+    expect(body.max_tokens).toBe(150);
   });
 
   it('allows overriding temperature', () => {

@@ -70,10 +70,11 @@ export function buildGenerateBody(
     // not see the identical sentence twice. 0 would be deterministic but
     // robotic; 0.3 is the measured sweet spot for this provider.
     temperature: options.temperature ?? 0.3,
-    // 300, not 200: a 2-3 sentence Persian response is ~60-100 tokens, but
-    // this model emits reasoning tokens that count against the budget. 300
-    // leaves room for both without the empty-content failure that 60 caused.
-    max_tokens: options.maxTokens ?? 300,
+    // 150, not 300: measured on this provider, a 300-token budget took 7.5s for a
+    // 107-character answer and a 150-token budget took 4.5-5.9s for a longer one —
+    // the budget is a ceiling the model overshoots with reasoning tokens, and the
+    // only thing it reliably buys is latency. A 2-3 sentence Persian answer fits.
+    max_tokens: options.maxTokens ?? 150,
     // Reasoning off — same as chooseTool. A counsel response does not need
     // a chain of thought, and reasoning tokens cost latency.
     reasoning_effort: 'none' as const,

@@ -1074,6 +1074,7 @@ model users {
   recurrence_patterns   recurrence_patterns[]
   agent_runs            agent_runs[]
   agent_proposals       agent_proposals[]
+  knowledge_usage_log   knowledge_usage_log[]
   tasks             tasks[]
 }
 
@@ -1658,6 +1659,7 @@ model agent_runs {
   users          users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   agent_tool_calls agent_tool_calls[]
   agent_proposals  agent_proposals[]
+  knowledge_usage_log knowledge_usage_log[]
 
   @@index([user_id, started_at(sort: Desc)], map: "idx_agent_runs_user")
 }
@@ -1726,4 +1728,47 @@ enum agent_proposal_status {
   APPROVED
   REJECTED
   EXPIRED
+}
+
+/// KAP-1 — curated knowledge for the assistant. Product-wide, never per user:
+/// these are published research findings and planning patterns, not user data.
+/// The four partial indexes (WHERE is_active) live in the SQL only — Prisma cannot
+/// express a predicate, and declaring them here would show up as drift.
+model knowledge_entries {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category    String    @db.VarChar(50)
+  title       String    @db.VarChar(200)
+  summary     String    @db.VarChar(500)
+  content     String
+  tags        String[]  @default([])
+  language    String    @default("fa") @db.VarChar(5)
+  source_type String    @db.VarChar(30)
+  source_ref  String?
+  confidence  Decimal   @default(0.50) @db.Decimal(3, 2)
+  is_active   Boolean   @default(true)
+  version     Int       @default(1)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  reviewed_at DateTime? @db.Timestamptz(6)
+}
+
+/// KAP-1 — append-only record of which entries informed which answer. No question
+/// text and no answer text: the KB is public, the user's sentence is not.
+model knowledge_usage_log {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String      @db.Uuid
+  run_id            String?     @db.Uuid
+  entry_ids         String[]    @default([]) @db.Uuid
+  intent            String      @db.VarChar(30)
+  emotion           String?     @db.VarChar(100)
+  provider          String?     @db.VarChar(50)
+  tokens_used       Int?
+  response_accepted Boolean     @default(true)
+  rejection_reason  String?     @db.VarChar(50)
+  created_at        DateTime    @default(now()) @db.Timestamptz(6)
+  users             users       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_runs        agent_runs? @relation(fields: [run_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_kb_usage_user")
+  @@index([entry_ids], map: "idx_kb_usage_entry", type: Gin)
 }

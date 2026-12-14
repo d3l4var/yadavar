@@ -41,7 +41,7 @@ export interface CreateEntryInput {
   tags: string[];
   language?: string;
   source_type: string;
-  source_ref?: string;
+  source_ref?: string | null;
   confidence?: number;
 }
 

@@ -5,6 +5,8 @@ import { ToolError, type ToolContext } from './tool-contract';
 import { RuleBasedPlanner, type Planner } from './planner';
 import { AgentProposalsService } from './agent-proposals.service';
 import { LlmGateService } from './llm/llm-gate.service';
+import { COUNSEL_WORDS } from './intent';
+import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 
 /**
  * A3.1 — one agent turn, now with a reference resolver and a supportive mode.
@@ -162,6 +164,12 @@ export class AgentAskService {
     private readonly runs: AgentRunService,
     private readonly proposals: AgentProposalsService,
     private readonly llm: LlmGateService,
+    /**
+     * KAP-5 — the KB-augmented counsel path. It keeps the template above as its own
+     * fallback, so a provider outage, a missing consent or a rejected response costs
+     * the user a slightly duller sentence, never an error.
+     */
+    private readonly counselOrchestrator: CounselOrchestrator,
   ) {}
 
   async ask(
@@ -223,6 +231,10 @@ export class AgentAskService {
     let proposal: { id: string; summary: string; expires_at: Date; tool: string } | null = null;
     let answerText: string | null = null;
     let citations: Array<{ type: 'task' | 'event' | 'note'; id: string; title: string }> = [];
+    /** KAP-5 — the KB entries behind a counsel answer. Empty unless the provider answered. */
+    let kbSources: Array<{ id: string; title: string; source_ref: string | null }> = [];
+    /** KAP-5 — who wrote the counsel answer. Says "template" when the provider did not. */
+    let answerEngine: 'llm' | 'template' | null = null;
 
     if (plan.intent === 'UPDATE_TASK' || plan.intent === 'DELETE_TASK') {
       const resolved = plan.target?.pronoun ? this.fromContext(context, 'task', tasks) : this.resolve(plan.target?.reference ?? '', tasks);
@@ -247,9 +259,19 @@ export class AgentAskService {
       citations = outcome.citations;
       proposal = outcome.proposal;
     } else if (plan.intent === 'COUNSEL') {
-      const outcome = this.counsel(tasks, entries, persian);
+      const emotion = COUNSEL_WORDS.find((word) => trimmed.toLowerCase().includes(word)) ?? '';
+      const outcome = await this.counselOrchestrator.counsel({
+        userId: user.userId,
+        emotion,
+        question: trimmed,
+        tasks,
+        entries,
+        persian,
+      });
       answerText = outcome.answer;
       citations = outcome.citations;
+      kbSources = outcome.sources;
+      answerEngine = outcome.engine;
     } else if (plan.proposal) {
       // A2 — a suggested write becomes a proposal, never an execution. The planner
       // can only *ask*; the proposal is what the user decides on.
@@ -282,6 +304,10 @@ export class AgentAskService {
       intent: plan.intent,
       answer: text,
       citations: citations.length ? citations : answer.citations,
+      /** KAP-5 — what the answer was built from. Empty when the template answered. */
+      sources: kbSources,
+      /** KAP-5 — `llm` or `template`; null for intents that are not counsel. */
+      answer_engine: answerEngine,
       deterministic: answer.deterministic,
       /** Present only when the planner suggested a write; nothing has changed yet. */
       proposal,
@@ -647,47 +673,9 @@ export class AgentAskService {
    * next step, and never diagnoses, never advises on medication, and never claims to
    * treat anything — the product is a planner, and pretending otherwise would be a
    * lie told to someone who is already having a bad day.
+   *
+   * KAP-5 moved the body into `knowledge/counsel-orchestrator.ts` (`localCounsel`) so
+   * the template and the KB-augmented path share one definition: the LLM answer falls
+   * back to exactly this text, and two copies would drift.
    */
-  private counsel(
-    tasks: TaskRow[],
-    entries: Array<{ id: string; title: string; start_at: string }>,
-    persian: boolean,
-  ): { answer: string; citations: Array<{ type: 'task' | 'event'; id: string; title: string }> } {
-    const done = tasks.filter((task) => task.status === 'COMPLETED');
-    const open = tasks.filter((task) => task.status !== 'COMPLETED' && task.status !== 'CANCELLED');
-    const citations: Array<{ type: 'task' | 'event'; id: string; title: string }> = [];
-
-    const parts: string[] = [];
-    if (done.length) {
-      const named = done.slice(0, 3);
-      parts.push(
-        persian
-          ? `این‌ها را تمام کرده‌ای: ${named.map((task) => `«${task.title}»`).join('، ')}.`
-          : `You finished these: ${named.map((task) => `"${task.title}"`).join(', ')}.`,
-      );
-      named.forEach((task) => citations.push({ type: 'task', id: task.id, title: task.title }));
-    }
-    if (entries.length) {
-      parts.push(persian ? `امروز ${entries.length} بلوک داشتی.` : `You had ${entries.length} block(s) today.`);
-    }
-    if (open.length) {
-      const first = open[0];
-      parts.push(
-        persian
-          ? `اگر انرژی هست، فقط اولی را بردار: «${first.title}». اگر نیست، اشکالی ندارد — فردا هم هست.`
-          : `If there is energy, take only the first: "${first.title}". If not, that is fine — tomorrow exists.`,
-      );
-      citations.push({ type: 'task', id: first.id, title: first.title });
-    } else {
-      parts.push(persian ? 'کار بازی نداری.' : 'Nothing open.');
-    }
-
-    parts.push(
-      persian
-        ? 'من برنامه‌ریزم، نه درمانگر؛ اگر حال سختی داری، صحبت با یک مشاور واقعی کمک بیشتری می‌کند.'
-        : 'I am a planner, not a therapist; if this feels heavy, talking to a real counsellor helps more.',
-    );
-
-    return { answer: parts.join(' '), citations };
-  }
 }

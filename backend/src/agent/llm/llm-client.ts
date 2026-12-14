@@ -16,6 +16,9 @@
  * what every provider in this space speaks, so swapping vendors is configuration.
  */
 
+import { buildGenerateBody, parseTextResponse, type LlmTextResponse } from './generate-response';
+import type { AugmentedPrompt } from '../knowledge/prompt-builder';
+
 export interface LlmConfig {
   baseUrl: string;
   model: string;
@@ -200,5 +203,54 @@ export class LlmClient {
     const raw = parsed.input ?? (parsed as { arguments?: unknown }).arguments;
     const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     return { tool: parsed.tool, input };
+  }
+
+  /**
+   * KAP-4 — the second mode: an augmented prompt in, natural-language text out.
+   *
+   * Same client, same pinned model, same timeout as `chooseTool()`; what differs is
+   * the request body (temperature 0.3, 300 tokens, no JSON mode) and the fact that
+   * the answer is prose the caller must validate before showing it to anyone.
+   */
+  async generateResponse(
+    prompt: AugmentedPrompt,
+    options: { maxTokens?: number; temperature?: number } = {},
+  ): Promise<LlmTextResponse> {
+    if (!this.config) throw new LlmError('NOT_CONFIGURED', 'No LLM provider is configured');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.config.apiKey}`,
+        },
+        body: JSON.stringify(buildGenerateBody(this.config.model, prompt, options)),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') {
+        throw new LlmError('TIMEOUT', `Provider did not answer within ${this.config.timeoutMs}ms`);
+      }
+      throw new LlmError('HTTP', `Provider request failed: ${(error as Error).message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
+      // Status only: an error body may echo the key.
+      throw new LlmError('HTTP', `Provider answered ${response.status}`);
+    }
+
+    const body = (await response.json().catch(() => null)) as
+      | { choices?: Array<{ message?: { content?: string } }>; usage?: { total_tokens?: number } }
+      | null;
+    const parsed = parseTextResponse(body, this.config.model);
+    if (!parsed) throw new LlmError('MALFORMED', 'Provider returned no text');
+    return parsed;
   }
 }

@@ -41,12 +41,21 @@ interface Proposal {
   expires_at: string;
 }
 
+interface KnowledgeSource {
+  id: string;
+  title: string;
+  source_ref: string | null;
+}
+
 interface AskResponse {
   run_id: string;
   intent: string;
   answer: string;
   citations: Citation[];
   tool_calls: ToolCall[];
+  /** KAP-5 — the KB entries a counsel answer was built from. Empty for the template. */
+  sources: KnowledgeSource[];
+  answer_engine: 'llm' | 'template' | null;
   deterministic: boolean;
   proposal: Proposal | null;
 }
@@ -225,6 +234,21 @@ export function AgentAssistant() {
                         </li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {answer.sources?.length > 0 && (
+                  <div data-testid="agent-sources">
+                    <h3 className="mb-1 text-xs font-semibold text-ink-600">{t('agent.sources')}</h3>
+                    <ul className="space-y-1">
+                      {answer.sources.map((source) => (
+                        <li key={source.id} className="text-xs text-ink-600">
+                          <span className="font-medium text-ink-900">{source.title}</span>
+                          {source.source_ref && <span className="ms-1">— {source.source_ref}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-[11px] text-ink-600">{t('agent.sourcesNote')}</p>
                   </div>
                 )}
 

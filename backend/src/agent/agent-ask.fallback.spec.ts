@@ -1,4 +1,5 @@
 import { AgentAskService } from './agent-ask.service';
+import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 
 /**
  * A3.5/A3.6 — the fallback's wiring, without a network.
@@ -56,7 +57,7 @@ function harness(options: {
   };
 
   return {
-    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never),
+    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never)),
     consulted,
     invoked,
     proposed,

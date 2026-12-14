@@ -11,6 +11,7 @@ import Labels from './pages/Labels';
 import Planning from './pages/Planning';
 import Settings from './pages/Settings';
 import Ai from './pages/Ai';
+import DailyReview from './pages/DailyReview';
 
 export default function App() {
   const token = useAuth((state) => state.token);
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/planning" element={<Planning />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/ai" element={<Ai />} />
+        <Route path="/review" element={<DailyReview />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

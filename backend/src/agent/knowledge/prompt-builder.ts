@@ -196,3 +196,57 @@ export function promptDigest(prompt: AugmentedPrompt): {
     user_length: prompt.user.length,
   };
 }
+
+/**
+ * KAP-6 — the planning explanation prompt.
+ *
+ * "Why did this one come first?" is the question the ranking engine already answers
+ * with reason codes and component values; this turns that into prose a person can
+ * use. What goes out is **numbers and codes only** — never the task's title, never
+ * its notes. The model explains a *shape* of priority, not a piece of the user's life.
+ */
+export interface ExplainInput {
+  /** Reason codes the ranking engine emitted (`high_priority`, `due_soon`, …). */
+  reasons: string[];
+  /** Component keys with their normalised value and state. */
+  components: Array<{ key: string; state: string; value: number | null }>;
+  /** Free minutes the engine assumed, and where that number came from. */
+  capacity: { time_minutes: number | null; source: string | null };
+  /** The task's rank among ready work. */
+  rank: number;
+  knowledge: RetrievedEntry[];
+}
+
+const EXPLAIN_SYSTEM = `You are Yadavar, a planning companion for adults with ADHD — not a therapist.
+Explain, in the user's language and in 2-3 sentences, why this task is the one to do first.
+Ground the explanation in the knowledge entries below when they fit; do not invent numbers.
+Never diagnose, never mention medication, never blame the user for what is unfinished.
+You do not know the task's title or notes — do not guess them or ask for them.`;
+
+export function buildExplainPrompt(input: ExplainInput, persian: boolean): AugmentedPrompt {
+  const components = input.components
+    .map((component) => `${component.key}: ${component.state}${component.value === null ? '' : ` (${component.value.toFixed(2)})`}`)
+    .join(', ');
+
+  const capacity =
+    input.capacity.time_minutes === null
+      ? `unknown (${input.capacity.source ?? 'no data'})`
+      : `${input.capacity.time_minutes} minutes (${input.capacity.source ?? 'unknown source'})`;
+
+  const user = [
+    `Language: ${persian ? 'Persian' : 'English'}`,
+    `Rank: ${input.rank}`,
+    `Reasons: ${input.reasons.length ? input.reasons.join(', ') : 'none'}`,
+    `Components: ${components || 'none'}`,
+    `Free capacity today: ${capacity}`,
+    knowledgeSection(input.knowledge).trim(),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    system: EXPLAIN_SYSTEM,
+    user,
+    sources: input.knowledge.map((entry) => ({ id: entry.id, title: entry.title, source_ref: entry.source_ref })),
+  };
+}

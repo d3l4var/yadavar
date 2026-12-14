@@ -57,7 +57,7 @@ function harness(options: {
   };
 
   return {
-    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never)),
+    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never)),
     consulted,
     invoked,
     proposed,

@@ -16,6 +16,8 @@ import { ToolRouterService } from './tool-router.service';
 import { LlmGateService } from './llm/llm-gate.service';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
+import { ExplainService } from './knowledge/explain.service';
+import { RankingModule } from '../ranking/ranking.module';
 
 /**
  * The agent module — A0.
@@ -29,7 +31,7 @@ import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
  * boot — registration is an explicit act, never a scan of the filesystem.
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule],
   controllers: [AgentController],
   providers: [
     ToolRegistry,
@@ -41,6 +43,7 @@ import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
     AgentProposalsService,
     LlmGateService,
     CounselOrchestrator,
+    ExplainService,
   ],
   exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService],
 })

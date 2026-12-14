@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { localCounsel, boundaryLine, withBoundary } from './counsel-orchestrator';
+import { CounselOrchestrator, localCounsel, boundaryLine, withBoundary } from './counsel-orchestrator';
 
 describe('localCounsel', () => {
   const tasks = [
@@ -130,5 +130,93 @@ describe('withBoundary', () => {
     const answer = withBoundary('That sounds heavy.', false);
     expect(answer).toContain('therapist');
     expect(answer).not.toContain('درمانگر');
+  });
+});
+
+/**
+ * KAP-6 — every turn leaves one row in the usage log, and the row says which path
+ * answered. A log that only records successes cannot tell "nothing happened" from
+ * "the provider timed out", which is the whole point of keeping it.
+ */
+describe('CounselOrchestrator — usage log', () => {
+  const tasks = [{ id: 't1', title: 'گزارش', status: 'READY' }];
+  const entries = [{ id: 'e1', title: 'جلسه', start_at: '2026-12-14T10:00:00Z' }];
+
+  function harness(gate: Record<string, unknown>, kb: Array<Record<string, unknown>> = []) {
+    const recorded: Array<Record<string, unknown>> = [];
+    const orchestrator = new CounselOrchestrator(
+      { retrieve: async () => kb } as never,
+      gate as never,
+      { record: async (row: Record<string, unknown>) => { recorded.push(row); } } as never,
+    );
+    return { orchestrator, recorded };
+  }
+
+  it('logs a template answer as not accepted, with the reason, and no entry ids', async () => {
+    const { orchestrator, recorded } = harness({ configured: false, allowed: async () => false });
+    const result = await orchestrator.counsel({
+      userId: 'u1',
+      runId: 'r1',
+      emotion: 'خسته‌ام',
+      question: 'خسته‌ام',
+      tasks,
+      entries,
+      persian: true,
+    });
+
+    expect(result.engine).toBe('template');
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      userId: 'u1',
+      runId: 'r1',
+      entryIds: [],
+      intent: 'COUNSEL',
+      accepted: false,
+      rejectionReason: 'PROVIDER_NOT_CONFIGURED',
+      provider: null,
+    });
+  });
+
+  it('logs an accepted answer with the entries that reached the prompt', async () => {
+    const kb = [
+      {
+        id: 'k1',
+        category: 'counsel_pattern',
+        title: 'خستگی',
+        summary: 'استراحت بخشی از کار است',
+        content: 'یک کار کوچک بردار.',
+        tags: ['rest'],
+        language: 'fa',
+        source_type: 'product_research',
+        source_ref: null,
+        confidence: 0.8,
+        is_active: true,
+        match_count: 1,
+      },
+    ];
+    const gate = {
+      configured: true,
+      allowed: async () => true,
+      generateResponse: async () => ({ text: 'خستگی واقعی است؛ یک کار کوچک بردار.', tokensUsed: 120, model: 'deepseek-v4-flash' }),
+    };
+    const { orchestrator, recorded } = harness(gate, kb);
+    const result = await orchestrator.counsel({
+      userId: 'u1',
+      emotion: 'خسته‌ام',
+      question: 'خسته‌ام، نمی‌تونم ادامه بدم',
+      tasks,
+      entries,
+      persian: true,
+    });
+
+    expect(result.engine).toBe('llm');
+    expect(result.sources.map((source) => source.id)).toEqual(['k1']);
+    expect(recorded[0]).toMatchObject({
+      entryIds: ['k1'],
+      accepted: true,
+      provider: 'deepseek-v4-flash',
+      tokensUsed: 120,
+      rejectionReason: null,
+    });
   });
 });

@@ -774,6 +774,10 @@ const fa = {
   nextAction: {
     title: 'اقدام پیشنهادی بعدی',
     why: 'چرا این کار؟',
+    explain: 'توضیح بیشتر',
+    explainLoading: 'در حال نوشتن توضیح…',
+    explainUnavailable: 'توضیح نوشتاری وقتی در دسترس است که دستیار هوشمند روشن باشد. همین دلیل‌های بالا از موتور رتبه‌بندی می‌آیند.',
+    explainSources: 'بر پایهٔ دانش',
     confidence: 'اطمینان',
     confidenceLevels: { high: 'اطمینان بالا', medium: 'اطمینان متوسط', low: 'داده کافی نیست' },
     minutes: '{{count}} دقیقه',

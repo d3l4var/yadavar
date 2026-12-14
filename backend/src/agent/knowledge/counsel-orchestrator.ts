@@ -27,6 +27,7 @@ import { buildPrompt, promptDigest, type UserStateSummary } from '../knowledge/p
 import { validateInput, validateResponse, crisisReferral } from '../knowledge/validator';
 import type { LlmTextResponse } from '../llm/generate-response';
 import { LlmGateService } from '../llm/llm-gate.service';
+import { KnowledgeUsageService } from './knowledge-usage.service';
 import type { RetrievedEntry } from '../knowledge/retriever-logic';
 
 /**
@@ -128,6 +129,7 @@ export class CounselOrchestrator {
   constructor(
     private readonly retriever: KnowledgeRetriever,
     private readonly llmGate: LlmGateService,
+    private readonly usage: KnowledgeUsageService,
   ) {}
 
   /**
@@ -138,6 +140,37 @@ export class CounselOrchestrator {
    * the user ID (for consent check and audit).
    */
   async counsel(params: {
+    userId: string;
+    /** The agent run this turn belongs to — the usage log points back at it. */
+    runId?: string | null;
+    emotion: string;
+    question: string;
+    tasks: Array<{ id: string; title: string; status: string }>;
+    entries: Array<{ id: string; title: string; start_at: string }>;
+    persian: boolean;
+  }): Promise<CounselResult> {
+    const result = await this.run(params);
+
+    // KAP-6 — one row per turn, whatever answered. The entry ids are the KB entries
+    // that reached the prompt; `accepted` says whether the model's text is what the
+    // user read, and `fallback_reason` says why not when it is not.
+    await this.usage.record({
+      userId: params.userId,
+      runId: params.runId ?? null,
+      entryIds: result.sources.map((source) => source.id),
+      intent: 'COUNSEL',
+      emotion: params.emotion || null,
+      provider: result.model,
+      tokensUsed: result.tokens_used,
+      accepted: result.engine === 'llm',
+      rejectionReason: result.fallback_reason ?? null,
+    });
+
+    return result;
+  }
+
+  /** The turn itself. Pure of side effects except the provider call. */
+  private async run(params: {
     userId: string;
     emotion: string;
     question: string;

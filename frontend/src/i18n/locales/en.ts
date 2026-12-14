@@ -774,6 +774,10 @@ const en = {
   nextAction: {
     title: 'Suggested next action',
     why: 'Why this?',
+    explain: 'Explain',
+    explainLoading: 'Writing an explanation…',
+    explainUnavailable: 'A written explanation needs the assistant turned on. The reasons above come from the ranking engine itself.',
+    explainSources: 'Grounded in',
     confidence: 'Confidence',
     confidenceLevels: { high: 'High confidence', medium: 'Medium confidence', low: 'Not enough data' },
     minutes: '{{count}} min',

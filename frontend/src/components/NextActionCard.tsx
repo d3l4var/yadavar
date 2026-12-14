@@ -16,6 +16,17 @@ import type { FeedbackReason, NextAction, NextActionsResponse } from '../lib/typ
  * translation exists, so internal codes never leak into the UI.
  */
 
+/** KAP-6 — the shape `POST /agent/explain` returns. */
+interface Explanation {
+  answer: string | null;
+  sources: Array<{ id: string; title: string; source_ref: string | null }>;
+  engine: 'llm' | 'template';
+  model: string | null;
+  fallback_reason?: string;
+  reasons: string[];
+  rank: number;
+}
+
 const REASON_KEYS = [
   // positive: why this task
   'high_priority',
@@ -62,7 +73,7 @@ export default function NextActionCard({
   error: unknown;
   onRetry: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
@@ -72,6 +83,8 @@ export default function NextActionCard({
   // Snoozing must visibly move on. The engine deliberately does not re-rank on
   // feedback, so the dismissal lives in the session rather than in the score.
   const [dismissed, setDismissed] = useState<string[]>([]);
+  /** KAP-6 — the written explanation, when one was asked for. */
+  const [explanation, setExplanation] = useState<Explanation | null>(null);
 
   const all = data?.next_actions ?? [];
   const items = all.filter((item) => !dismissed.includes(item.id));
@@ -99,6 +112,18 @@ export default function NextActionCard({
       invalidate();
       navigate(`/tasks?task=${taskId}`);
     },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
+  /**
+   * KAP-6 — "why this one?" in prose. The ranking engine's reason codes stay on the
+   * card either way; this only adds the sentence that connects them. A null answer
+   * means no provider replied, and the card says so instead of inventing one.
+   */
+  const explain = useMutation({
+    mutationFn: (taskId: string) =>
+      post<Explanation>('/agent/explain', { task_id: taskId, locale: i18n.language === 'en' ? 'en' : 'fa' }),
+    onSuccess: (result) => setExplanation(result),
     onError: (err) => notify(errorMessage(err), 'error'),
   });
 
@@ -192,6 +217,36 @@ export default function NextActionCard({
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        <div className="mt-2">
+          <button
+            type="button"
+            className="btn-ghost px-2 py-1 text-xs"
+            onClick={() => explain.mutate(top.id)}
+            disabled={explain.isPending}
+            data-testid="next-action-explain"
+          >
+            <Sparkles size={12} className="me-1 inline" />
+            {explain.isPending ? t('nextAction.explainLoading') : t('nextAction.explain')}
+          </button>
+        </div>
+
+        {explanation && (
+          <div className="mt-2 rounded-lg border border-primary-200 bg-primary-50 p-2" data-testid="next-action-explanation">
+            {explanation.answer ? (
+              <>
+                <p className="whitespace-pre-line text-xs text-ink-900">{explanation.answer}</p>
+                {explanation.sources.length > 0 && (
+                  <p className="mt-1 text-[11px] text-ink-600">
+                    {t('nextAction.explainSources')}: {explanation.sources.map((source) => source.title).join(' · ')}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-ink-600">{t('nextAction.explainUnavailable')}</p>
+            )}
           </div>
         )}
 

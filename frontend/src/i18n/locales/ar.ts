@@ -774,6 +774,10 @@ const ar = {
   nextAction: {
     title: 'الخطوة التالية المقترحة',
     why: 'لماذا هذه؟',
+    explain: 'شرح أكثر',
+    explainLoading: 'جارٍ كتابة الشرح…',
+    explainUnavailable: 'الشرح المكتوب يتطلب تشغيل المساعد. الأسباب أعلاه من محرك الترتيب نفسه.',
+    explainSources: 'استنادًا إلى',
     confidence: 'الثقة',
     confidenceLevels: { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'البيانات غير كافية' },
     minutes: '{{count}} دقيقة',

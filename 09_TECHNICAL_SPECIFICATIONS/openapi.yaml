@@ -3042,6 +3042,90 @@ paths:
         '400':
           description: پرسش کوتاه‌تر از ۲ یا بلندتر از ۵۰۰ نویسه
 
+  /agent/explain:
+    post:
+      tags: [Agent]
+      summary: «چرا این کار اول آمد؟» — توضیح رتبه با دانش پایگاه دانش (KAP-6)
+      description: |
+        موتور رتبه‌بندی از قبل با کدهای دلیل و مقدار مؤلفه‌ها توضیح می‌دهد؛ این
+        مسیر همان‌ها را با پایگاه دانش به **نثر** تبدیل می‌کند.
+
+        آنچه به Provider می‌رود فقط **کد دلیل، مقدار مؤلفه و عدد ظرفیت آزاد** است —
+        هرگز عنوان کار، متن یادداشت یا شناسه. رتبه و دلیل‌ها مال موتور است؛ مدل فقط
+        آن‌ها را روایت می‌کند و اجازه ندارد تصمیم را عوض کند.
+
+        اگر Provider پیکربندی نشده باشد یا پاسخ ندهد، `answer` برابر `null` است و
+        `fallback_reason` می‌گوید چرا؛ کارت «اقدام بعدی» همان چیپ‌های دلیل خودش را
+        نگه می‌دارد — جمله‌سازی بی‌پشتوانه بدتر از سکوت است.
+      operationId: explainNextAction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [task_id]
+              properties:
+                task_id:
+                  type: string
+                  format: uuid
+                  description: باید از میان کارهای آمادهٔ همان کاربر باشد
+                locale:
+                  type: string
+                  enum: [fa, en]
+      responses:
+        '201':
+          description: توضیح (یا نبودِ آن) به‌همراه دلیل‌های خود موتور
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      answer:
+                        type: string
+                        nullable: true
+                        description: نثر مدل؛ `null` وقتی Provider پاسخ نداده
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            title:
+                              type: string
+                            source_ref:
+                              type: string
+                              nullable: true
+                      engine:
+                        type: string
+                        enum: [llm, template]
+                      model:
+                        type: string
+                        nullable: true
+                      fallback_reason:
+                        type: string
+                        nullable: true
+                      reasons:
+                        type: array
+                        description: کدهای دلیلِ موتور رتبه‌بندی — همان چیزی که کارت نشان می‌دهد
+                        items:
+                          type: string
+                      rank:
+                        type: integer
+        '400':
+          description: شناسهٔ نامعتبر
+        '404':
+          description: |
+            این کار از میان کارهای آمادهٔ فراخوان نیست — یا مال کاربر دیگری است،
+            یا مسدود/تمام‌شده. پاسخ وجود شناسه را تأیید نمی‌کند.
+
   /agent/proposals:
     get:
       tags: [Agent]

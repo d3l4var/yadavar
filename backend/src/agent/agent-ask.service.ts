@@ -262,6 +262,7 @@ export class AgentAskService {
       const emotion = COUNSEL_WORDS.find((word) => trimmed.toLowerCase().includes(word)) ?? '';
       const outcome = await this.counselOrchestrator.counsel({
         userId: user.userId,
+        runId: ctx.runId,
         emotion,
         question: trimmed,
         tasks,

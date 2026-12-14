@@ -172,3 +172,28 @@ test('the ranking surface fits a phone and a desktop without horizontal scroll',
     expect(overflow, `horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(2);
   }
 });
+
+/**
+ * KAP-6 — "why this one?" in prose.
+ *
+ * The card must never invent an explanation: either the assistant answered and the
+ * panel carries a sentence, or it did not and the panel says so plainly. Both are
+ * acceptable outcomes here because whether a provider is configured belongs to the
+ * deployment, not to the product — asserting one of them would break on the next
+ * `export LLM_API_KEY`.
+ */
+test('the explanation panel says something true, whichever engine answered', async ({ page, request }) => {
+  await seedCandidate(request);
+  await page.goto('/');
+
+  const button = page.getByTestId('next-action-explain');
+  await expect(button).toBeVisible({ timeout: 20_000 });
+  await button.click();
+
+  const panel = page.getByTestId('next-action-explanation');
+  // The provider budget is 8.5s, so this is slower than a normal assertion — and it is
+  // the one place in the suite where waiting is the feature.
+  await expect(panel).toBeVisible({ timeout: 30_000 });
+  const text = (await panel.innerText()).trim();
+  expect(text.length, 'an empty explanation panel is worse than no button').toBeGreaterThan(0);
+});

@@ -2388,8 +2388,84 @@ describe('Yadavar API (e2e)', () => {
       expect(asked.body.data.answer).toContain('درمانگر');
     });
 
+    it('records the turn in the usage log — and keeps the sentence out of it', async () => {
+      const question = `خسته‌ام ${Date.now()}`;
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question, locale: 'fa' })
+        .expect(201);
+
+      const rows = await prisma.knowledge_usage_log.findMany({
+        where: { user_id: userId },
+        orderBy: { created_at: 'desc' },
+        take: 1,
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].intent).toBe('COUNSEL');
+      // The log points at the run and the entries, never at what the user typed.
+      expect(rows[0].run_id).toBeTruthy();
+      expect(JSON.stringify(rows[0])).not.toContain(question);
+      // `accepted` is true exactly when the model's text is what the user read.
+      expect(rows[0].response_accepted).toBe(asked.body.data.answer_engine === 'llm');
+    });
+
     afterAll(() => {
       delete process.env.KNOWLEDGE_ADMIN_EMAILS;
+    });
+  });
+
+  /**
+   * KAP-6 — "why did this one come first?", in prose.
+   *
+   * The contract that matters is the shape and the refusal: an explanation is a
+   * sentence plus the engine's own reasons, and a task that is not among the caller's
+   * ready work is a 404 whether it belongs to someone else or is simply blocked.
+   */
+  describe('explain (KAP-6)', () => {
+    let readyTaskId = '';
+
+    beforeAll(async () => {
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: `کار برای توضیح ${Date.now()}`, user_priority: 'HIGH', estimated_duration_minutes: 30 })
+        .expect(201);
+      readyTaskId = created.body.data.id;
+      await request(http).patch(`/api/v1/tasks/${readyTaskId}`).set(auth()).send({ status: 'READY' }).expect(200);
+    });
+
+    it('explains a ready task with the engine’s own reasons', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/explain')
+        .set(auth())
+        .send({ task_id: readyTaskId, locale: 'fa' })
+        .expect(201);
+
+      expect(Array.isArray(res.body.data.reasons)).toBe(true);
+      expect(res.body.data.rank).toBeGreaterThan(0);
+      expect(['llm', 'template']).toContain(res.body.data.engine);
+      expect(Array.isArray(res.body.data.sources)).toBe(true);
+      // No prose without a provider — and never prose that claims one when it's off.
+      if (res.body.data.engine === 'template') {
+        expect(res.body.data.answer).toBeNull();
+        expect(res.body.data.fallback_reason).toBeTruthy();
+      } else {
+        expect(typeof res.body.data.answer).toBe('string');
+      }
+    });
+
+    it('404s a task that is not among the caller’s ready work', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/explain')
+        .set(auth())
+        .send({ task_id: '00000000-0000-4000-8000-000000000000', locale: 'fa' })
+        .expect(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    });
+
+    it('rejects a malformed id before it reaches the ranking engine', async () => {
+      await request(http).post('/api/v1/agent/explain').set(auth()).send({ task_id: 'nope' }).expect(400);
     });
   });
 });

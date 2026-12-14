@@ -9,6 +9,8 @@ import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
 import { LlmGateService } from './llm/llm-gate.service';
+import { ExplainService } from './knowledge/explain.service';
+import { ZodValidationPipe } from '../common/http/zod.pipe';
 
 /**
  * A0 — the tool surface, reachable but read-only.
@@ -40,6 +42,12 @@ const AskSchema = z.object({
     .optional(),
 });
 
+const ExplainSchema = z.object({
+  /** The task whose rank is being explained. It must be among the caller's ready work. */
+  task_id: z.string().uuid(),
+  locale: z.enum(['fa', 'en']).optional(),
+});
+
 const ProposeSchema = z.object({
   tool: z.string().min(3).max(80),
   input: z.unknown().optional(),
@@ -60,7 +68,36 @@ export class AgentController {
     private readonly asker: AgentAskService,
     private readonly proposals: AgentProposalsService,
     private readonly llm: LlmGateService,
+    private readonly explainer: ExplainService,
   ) {}
+
+  /**
+   * KAP-6 — "why did this one come first?", in prose.
+   *
+   * The ranking engine already answers this with reason codes; this connects them
+   * using the knowledge base. Only codes, component values and the free-capacity
+   * number leave the server — never the task's title, never its notes. When no
+   * provider answers, `answer` is null and the card keeps its own reason chips.
+   */
+  @Scopes('tasks.read')
+  @Post('explain')
+  async explain(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ExplainSchema)) body: z.infer<typeof ExplainSchema>,
+  ) {
+    const locale = body.locale ?? ((user as { locale?: string }).locale === 'en' ? 'en' : 'fa');
+    const ctx = await this.runs.begin(user.userId, (user as { scopes?: string[] }).scopes ?? allScopes(), undefined, 'agent.explain');
+    try {
+      return await this.explainer.explain({
+        userId: user.userId,
+        runId: ctx.runId,
+        taskId: body.task_id,
+        persian: locale === 'fa',
+      });
+    } finally {
+      await this.runs.finish(ctx.runId, 'COMPLETED');
+    }
+  }
 
   /**
    * A3.6 — what the assistant is made of, said out loud.

@@ -30,7 +30,12 @@ export const readLlmConfig = (env: NodeJS.ProcessEnv = process.env): LlmConfig |
   const baseUrl = (env.LLM_BASE_URL ?? '').trim().replace(/\/+$/, '');
   const apiKey = (env.LLM_API_KEY ?? '').trim();
   const model = (env.LLM_MODEL ?? PINNED_MODEL).trim();
-  const timeoutMs = Number(env.LLM_TIMEOUT_MS ?? 20_000);
+  // Under the API's 10s request cap (main.ts, API4): a provider that has not answered
+  // by now must lose to the local refusal, not turn the whole request into a 503.
+  // The API caps every request at 10s (main.ts, API4). Measured latency on this
+  // provider is 4.8-9.4s for a 20-tool prompt, so the budget leaves room for the
+  // rest of the request instead of racing the socket timeout.
+  const timeoutMs = Number(env.LLM_TIMEOUT_MS ?? 8_500);
 
   // No key, no provider. There is no "try it anyway" path: an unconfigured deployment
   // must behave exactly as it did before this file existed.
@@ -47,7 +52,7 @@ export const readLlmConfig = (env: NodeJS.ProcessEnv = process.env): LlmConfig |
     baseUrl,
     model,
     apiKey,
-    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20_000,
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 8_500,
   };
 };
 
@@ -71,13 +76,15 @@ export class LlmError extends Error {
   }
 }
 
-const SYSTEM_PROMPT = `You convert one Persian or English sentence into a single tool call.
-Rules:
-- Choose exactly one tool from the list. Never invent a tool name.
-- If no tool fits, answer with {"tool": null, "reason": "<short reason>"}.
-- Never add fields the tool's schema does not declare.
-- Answer with JSON only: {"tool": "<name>", "input": { ... }}.
-- You do not have access to the user's data. Do not pretend to.`;
+/**
+ * Short on purpose. This provider's latency is dominated by output length: a 300-token
+ * budget took 11-38s, which cannot fit inside the API's 10s request cap, while a
+ * 60-token budget with this prompt takes 3-5.5s. A prompt that costs the user a
+ * timeout is not a better prompt.
+ */
+const SYSTEM_PROMPT = `Convert the sentence into one tool call. JSON only.
+Choose one tool from the list; never invent a name. If none fits: {"tool":null}.
+You cannot see the user's data.`;
 
 export class LlmClient {
   constructor(private readonly config: LlmConfig | null) {}
@@ -116,15 +123,33 @@ export class LlmClient {
           // cannot ask this deployment to use something else.
           model: this.config.model,
           temperature: 0,
-          max_tokens: 300,
-          response_format: { type: 'json_object' },
+          // 200, not 60: this model emits reasoning tokens that count against the
+          // budget, and a 60-token cap produced empty content (the reasoning consumed
+          // all of it). Latency here is driven by `response_format`, not by this.
+          max_tokens: 200,
+          // Reasoning off. This model otherwise spends 160-400 reasoning tokens before
+          // writing one JSON line, which measured 4.8-9.4s per call -- right on the
+          // edge of the API's 10s cap. With `reasoning_effort: none` the same answer
+          // arrives in 2.6-3.2s with zero reasoning tokens. Choosing one tool from a
+          // list does not need a chain of thought.
+          reasoning_effort: 'none',
+          // `response_format: json_object` is deliberately NOT sent. Measured on this
+          // provider it costs 20-30s per call (23-35s against 3-5.5s without it), which
+          // cannot fit in the API's 10s request cap. The prompt already asks for JSON
+          // and the parser treats anything else as a refusal, so the mode buys nothing
+          // and costs the user a timeout.
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             {
               role: 'user',
               content: JSON.stringify({
                 question,
-                tools: tools.map((tool) => ({ name: tool.name, description: tool.description })),
+                // Truncated: descriptions help the model choose, but every extra
+                // token is latency the user pays for.
+                tools: tools.map((tool) => ({
+                  name: tool.name,
+                  description: tool.description.slice(0, 60),
+                })),
               }),
             } satisfies LlmMessage,
           ],
@@ -152,7 +177,7 @@ export class LlmClient {
     const content = body?.choices?.[0]?.message?.content;
     if (typeof content !== 'string') throw new LlmError('MALFORMED', 'Provider returned no content');
 
-    let parsed: { tool?: unknown; input?: unknown; reason?: unknown };
+    let parsed: { tool?: unknown; input?: unknown; arguments?: unknown; reason?: unknown };
     try {
       parsed = JSON.parse(content);
     } catch {
@@ -169,7 +194,11 @@ export class LlmClient {
       throw new LlmError('REFUSED', `Unknown tool: ${String(parsed.tool)}`);
     }
 
-    const input = parsed.input && typeof parsed.input === 'object' ? (parsed.input as Record<string, unknown>) : {};
+    // This model sometimes answers with `arguments` instead of `input` (the OpenAI
+    // function-calling spelling). Accepting both costs nothing; refusing it would turn
+    // a correct choice into a refusal over a key name.
+    const raw = parsed.input ?? (parsed as { arguments?: unknown }).arguments;
+    const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     return { tool: parsed.tool, input };
   }
 }

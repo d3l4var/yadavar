@@ -34,6 +34,13 @@ interface AiSettings {
   updated_at: string | null;
 }
 
+/** A3.6 — what the assistant is made of, reported by the server, not guessed here. */
+interface AgentCapabilities {
+  planner: string;
+  external: { configured: boolean; model: string | null; sends: string };
+  tools: { read: number; write: number };
+}
+
 interface PrivacyDashboard {
   ai: { enabled: boolean; modules: Record<AiModule, boolean>; provider: string; model: string };
   notes: { total: number; private: number; standard: number; public: number };
@@ -48,6 +55,10 @@ export default function AiSettingsCard() {
   const [pending, setPending] = useState<boolean | null>(null);
 
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<AiSettings>('/ai/settings') });
+  const capabilities = useQuery({
+    queryKey: ['agent-capabilities'],
+    queryFn: () => get<AgentCapabilities>('/agent/capabilities'),
+  });
   const dashboard = useQuery({
     queryKey: ['privacy-dashboard'],
     queryFn: () => get<PrivacyDashboard>('/users/me/privacy-dashboard'),
@@ -104,6 +115,18 @@ export default function AiSettingsCard() {
       </label>
       <p className="mt-2 text-[11px] text-ink-400" data-testid="ai-provider">
         {t('ai.provider', { provider: settings.data?.provider ?? 'local-extractive' })}
+      </p>
+      {/*
+        A3.6 — the line that makes the privacy claim checkable. It is read from the
+        server's own configuration, so it cannot drift from what the service does.
+      */}
+      <p
+        className={clsx('mt-1 text-[11px]', capabilities.data?.external.configured ? 'text-amber-700' : 'text-emerald-700')}
+        data-testid="ai-external"
+      >
+        {capabilities.data?.external.configured
+          ? t('ai.externalOn', { model: capabilities.data.external.model ?? '—' })
+          : t('ai.externalOff')}
       </p>
 
       <fieldset className="mt-4" data-testid="ai-modules">

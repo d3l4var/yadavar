@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError, type ToolContext } from './tool-contract';
@@ -153,6 +153,8 @@ export function formatRead(
 
 @Injectable()
 export class AgentAskService {
+  private readonly logger = new Logger(AgentAskService.name);
+
   private readonly planner: Planner = new RuleBasedPlanner();
 
   constructor(
@@ -297,15 +299,21 @@ export class AgentAskService {
     question: string,
   ): Promise<{ tool: string; input: Record<string, unknown> } | null> {
     if (!this.llm.configured) return null;
-    if (!(await this.llm.allowed(user.userId))) return null;
+    if (!(await this.llm.allowed(user.userId))) {
+      this.logger.debug('external provider skipped: no consent');
+      return null;
+    }
 
     try {
       // Only names and descriptions go out — never data.
       const tools = this.router.list(user.scopes).map((tool) => ({ name: tool.name, description: tool.description }));
       const choice = await this.llm.chooseTool(question, tools);
       return choice ?? null;
-    } catch {
+    } catch (error) {
       // A provider failure is not an answer: keep the local refusal, which is honest.
+      // The reason is logged because "the assistant did not understand" and "the
+      // provider timed out" look identical to the user and mean different things.
+      this.logger.warn(`external provider gave no answer: ${(error as Error).message}`);
       return null;
     }
   }

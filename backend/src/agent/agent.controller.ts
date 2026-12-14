@@ -8,6 +8,7 @@ import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
+import { LlmGateService } from './llm/llm-gate.service';
 
 /**
  * A0 — the tool surface, reachable but read-only.
@@ -58,7 +59,34 @@ export class AgentController {
     private readonly runs: AgentRunService,
     private readonly asker: AgentAskService,
     private readonly proposals: AgentProposalsService,
+    private readonly llm: LlmGateService,
   ) {}
+
+  /**
+   * A3.6 — what the assistant is made of, said out loud.
+   *
+   * The product's privacy claim is only checkable if the user can see *which* engine
+   * answers and whether anything leaves the machine. So this reports the planner, the
+   * external provider's state (and its pinned model), and the tool counts by kind —
+   * no secrets, no key, no endpoint credentials.
+   */
+  @Scopes('tasks.read')
+  @Get('capabilities')
+  capabilities(@CurrentUser() user: AuthUser) {
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    const read = this.router.list(scopes, 'read');
+    const write = this.router.list(scopes, 'write');
+    return {
+      planner: 'rule-based',
+      external: {
+        configured: this.llm.configured,
+        model: this.llm.model,
+        // Named plainly: this is the whole of what a provider receives.
+        sends: 'question + tool names',
+      },
+      tools: { read: read.length, write: write.length },
+    };
+  }
 
   /**
    * A2 — propose a write. Nothing changes here; the response is an intent with an

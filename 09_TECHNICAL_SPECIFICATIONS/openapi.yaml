@@ -3079,6 +3079,38 @@ paths:
         '409':
           description: قبلاً تصمیم گرفته شده
 
+  /agent/capabilities:
+    get:
+      tags: [Agent]
+      summary: دستیار از چه ساخته شده (A3.6)
+      description: |
+        برنامه‌ریز، وضعیت provider بیرونی و مدل قفل‌شدهٔ آن، و شمار ابزارها به
+        تفکیک خواندن/نوشتن. این تنها راهی است که کاربر می‌تواند ادعای حریم
+        خصوصی را **بررسی** کند: «آیا چیزی از سرور بیرون می‌رود؟» پاسخ از
+        پیکربندی خود سرور می‌آید، نه از یک ثابت در کلاینت. هیچ کلید یا رمزی در
+        پاسخ نیست.
+      operationId: agentCapabilities
+      responses:
+        '200':
+          description: قابلیت‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  planner: { type: string, example: rule-based }
+                  external:
+                    type: object
+                    properties:
+                      configured: { type: boolean }
+                      model: { type: string, nullable: true, example: deepseek-v4-flash }
+                      sends: { type: string, example: question + tool names }
+                  tools:
+                    type: object
+                    properties:
+                      read: { type: integer }
+                      write: { type: integer }
+
   /agent/runs:
     get:
       tags: [Agent]

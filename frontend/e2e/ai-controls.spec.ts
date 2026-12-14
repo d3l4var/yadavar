@@ -68,6 +68,20 @@ test.describe('AI module controls', () => {
     await expect(page.getByTestId('ai-module-NOTES_ANALYSIS')).toHaveAttribute('aria-checked', 'false');
   });
 
+  test('says whether an external model is in use, and what it would receive', async ({ page }) => {
+    await page.goto('/ai');
+    const line = page.getByTestId('ai-external');
+    await expect(line).toBeVisible();
+
+    // The line must always say something definite: either "off, no text leaves the
+    // server", or the model's name and what it receives. A blank or vague line is the
+    // failure this test exists to catch.
+    await expect(line).not.toBeEmpty();
+    const text = (await line.textContent()) ?? '';
+    expect(text).toMatch(/خاموش|deepseek-v4-flash/);
+    if (text.includes('خاموش')) expect(text).toContain('هیچ متنی');
+  });
+
   test('the dashboard counts what the account actually holds', async ({ page, request }) => {
     // Two notes, one of them private: the dashboard must report exactly that.
     for (const body of [{ content: 'یادداشت عمومی ' + Date.now() }, { content: 'یادداشت خصوصی ' + Date.now(), privacy_level: 'PRIVATE' }]) {

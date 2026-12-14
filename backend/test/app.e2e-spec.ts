@@ -2235,6 +2235,24 @@ describe('Yadavar API (e2e)', () => {
       await request(http).get(`/api/v1/calendar/entries/${created.body.data.id}`).set(auth()).expect(404);
     });
 
+    it('reports what the assistant is made of, and whether text can leave', async () => {
+      const res = await request(http).get('/api/v1/agent/capabilities').set(auth());
+      if (res.status !== 200) throw new Error(`capabilities answered ${res.status}: ${JSON.stringify(res.body)}`);
+      const data = res.body.data;
+
+      expect(data.planner).toBe('rule-based');
+      // Whether a provider is configured is a property of the deployment, not of the
+      // code, so this asserts the *contract*: a boolean, and the model named whenever
+      // the answer is yes. A key installed on this box must not break the suite.
+      expect(typeof data.external.configured).toBe('boolean');
+      expect(data.external.sends).toBe('question + tool names');
+      if (data.external.configured) expect(data.external.model).toBe('deepseek-v4-flash');
+      expect(data.tools.read).toBeGreaterThan(0);
+      expect(data.tools.write).toBeGreaterThan(0);
+      // No secret ever appears in this payload.
+      expect(JSON.stringify(data)).not.toContain('LLM_API_KEY');
+    });
+
     it('proposes a plan and applies only what the autonomy policy allows', async () => {
       const asked = await request(http)
         .post('/api/v1/agent/ask')

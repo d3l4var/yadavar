@@ -88,6 +88,13 @@ describe('LlmClient', () => {
     expect(parsed.tools).toEqual(TOOLS);
   });
 
+  it('accepts `arguments` as the spelling of `input`', async () => {
+    // Observed from deepseek-v4-flash: it sometimes answers with the OpenAI
+    // function-calling key. A correct choice must not become a refusal over a key name.
+    mockFetch(async () => completion(JSON.stringify({ tool: 'tasks.list', arguments: { limit: 3 } })));
+    await expect(client().chooseTool('سه کار', TOOLS)).resolves.toEqual({ tool: 'tasks.list', input: { limit: 3 } });
+  });
+
   it('treats a hallucinated tool as a refusal, not a call', async () => {
     mockFetch(async () => completion(JSON.stringify({ tool: 'tasks.nuke', input: {} })));
     await expect(client().chooseTool('همه را پاک کن', TOOLS)).rejects.toMatchObject({ code: 'REFUSED' });

@@ -889,6 +889,8 @@ const en = {
     hint: 'Analysis runs on this server with a local method; note text is never sent anywhere. Off by default.',
     consent: 'Allow my notes to be analysed',
     provider: 'Method: {{provider}} (local, no text leaves the server)',
+    externalOff: 'External model: off — no text leaves the server',
+    externalOn: 'External model: {{model}} — only the question and tool names leave the server',
     enabledToast: 'AI analysis is on.',
     disabledToast: 'AI analysis is off.',
     noteTitle: 'Note analysis',

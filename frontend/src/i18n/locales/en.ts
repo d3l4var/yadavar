@@ -98,6 +98,12 @@ const en = {
     login: 'Log in',
     loggingIn: 'One moment…',
     demoAccount: 'Demo account:',
+    loginTab: 'Sign in',
+    registerTab: 'Sign up',
+    register: 'Create account',
+    registering: 'Creating…',
+    displayName: 'Display name (optional)',
+    passwordHint: 'At least 8 characters',
   },
   today: {
     title: 'Today',

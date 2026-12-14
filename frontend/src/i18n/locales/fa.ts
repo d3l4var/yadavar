@@ -98,6 +98,12 @@ const fa = {
     login: 'ورود',
     loggingIn: 'لحظه‌ای…',
     demoAccount: 'حساب نمونه:',
+    loginTab: 'ورود',
+    registerTab: 'ثبت‌نام',
+    register: 'ساخت حساب',
+    registering: 'در حال ساخت…',
+    displayName: 'نام نمایشی (اختیاری)',
+    passwordHint: 'حداقل ۸ نویسه',
   },
   today: {
     title: 'امروز',

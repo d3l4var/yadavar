@@ -36,6 +36,9 @@ test.describe('agent assistant (A1)', () => {
   let current: Session;
 
   test.beforeAll(async ({ request }: { request: APIRequestContext }) => {
+    // Hooks keep their own 45s budget even when the describe sets a longer one, and
+    // `registerAccount` legitimately waits 61s when it hits the auth rate limit.
+    test.setTimeout(180_000);
     current = await registerAccount(request, {
       api: API,
       prefix: 'e2e-agent',

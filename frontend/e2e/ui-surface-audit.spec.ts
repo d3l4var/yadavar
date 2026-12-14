@@ -46,6 +46,10 @@ test.describe('UI surface audit', () => {
   let current: Session;
 
   test.beforeAll(async ({ request }: { request: APIRequestContext }) => {
+    // Hooks keep their own 45s budget even when the describe sets a longer one, and
+    // `registerAccount` legitimately waits 61s when it hits the auth rate limit. Without
+    // this the hook times out and the failure looks like a broken page.
+    test.setTimeout(180_000);
     current = await registerAccount(request, {
       api: API,
       prefix: 'e2e-surface',

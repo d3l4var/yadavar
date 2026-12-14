@@ -98,6 +98,12 @@ const ar = {
     login: 'تسجيل الدخول',
     loggingIn: 'لحظة…',
     demoAccount: 'حساب تجريبي:',
+    loginTab: 'تسجيل الدخول',
+    registerTab: 'إنشاء حساب',
+    register: 'إنشاء حساب',
+    registering: 'جارٍ الإنشاء…',
+    displayName: 'الاسم المعروض (اختياري)',
+    passwordHint: '٨ أحرف على الأقل',
   },
   today: {
     title: 'اليوم',

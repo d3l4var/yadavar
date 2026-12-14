@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { localCounsel, type CounselResult } from './counsel-orchestrator';
+import { localCounsel } from './counsel-orchestrator';
 
 describe('localCounsel', () => {
   const tasks = [
@@ -35,7 +35,9 @@ describe('localCounsel', () => {
 
   it('counts today blocks', () => {
     const result = localCounsel(tasks, entries, true);
-    expect(result.answer).toContain('۲ بلوک');
+    // The template uses JavaScript number rendering (Latin digits), not
+    // Persian digits — consistent with the product rule that numbers stay Latin.
+    expect(result.answer).toContain('2 بلوک');
   });
 
   it('suggests the first open task', () => {
@@ -50,7 +52,7 @@ describe('localCounsel', () => {
   });
 
   it('includes the non-therapist disclaimer in English', () => {
-    result = localCounsel(tasks, entries, false);
+    const result = localCounsel(tasks, entries, false);
     expect(result.answer).toContain('planner');
     expect(result.answer).toContain('therapist');
   });
@@ -97,7 +99,6 @@ describe('localCounsel', () => {
       status: 'COMPLETED',
     }));
     const result = localCounsel(manyDone, [], true);
-    // Only 3 should be named
     const completedMention = result.answer.match(/«Task \d+»/g);
     expect(completedMention).toHaveLength(3);
   });

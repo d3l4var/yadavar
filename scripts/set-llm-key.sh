@@ -49,26 +49,31 @@ fi
 FINGERPRINT="$(printf '%s' "${KEY}" | sha256sum | cut -c1-12)"
 
 echo "==> writing the key into ${CONTAINER}:${ENV_PATH} (length ${#KEY}, sha256 ${FINGERPRINT}…)"
+# The file's owner and mode belong to whoever runs the service, not to this script.
+# Forcing 600 root:root here once took the API down with EACCES, so the existing
+# owner and mode are captured first and restored after the write.
 incus exec "${CONTAINER}" -- bash -lc "cd /srv/yadavar/backend && \
   touch .env && \
+  OWNER=\$(stat -c '%U:%G' .env) && MODE=\$(stat -c '%a' .env) && \
   grep -v '^LLM_API_KEY=' .env > .env.tmp || true; \
   printf 'LLM_API_KEY=%s\n' '${KEY}' >> .env.tmp; \
   mv .env.tmp .env; \
-  chmod 600 .env; \
+  chown \"\$OWNER\" .env; chmod \"\$MODE\" .env; \
   grep -q '^LLM_BASE_URL=' .env || printf 'LLM_BASE_URL=https://api.gapgpt.ir/v1\n' >> .env; \
   grep -q '^LLM_MODEL=' .env || printf 'LLM_MODEL=deepseek-v4-flash\n' >> .env; \
-  grep -q '^LLM_TIMEOUT_MS=' .env || printf 'LLM_TIMEOUT_MS=20000\n' >> .env"
+  grep -q '^LLM_TIMEOUT_MS=' .env || printf 'LLM_TIMEOUT_MS=20000\n' >> .env; \
+  stat -c '    .env is %U:%G %a' .env"
 
 echo "==> restarting the API"
 incus exec "${CONTAINER}" -- bash -lc 'systemctl restart yadavar-api'
 sleep 3
 
 echo "==> provider status (from the service log; the key is never logged)"
-incus exec "${CONTAINER}" -- bash -lc 'journalctl -u yadavar-api --since "-1 min" --no-pager | grep -iE "External provider enabled|LLM configuration rejected" | tail -2' || true
+incus exec "${CONTAINER}" -- bash -lc 'journalctl -u yadavar-api --since "-2 min" --no-pager | grep -iE "External provider enabled|LLM configuration rejected" | tail -2' || true
 
 echo "==> health"
-curl -s http://127.0.0.1:3000/health || incus exec "${CONTAINER}" -- bash -lc 'curl -s http://127.0.0.1:3000/health'
+incus exec "${CONTAINER}" -- bash -lc 'curl -s http://127.0.0.1:3000/health'
 echo
 
-echo "Done. The key is in ${ENV_PATH} (mode 600) and is not printed anywhere."
+echo "Done. The key is in ${ENV_PATH} (owner and mode unchanged, never printed)."
 echo "To remove it:  incus exec ${CONTAINER} -- sed -i '/^LLM_API_KEY=/d' ${ENV_PATH} && incus exec ${CONTAINER} -- systemctl restart yadavar-api"

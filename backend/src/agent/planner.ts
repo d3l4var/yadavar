@@ -37,6 +37,9 @@ export interface Plan {
     | 'UPDATE_NOTE'
     | 'DELETE_NOTE'
     | 'CONVERT_NOTE'
+    | 'CREATE_EVENT'
+    | 'UPDATE_EVENT'
+    | 'DELETE_EVENT'
     | 'COUNSEL'
     | 'UNSUPPORTED';
   calls: PlannedCall[];
@@ -52,7 +55,13 @@ export interface Plan {
    * A3.1 — what the sentence named, when the action needs an existing record. The
    * ask service resolves it against `tasks.list`; the planner never guesses an id.
    */
-  target?: { reference?: string; due_date?: string; pronoun?: boolean; new_value?: string };
+  target?: {
+    reference?: string;
+    due_date?: string;
+    pronoun?: boolean;
+    new_value?: string;
+    time?: { hour: number; minute: number };
+  };
 }
 
 export interface AnswerInput {
@@ -176,20 +185,60 @@ export class RuleBasedPlanner implements Planner {
       if (!reference && !isPronoun) {
         return { intent: 'UNSUPPORTED', calls: [], refusal: intent.clarification ?? 'کدام مورد را منظورت بود؟' };
       }
-      const listTool = noteTarget ? 'notes.list' : 'tasks.list';
+      const eventTarget = intent.entity === 'event';
+      const listTool = eventTarget ? 'calendar.entries' : noteTarget ? 'notes.list' : 'tasks.list';
+      const listInput = eventTarget
+        ? {
+            start_date: new Date(now.getTime() - 86_400_000).toISOString(),
+            end_date: new Date(now.getTime() + 60 * 86_400_000).toISOString(),
+            limit: 100,
+          }
+        : { limit: 50 };
       const target = {
         reference,
         due_date: intent.extracted.due_date,
         ...(isPronoun ? { pronoun: true } : {}),
         ...(intent.extracted.new_value ? { new_value: intent.extracted.new_value } : {}),
+        ...(intent.extracted.time ? { time: intent.extracted.time } : {}),
       };
-      const read = [{ tool: listTool, input: { limit: 50 }, reason: 'پیدا کردن موردی که گفتی' }];
+      const read = [{ tool: listTool, input: listInput, reason: 'پیدا کردن موردی که گفتی' }];
 
       if (intent.action === 'CONVERT') return { intent: 'CONVERT_NOTE', calls: read, target };
+      if (eventTarget) {
+        return { intent: intent.action === 'DELETE' ? 'DELETE_EVENT' : 'UPDATE_EVENT', calls: read, target };
+      }
       if (noteTarget) {
         return { intent: intent.action === 'DELETE' ? 'DELETE_NOTE' : 'UPDATE_NOTE', calls: read, target };
       }
       return { intent: intent.action === 'DELETE' ? 'DELETE_TASK' : 'UPDATE_TASK', calls: read, target };
+    }
+
+    if (intent.action === 'CREATE' && intent.entity === 'event' && intent.extracted.title) {
+      if (!intent.extracted.due_date) {
+        return {
+          intent: 'UNSUPPORTED',
+          calls: [],
+          refusal: 'برای ساخت رویداد، تاریخش را هم بگو (مثلاً «فردا ساعت ۱۵»).',
+        };
+      }
+      const start = new Date(intent.extracted.due_date);
+      if (intent.extracted.time) {
+        start.setHours(intent.extracted.time.hour, intent.extracted.time.minute, 0, 0);
+      } else {
+        // No time given: the proposal says 09:00–10:00 out loud, so approving it is a
+        // decision about a stated assumption rather than a silent one.
+        start.setHours(9, 0, 0, 0);
+      }
+      const end = new Date(start.getTime() + 60 * 60_000);
+      return {
+        intent: 'CREATE_EVENT',
+        calls: [],
+        proposal: {
+          tool: 'events.create',
+          input: { title: intent.extracted.title, start_at: start.toISOString(), end_at: end.toISOString() },
+          reason: 'ساخت رویداد از پرسش',
+        },
+      };
     }
 
     if (intent.action === 'CREATE' && intent.entity === 'note' && intent.extracted.title) {
@@ -305,7 +354,9 @@ export class RuleBasedPlanner implements Planner {
       plan.intent === 'UPDATE_NOTE' ||
       plan.intent === 'DELETE_NOTE' ||
       plan.intent === 'CONVERT_NOTE' ||
-      plan.intent === 'CREATE_NOTE'
+      plan.intent === 'CREATE_NOTE' ||
+      plan.intent === 'UPDATE_EVENT' ||
+      plan.intent === 'DELETE_EVENT'
     ) {
       // The ask service resolves the reference and writes the sentence; the planner
       // has nothing to add here.

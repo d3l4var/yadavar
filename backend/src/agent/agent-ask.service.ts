@@ -45,7 +45,9 @@ interface TaskRow {
 /** Persian text is compared without the characters that are written two ways. */
 export function normalizeFa(value: string): string {
   return value
-    .replace(/\u200c/g, ' ') // ZWNJ → space
+    // ZWNJ is a typographic joiner, not a word boundary: turning it into a space
+    // splits «جابه‌جایی» into two tokens, which inflates every match score.
+    .replace(/\u200c/g, '')
     .replace(/[يى]/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/[أإآ]/g, 'ا')
@@ -120,6 +122,10 @@ export class AgentAskService {
       (results.find((entry) => entry.tool === 'notes.list' && !entry.error)?.data as
         | { notes?: Array<{ id: string; title: string | null; excerpt: string }> }
         | undefined)?.notes ?? [];
+    const events =
+      (results.find((entry) => entry.tool === 'calendar.entries' && !entry.error)?.data as
+        | { entries?: Array<{ id: string; title: string; start_at: string; end_at: string }> }
+        | undefined)?.entries ?? [];
     const entries =
       (results.find((entry) => entry.tool === 'calendar.entries' && !entry.error)?.data as
         | { entries?: Array<{ id: string; title: string; start_at: string }> }
@@ -140,6 +146,14 @@ export class AgentAskService {
         ? this.fromContext(context, 'note', notes)
         : this.resolveNotes(plan.target?.reference ?? '', notes);
       const outcome = await this.decideNote(user, plan.intent, resolved, plan.target, persian);
+      answerText = outcome.answer;
+      citations = outcome.citations;
+      proposal = outcome.proposal;
+    } else if (plan.intent === 'UPDATE_EVENT' || plan.intent === 'DELETE_EVENT') {
+      const resolved = plan.target?.pronoun
+        ? this.fromContext(context, 'event', events.map((entry) => ({ id: entry.id, title: entry.title })))
+        : this.resolveEvents(plan.target?.reference ?? '', events);
+      const outcome = await this.decideEvent(user, plan.intent, resolved, plan.target, persian);
       answerText = outcome.answer;
       citations = outcome.citations;
       proposal = outcome.proposal;
@@ -262,7 +276,7 @@ export class AgentAskService {
   /** The previous turn's entity, when it is the kind this intent needs. */
   private fromContext(
     context: { last_entity?: { type: string; id: string; title?: string } } | undefined,
-    kind: 'task' | 'note',
+    kind: 'task' | 'note' | 'event',
     pool: Array<{ id: string; title: string | null }>,
   ): Array<{ task: TaskRow; score: number }> {
     const last = context?.last_entity;
@@ -362,6 +376,106 @@ export class AgentAskService {
         citations: [],
         proposal: null,
       };
+    }
+  }
+
+
+  private resolveEvents(
+    reference: string,
+    events: Array<{ id: string; title: string; start_at: string; end_at: string }>,
+  ): Array<{ task: TaskRow; score: number }> {
+    if (!reference) return [];
+    return events
+      .map((entry) => ({
+        task: { id: entry.id, title: entry.title, status: 'EVENT', due_date: entry.start_at },
+        score: matchScore(reference, entry.title),
+      }))
+      .filter((entry) => entry.score >= MATCH_THRESHOLD)
+      .sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * Events follow the same rule as tasks and notes. A reschedule needs a time; a
+   * rename needs a quoted value. Neither is invented.
+   */
+  private async decideEvent(
+    user: { userId: string; scopes: string[] },
+    intent: 'UPDATE_EVENT' | 'DELETE_EVENT',
+    matches: Array<{ task: TaskRow; score: number }>,
+    target: { new_value?: string; due_date?: string; time?: { hour: number; minute: number } } | undefined,
+    persian: boolean,
+  ): Promise<{
+    answer: string;
+    citations: Array<{ type: 'event'; id: string; title: string }>;
+    proposal: { id: string; summary: string; expires_at: Date; tool: string } | null;
+  }> {
+    if (matches.length === 0) {
+      return {
+        answer: persian ? 'رویدادی با این عنوان پیدا نکردم؛ چیزی تغییر نکرد.' : 'No event matched that; nothing changed.',
+        citations: [],
+        proposal: null,
+      };
+    }
+    if (matches.length > 1) {
+      const top = matches.slice(0, 3);
+      return {
+        answer: persian
+          ? `چند رویداد با این عنوان هست:\n${top.map((entry, index) => `${index + 1}. «${entry.task.title}»`).join('\n')}\nکدام را منظورت بود؟`
+          : `Several events match:\n${top.map((entry, index) => `${index + 1}. "${entry.task.title}"`).join('\n')}\nWhich one?`,
+        citations: top.map((entry) => ({ type: 'event' as const, id: entry.task.id, title: entry.task.title })),
+        proposal: null,
+      };
+    }
+
+    const event = matches[0].task;
+
+    if (intent === 'DELETE_EVENT') {
+      try {
+        const created = await this.proposals.propose(user.userId, user.scopes, 'events.delete', {
+          entry_id: event.id,
+          entry_title: event.title,
+        });
+        return {
+          answer: persian ? 'این را آماده کردم؛ تا تأیید نکنی چیزی تغییر نمی‌کند.' : 'Prepared; nothing changes until you approve.',
+          citations: [{ type: 'event', id: event.id, title: event.title }],
+          proposal: { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool },
+        };
+      } catch (error) {
+        const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
+        return { answer: persian ? `نتوانستم پیشنهاد بسازم (${code}).` : `Could not prepare the change (${code}).`, citations: [], proposal: null };
+      }
+    }
+
+    // A reschedule needs a date; the time is optional (the event keeps its hour).
+    if (!target?.due_date) {
+      return {
+        answer: persian ? 'به چه روزی منتقلش کنم؟' : 'Which day should it move to?',
+        citations: [{ type: 'event', id: event.id, title: event.title }],
+        proposal: null,
+      };
+    }
+
+    const currentStart = new Date(event.due_date ?? target.due_date);
+    const nextStart = new Date(target.due_date);
+    nextStart.setHours(target.time?.hour ?? currentStart.getHours(), target.time?.minute ?? currentStart.getMinutes(), 0, 0);
+    const durationMs = 60 * 60_000;
+    const nextEnd = new Date(nextStart.getTime() + durationMs);
+
+    try {
+      const created = await this.proposals.propose(user.userId, user.scopes, 'events.update', {
+        entry_id: event.id,
+        entry_title: event.title,
+        start_at: nextStart.toISOString(),
+        end_at: nextEnd.toISOString(),
+      });
+      return {
+        answer: persian ? 'این را آماده کردم؛ تا تأیید نکنی چیزی تغییر نمی‌کند.' : 'Prepared; nothing changes until you approve.',
+        citations: [{ type: 'event', id: event.id, title: event.title }],
+        proposal: { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool },
+      };
+    } catch (error) {
+      const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
+      return { answer: persian ? `نتوانستم پیشنهاد بسازم (${code}).` : `Could not prepare the change (${code}).`, citations: [], proposal: null };
     }
   }
 

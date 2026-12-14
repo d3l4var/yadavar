@@ -42,6 +42,8 @@ export interface Extracted {
   status?: 'COMPLETED' | 'IN_PROGRESS' | 'INBOX';
   /** A value the sentence quotes — «…» or "…" — used for a rename. */
   new_value?: string;
+  /** A clock time, when the sentence names one ("ساعت ۱۵", "15:30", "3pm"). */
+  time?: { hour: number; minute: number };
 }
 
 export interface ClassifiedIntent {
@@ -55,6 +57,16 @@ export interface ClassifiedIntent {
 }
 
 const PERSIAN = /[\u0600-\u06FF]/;
+
+/**
+ * Persian and Arabic-Indic digits are not `\d` in JavaScript, so "ساعت ۱۵" would
+ * never match a numeric pattern. Everything numeric goes through this first.
+ */
+export function normalizeDigits(text: string): string {
+  return text
+    .replace(/[\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+}
 
 const hasAny = (text: string, words: string[]): boolean => words.some((word) => text.includes(word));
 
@@ -104,7 +116,8 @@ export function nextWeekday(now: Date, day: number): Date {
  * a guess at a Persian date is worse than no date, because the user would have to
  * notice and correct it.
  */
-export function extractDate(text: string, now: Date): string | null {
+export function extractDate(raw: string, now: Date): string | null {
+  const text = normalizeDigits(raw);
   const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) return new Date(`${iso[1]}T00:00:00`).toISOString();
 
@@ -130,6 +143,39 @@ export function extractDate(text: string, now: Date): string | null {
 }
 
 /**
+ * The clock time in a sentence, or null.
+ *
+ * Only forms that are unambiguous: "ساعت ۱۵", "۱۵:۳۰", "3pm". A bare number is not a
+ * time — guessing one would put a meeting at the wrong hour, which is worse than
+ * asking.
+ */
+export function extractTime(raw: string): { hour: number; minute: number } | null {
+  const text = normalizeDigits(raw);
+  const colon = text.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (colon) {
+    const hour = Number(colon[1]);
+    const minute = Number(colon[2]);
+    if (hour <= 23 && minute <= 59) return { hour, minute };
+  }
+
+  const persian = text.match(/ساعت\s*(\d{1,2})(?::(\d{2}))?/);
+  if (persian) {
+    const hour = Number(persian[1]);
+    const minute = persian[2] ? Number(persian[2]) : 0;
+    if (hour <= 23 && minute <= 59) return { hour, minute };
+  }
+
+  const meridiem = text.match(/\b(\d{1,2})\s*(am|pm)\b/);
+  if (meridiem) {
+    let hour = Number(meridiem[1]) % 12;
+    if (meridiem[2] === 'pm') hour += 12;
+    return { hour, minute: 0 };
+  }
+
+  return null;
+}
+
+/**
  * Words that carry the request rather than the thing being named. Token filtering,
  * not a word-boundary regex: `\b` is defined on ASCII, so it matches nothing in
  * Persian and the "reference" would end up being the whole sentence.
@@ -138,7 +184,7 @@ const REFERENCE_STOPWORDS = new Set([
   'را', 'رو', 'که', 'به', 'از', 'در', 'با', 'برای', 'یک', 'این', 'آن', 'هم', 'من', 'مال', 'کار', 'وظیفه', 'تسک',
   'ببر', 'عوض', 'تغییر', 'کن', 'کنید', 'بده', 'بنداز', 'منتقل', 'جابه‌جا', 'جابجا', 'حذف', 'پاک', 'بردار',
   'عنوان', 'عنوانش', 'متن', 'متنش', 'محتوا', 'title', 'content', 'rename',
-  'یادداشت', 'یادداشت‌ها', 'یادداشتم', 'نوت', 'رویداد', 'جلسه', 'قرار',
+  'یادداشت', 'یادداشت‌ها', 'یادداشتم', 'نوت', 'رویداد',
   'یادم', 'باشه', 'بنداز', 'اضافه', 'بساز', 'ثبت', 'جدید', 'تبدیل', 'چی', 'چند', 'کدام', 'است', 'هست', 'شده',
   'the', 'a', 'an', 'to', 'of', 'my', 'me', 'it', 'is', 'are', 'and', 'for', 'in', 'on', 'move', 'change',
   'delete', 'remove', 'create', 'add', 'task', 'note', 'event', 'due', 'date', 'please', 'can', 'you',
@@ -205,6 +251,7 @@ export function classifyIntent(question: string, now: Date): ClassifiedIntent {
   const due_date = extractDate(text, now) ?? undefined;
   const reference = referenceOf(question);
   const new_value = quotedValue(question);
+  const time = extractTime(text);
   const entity = entityOf(text);
 
   if (hasAny(text, DELETE_WORDS)) {
@@ -271,7 +318,12 @@ export function classifyIntent(question: string, now: Date): ClassifiedIntent {
         clarification: persian ? 'عنوانش را هم بنویس تا بسازم.' : 'Give it a title and I will prepare it.',
       };
     }
-    return { action: 'CREATE', entity: entity === 'unknown' ? 'task' : entity, confidence: 0.85, extracted: { title: reference, due_date } };
+    return {
+      action: 'CREATE',
+      entity: entity === 'unknown' ? 'task' : entity,
+      confidence: 0.85,
+      extracted: { title: reference, due_date, ...(time ? { time } : {}) },
+    };
   }
 
   if (hasAny(text, PLAN_WORDS)) {

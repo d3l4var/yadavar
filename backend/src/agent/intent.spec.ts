@@ -118,12 +118,19 @@ describe('referenceOf', () => {
 describe('matchScore — a shared word is not a match', () => {
   it('normalises the characters that are written two ways', () => {
     expect(normalizeFa('كار گزارش')).toBe('کار گزارش');
-    expect(normalizeFa('می‌خواهم')).toBe('می خواهم');
+    // ZWNJ is removed, not turned into a space: splitting on it inflates the score.
+    expect(normalizeFa('می‌خواهم')).toBe('میخواهم');
   });
 
   it('scores a full match as 1 and a coincidence below the threshold', () => {
     expect(matchScore('گزارش ماهانه', 'گزارش ماهانه مالی')).toBe(1);
     expect(matchScore('گزارش فروش هفتگی', 'گزارش ماهانه مالی')).toBeLessThan(MATCH_THRESHOLD);
+  });
+
+  it('does not let a ZWNJ split one word into two matching tokens', () => {
+    // «جلسه قابل جابه‌جایی» must not match a reference of «جابه‌جایی 1797…»: two of
+    // three tokens would be 0.67, over the threshold, on a coincidence.
+    expect(matchScore('جابه‌جایی 1797215650903', 'جلسه قابل جابه‌جایی')).toBeLessThan(MATCH_THRESHOLD);
   });
 
   it('ignores one-letter tokens, which match everything', () => {

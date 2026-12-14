@@ -2153,6 +2153,88 @@ describe('Yadavar API (e2e)', () => {
       expect(asked.body.data.proposal.summary).toContain(title);
     });
 
+    it('creates a calendar event from a sentence with a time', async () => {
+      const title = `جلسه آزمون ${Date.now()}`;
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `جلسه ${title} رو فردا ساعت ۱۵ بساز`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('CREATE_EVENT');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'events.create' });
+      // The hour the user said is the hour the proposal carries (the summary is
+      // Persian-formatted, so the hour is asserted on the created entry below).
+      expect(asked.body.data.proposal.summary).toContain(title);
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .expect(201);
+      const entryId = approved.body.data.result.id as string;
+
+      const entry = await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+      expect(entry.body.data.title).toContain(title);
+      expect(new Date(entry.body.data.start_at).getHours()).toBe(15);
+    });
+
+    it('reschedules an event named in words', async () => {
+      const title = `رویداد جابه‌جایی ${Date.now()}`;
+      const created = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FIXED_COMMITMENT',
+          title,
+          start_at: new Date(Date.now() + 86_400_000).toISOString(),
+          end_at: new Date(Date.now() + 90_000_000).toISOString(),
+        })
+        .expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `رویداد ${title} رو به پنجشنبه ببر`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'events.update' });
+
+      await request(http).post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`).set(auth()).expect(201);
+
+      const after = await request(http).get(`/api/v1/calendar/entries/${created.body.data.id}`).set(auth()).expect(200);
+      expect(new Date(after.body.data.start_at).getDay()).toBe(4); // Thursday
+    });
+
+    it('deletes an event named in words', async () => {
+      const title = `رویداد حذفی ${Date.now()}`;
+      const created = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title,
+          start_at: new Date(Date.now() + 172_800_000).toISOString(),
+          end_at: new Date(Date.now() + 176_400_000).toISOString(),
+        })
+        .expect(201);
+
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: `رویداد ${title} رو حذف کن`, locale: 'fa' })
+        .expect(201);
+
+      expect(asked.body.data.intent).toBe('DELETE_EVENT');
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'events.delete' });
+
+      await request(http).post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`).set(auth()).expect(201);
+
+      await request(http).get(`/api/v1/calendar/entries/${created.body.data.id}`).set(auth()).expect(404);
+    });
+
     /**
      * Scope enforcement is pinned by `agent.spec.ts` ("refuses a tool the caller has
      * no scope for") rather than here: reaching it over HTTP needs a second OAuth

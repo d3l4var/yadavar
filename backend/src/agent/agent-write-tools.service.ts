@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 import { TasksService } from '../tasks/tasks.service';
 import { NotesService } from '../notes/notes.service';
+import { CalendarService } from '../calendar/calendar.service';
 import { ToolRegistry } from './tool-registry';
 import type { ToolDefinition } from './tool-contract';
 
@@ -62,6 +63,36 @@ const NOTE_CONVERT_INPUT = z
   .strict();
 const CONVERT_OUTPUT = z.object({ task_id: z.string(), title: z.string(), note_id: z.string() });
 
+const EVENT_CREATE_INPUT = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    start_at: z.string().datetime(),
+    end_at: z.string().datetime(),
+    calendar_id: z.string().uuid().optional(),
+    entry_type: z.enum(['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT']).optional(),
+  })
+  .strict();
+const EVENT_OUTPUT = z.object({ id: z.string(), title: z.string(), start_at: z.string(), end_at: z.string() });
+
+const EVENT_UPDATE_INPUT = z
+  .object({
+    entry_id: z.string().uuid(),
+    /** Display-only: names the event in the approval sentence. */
+    entry_title: z.string().max(200).optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    start_at: z.string().datetime().optional(),
+    end_at: z.string().datetime().optional(),
+  })
+  .strict()
+  .refine((value) => value.title !== undefined || value.start_at !== undefined || value.end_at !== undefined, {
+    message: 'at least one of title, start_at or end_at is required',
+  });
+
+const EVENT_ID_INPUT = z.object({ entry_id: z.string().uuid(), entry_title: z.string().max(200).optional() }).strict();
+
+const eventLabel = (input: { entry_id: string; entry_title?: string }): string =>
+  input.entry_title ? `«${input.entry_title}»` : `${input.entry_id.slice(0, 8)}…`;
+
 const noteLabel = (input: { note_id: string; note_title?: string }): string =>
   input.note_title ? `«${input.note_title}»` : `${input.note_id.slice(0, 8)}…`;
 
@@ -114,6 +145,7 @@ export class AgentWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly tasks: TasksService,
     private readonly notes: NotesService,
+    private readonly calendar: CalendarService,
   ) {}
 
   onModuleInit(): void {
@@ -127,6 +159,9 @@ export class AgentWriteToolsService implements OnModuleInit {
     this.registry.register(this.notesUpdate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.notesDelete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.notesConvert() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.eventsCreate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.eventsUpdate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
+    this.registry.register(this.eventsDelete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
   }
 
   private tasksCreate(): WriteToolDefinition<typeof CREATE_INPUT, typeof CREATE_OUTPUT> {
@@ -342,6 +377,112 @@ export class AgentWriteToolsService implements OnModuleInit {
         });
         const task = result.task as { id: string; title: string };
         return { task_id: task.id, title: task.title, note_id: input.note_id };
+      },
+    };
+  }
+  private eventsCreate(): WriteToolDefinition<typeof EVENT_CREATE_INPUT, typeof EVENT_OUTPUT> {
+    return {
+      name: 'events.create',
+      version: 1,
+      kind: 'write',
+      description: 'Propose a calendar event. The user approves before it is created.',
+      scopes: ['calendar.write'],
+      input: EVENT_CREATE_INPUT,
+      output: EVENT_OUTPUT,
+      summarize: (input) => {
+        const start = new Date(input.start_at);
+        const end = new Date(input.end_at);
+        const day = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(start);
+        const clock = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}–${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
+        return `ساخت رویداد «${input.title}» در ${day} ساعت ${clock}`;
+      },
+      handler: async (input, ctx) => {
+        // The agent does not own a calendar choice: it uses the user's first calendar
+        // unless the caller named one. A meeting is a commitment, so the default entry
+        // type is FIXED_COMMITMENT — the product's own rule is that those do not move
+        // without approval, and the user is approving this one.
+        let calendarId = input.calendar_id;
+        if (!calendarId) {
+          const calendars = (await this.calendar.listCalendars(ctx.userId)) as Array<{ id: string }>;
+          calendarId = calendars[0]?.id;
+        }
+        if (!calendarId) throw new Error('no calendar to create the event in');
+
+        const created = await this.calendar.createEntry(ctx.userId, {
+          calendar_id: calendarId,
+          entry_type: input.entry_type ?? 'FIXED_COMMITMENT',
+          title: input.title,
+          start_at: new Date(input.start_at),
+          end_at: new Date(input.end_at),
+        });
+        const entry = created as { id: string; title: string; start_at: Date | string; end_at: Date | string };
+        return {
+          id: entry.id,
+          title: entry.title,
+          start_at: new Date(entry.start_at).toISOString(),
+          end_at: new Date(entry.end_at).toISOString(),
+        };
+      },
+    };
+  }
+
+  private eventsUpdate(): WriteToolDefinition<typeof EVENT_UPDATE_INPUT, typeof EVENT_OUTPUT> {
+    return {
+      name: 'events.update',
+      version: 1,
+      kind: 'write',
+      description: 'Propose changing an event’s title or time. The user approves first.',
+      scopes: ['calendar.write'],
+      input: EVENT_UPDATE_INPUT,
+      output: EVENT_OUTPUT,
+      summarize: (input) => {
+        const changes: string[] = [];
+        if (input.title !== undefined) changes.push(`عنوان «${input.title}»`);
+        if (input.start_at !== undefined) {
+          const start = new Date(input.start_at);
+          changes.push(`شروع ${new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(start)}`);
+        }
+        if (input.end_at !== undefined) {
+          const end = new Date(input.end_at);
+          changes.push(`پایان ${new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(end)}`);
+        }
+        return `تغییر ${changes.join(' و ')} در رویداد ${eventLabel(input)}`;
+      },
+      handler: async (input, ctx) => {
+        const updated = await this.calendar.updateEntry(ctx.userId, input.entry_id, {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.start_at !== undefined ? { start_at: new Date(input.start_at) } : {}),
+          ...(input.end_at !== undefined ? { end_at: new Date(input.end_at) } : {}),
+          // The product's rule is that a fixed commitment does not move without
+          // explicit confirmation. This tool only runs after a human approved a
+          // proposal for exactly this change — the approval *is* the confirmation,
+          // and the proposal id is the evidence of it.
+          requires_confirmation: true,
+        });
+        const entry = updated as { id: string; title: string; start_at: Date | string; end_at: Date | string };
+        return {
+          id: entry.id,
+          title: entry.title,
+          start_at: new Date(entry.start_at).toISOString(),
+          end_at: new Date(entry.end_at).toISOString(),
+        };
+      },
+    };
+  }
+
+  private eventsDelete(): WriteToolDefinition<typeof EVENT_ID_INPUT, typeof EVENT_OUTPUT> {
+    return {
+      name: 'events.delete',
+      version: 1,
+      kind: 'write',
+      description: 'Propose deleting a calendar event. The user approves first.',
+      scopes: ['calendar.write'],
+      input: EVENT_ID_INPUT,
+      output: EVENT_OUTPUT,
+      summarize: (input) => `حذف رویداد ${eventLabel(input)}`,
+      handler: async (input, ctx) => {
+        await this.calendar.deleteEntry(ctx.userId, input.entry_id);
+        return { id: input.entry_id, title: input.entry_title ?? '', start_at: new Date(0).toISOString(), end_at: new Date(0).toISOString() };
       },
     };
   }

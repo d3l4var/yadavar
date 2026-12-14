@@ -43,7 +43,45 @@ export function RelationsPanel({ entityType, entityId }: { entityType: EntityTyp
   const { notify } = useToast();
   const [targetType, setTargetType] = useState<EntityType>('NOTE');
   const [targetId, setTargetId] = useState('');
+  const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
+
+  /**
+   * The candidate list comes from the same endpoints the pages themselves use, so the
+   * picker can never offer something the user cannot open. Only titles are read: linking
+   * a note should not require loading — or revealing — its body.
+   */
+  const candidates = useQuery({
+    queryKey: ['relation-candidates', targetType, query],
+    enabled: adding,
+    staleTime: 30_000,
+    queryFn: async () => {
+      if (targetType === 'NOTE') {
+        const rows = await get<Array<{ id: string; title: string | null; excerpt: string }>>(
+          `/notes?limit=20${query ? `&query=${encodeURIComponent(query)}` : ''}`,
+        );
+        return rows
+          .filter((row) => row.id !== entityId)
+          .map((row) => ({ id: row.id, title: row.title?.trim() || row.excerpt.slice(0, 40) }));
+      }
+      if (targetType === 'TASK') {
+        const rows = await get<Array<{ id: string; title: string; status: string }>>('/tasks?limit=50');
+        return rows
+          .filter((row) => row.id !== entityId && !['COMPLETED', 'CANCELED', 'ARCHIVED'].includes(row.status))
+          .filter((row) => !query || row.title.includes(query))
+          .slice(0, 20)
+          .map((row) => ({ id: row.id, title: row.title }));
+      }
+      const rows = await get<Array<{ id: string; title: string; status: string }>>('/events?limit=50');
+      return rows
+        .filter((row) => row.id !== entityId && row.status !== 'CANCELED')
+        .filter((row) => !query || row.title.includes(query))
+        .slice(0, 20)
+        .map((row) => ({ id: row.id, title: row.title }));
+    },
+  });
+
+  const options = candidates.data ?? [];
 
   const outgoing = useQuery({
     queryKey: ['relations', 'out', entityType, entityId],
@@ -86,10 +124,11 @@ export function RelationsPanel({ entityType, entityId }: { entityType: EntityTyp
         source_entity_type: entityType,
         source_entity_id: entityId,
         target_entity_type: targetType,
-        target_entity_id: targetId.trim(),
+        target_entity_id: targetId,
       }),
     onSuccess: () => {
       setTargetId('');
+      setQuery('');
       setAdding(false);
       invalidate();
       notify(t('relations.added'), 'success');
@@ -166,24 +205,51 @@ export function RelationsPanel({ entityType, entityId }: { entityType: EntityTyp
               </button>
             ))}
           </div>
+          {/* A picker, not an id field: asking someone to paste a UUID is asking them
+              to leave the product to use the product. */}
           <input
             className="input text-[11px]"
-            dir="ltr"
-            placeholder={t('relations.idPlaceholder')}
-            value={targetId}
-            onChange={(event) => setTargetId(event.target.value)}
-            data-testid="relations-target-id"
+            placeholder={t('relations.searchPlaceholder')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            data-testid="relations-search"
           />
+          {candidates.isLoading ? (
+            <p className="text-[10px] text-ink-400">{t('common.loading')}</p>
+          ) : options.length === 0 ? (
+            <p className="text-[10px] text-ink-400" data-testid="relations-no-candidates">
+              {t('relations.noCandidates')}
+            </p>
+          ) : (
+            <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+              {options.map((option) => (
+                <li key={option.id}>
+                  <button
+                    type="button"
+                    aria-pressed={targetId === option.id}
+                    data-testid="relations-candidate"
+                    onClick={() => setTargetId(option.id)}
+                    className={
+                      targetId === option.id
+                        ? 'w-full truncate rounded-lg bg-primary-600 px-2 py-1 text-start text-[10px] text-white'
+                        : 'w-full truncate rounded-lg bg-ink-50 px-2 py-1 text-start text-[10px] text-ink-700'
+                    }
+                  >
+                    {option.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <button
             type="button"
             className="btn-primary w-full py-1 text-[11px]"
-            disabled={targetId.trim().length < 10 || create.isPending}
+            disabled={!targetId || create.isPending}
             onClick={() => create.mutate()}
             data-testid="relations-submit"
           >
             {create.isPending ? t('relations.adding') : t('relations.link')}
           </button>
-          <p className="text-[10px] leading-4 text-ink-400">{t('relations.hint')}</p>
         </div>
       )}
     </section>

@@ -1003,6 +1003,8 @@ const ar = {
     added: 'تم إنشاء الرابط',
     remove: 'حذف الرابط',
     idPlaceholder: 'معرّف العنصر المراد ربطه',
+    searchPlaceholder: 'ابحث بالاسم…',
+    noCandidates: 'لا يوجد ما يمكن ربطه.',
     hint: 'خذ المعرّف من عنوان صفحة العنصر — هذه النسخة بلا منتقي.',
     type: { TASK: 'مهمة', NOTE: 'ملاحظة', EVENT: 'حدث', CALENDAR_ENTRY: 'بلوك التقويم' },
   },

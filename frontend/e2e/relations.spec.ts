@@ -91,7 +91,8 @@ test.describe('relations', () => {
 
     await panel.getByTestId('relations-add-toggle').click();
     await panel.getByTestId('relations-target-NOTE').click();
-    await panel.getByTestId('relations-target-id').fill(noteId);
+    // A picker, not an id field: pick the note by its name, as a person would.
+    await panel.getByTestId('relations-candidate').filter({ hasText: 'یادداشت مقصد' }).first().click();
     await panel.getByTestId('relations-submit').click();
 
     await expect(panel.getByTestId('relation-row').first()).toBeVisible({ timeout: 20_000 });

@@ -1003,6 +1003,8 @@ const en = {
     added: 'Link created',
     remove: 'Remove link',
     idPlaceholder: 'Id of the item to link',
+    searchPlaceholder: 'Search by name…',
+    noCandidates: 'Nothing to link found.',
     hint: 'Take the id from that item’s page address — this version has no picker.',
     type: { TASK: 'Task', NOTE: 'Note', EVENT: 'Event', CALENDAR_ENTRY: 'Calendar block' },
   },

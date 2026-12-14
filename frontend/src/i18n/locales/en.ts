@@ -367,6 +367,12 @@ const en = {
   },
   /** Reading pages for one block or one event. */
   entryDetail: {
+    historyShow: 'Change history',
+    historyHide: 'Close history',
+    historyEmpty: 'No change recorded yet.',
+    historyBy: 'By: {{origin}}',
+    action: { CREATE: 'Created', UPDATE: 'Updated', MOVE: 'Moved', DELETE: 'Deleted', RESIZE: 'Resized' },
+    origin: { user: 'you', planner: 'planner', agent: 'assistant', system: 'system' },
     back: 'Back',
     notFound: 'This block could not be found.',
     edit: 'Edit',
@@ -956,6 +962,14 @@ const en = {
     markRead: 'Read',
     dismiss: 'Dismiss',
     hint: 'Dismissing means "seen, not needed" — the row stays.',
+  },
+  agentHistory: {
+    show: 'Run history',
+    hide: 'Close history',
+    empty: 'No runs recorded yet.',
+    noIntent: 'No question',
+    noCalls: 'No tool was called.',
+    digestNote: 'The ledger keeps a digest of each call’s input, not the input itself — it answers "what was read, and when", not a second copy of your data.',
   },
   review: {
     title: 'Daily review',

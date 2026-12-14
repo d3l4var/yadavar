@@ -5,6 +5,7 @@ import { Clock, ListTodo, MapPin, Pencil, StickyNote, Trash2 } from 'lucide-reac
 import { del, errorMessage, get, patch } from '../lib/api';
 import { Badge, Drawer, ErrorState, LoadingBlock, Modal, useToast } from './ui';
 import EntryFields, { type EntryDraft } from './EntryFields';
+import { EventHistory } from './EventHistory';
 import { labelColor, solid } from '../lib/color';
 import { UNLABELED_COLOR } from '../lib/palette';
 import { ENTRY_TONES, entryLabel, fmtDate, fmtDateTime, fmtTime, minutesLabel, toLocalInput } from '../lib/format';
@@ -148,6 +149,8 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
               <h3 className="text-[11px] font-medium text-ink-500">{t('entryDetail.description')}</h3>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink-700">{data.description || '—'}</p>
             </div>
+
+            <EventHistory entryId={data.id} />
 
             <div>
               <h3 className="text-[11px] font-medium text-ink-500">{t('entryDetail.labels')}</h3>

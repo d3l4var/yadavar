@@ -367,6 +367,12 @@ const ar = {
   },
   /** Reading pages for one block or one event. */
   entryDetail: {
+    historyShow: 'سجل التغييرات',
+    historyHide: 'إغلاق السجل',
+    historyEmpty: 'لا تغييرات مسجلة بعد.',
+    historyBy: 'بواسطة: {{origin}}',
+    action: { CREATE: 'إنشاء', UPDATE: 'تعديل', MOVE: 'نقل', DELETE: 'حذف', RESIZE: 'تغيير المدة' },
+    origin: { user: 'أنت', planner: 'المخطط', agent: 'المساعد', system: 'النظام' },
     back: 'رجوع',
     notFound: 'لم يتم العثور على هذه الكتلة.',
     edit: 'تعديل',
@@ -956,6 +962,14 @@ const ar = {
     markRead: 'قرأت',
     dismiss: 'تجاهل',
     hint: 'التجاهل يعني «رأيته ولا حاجة له» — يبقى السجل.',
+  },
+  agentHistory: {
+    show: 'سجل التشغيل',
+    hide: 'إغلاق السجل',
+    empty: 'لا تشغيلات مسجلة بعد.',
+    noIntent: 'بلا سؤال',
+    noCalls: 'لم تُستدع أي أداة.',
+    digestNote: 'يحفظ السجل بصمة إدخال كل استدعاء لا الإدخال نفسه — يجيب عن «ماذا قُرئ ومتى»، لا نسخة ثانية من بياناتك.',
   },
   review: {
     title: 'مراجعة اليوم',

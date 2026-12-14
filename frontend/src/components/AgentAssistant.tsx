@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Sparkles, X, Loader2 } from 'lucide-react';
 import { post } from '../lib/api';
+import { AgentRunHistory } from './AgentRunHistory';
 import { useQueryClient } from '@tanstack/react-query';
 
 /**
@@ -283,6 +284,8 @@ export function AgentAssistant() {
                 )}
               </div>
             )}
+
+            <AgentRunHistory />
           </div>
         </div>
       )}

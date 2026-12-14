@@ -367,6 +367,12 @@ const fa = {
   },
   /** Reading pages for one block or one event. */
   entryDetail: {
+    historyShow: 'تاریخچهٔ تغییرها',
+    historyHide: 'بستن تاریخچه',
+    historyEmpty: 'هنوز تغییری ثبت نشده.',
+    historyBy: 'توسط: {{origin}}',
+    action: { CREATE: 'ساخت', UPDATE: 'تغییر', MOVE: 'جابه‌جایی', DELETE: 'حذف', RESIZE: 'تغییر مدت' },
+    origin: { user: 'خودت', planner: 'برنامه‌ریز', agent: 'دستیار', system: 'سیستم' },
     back: 'بازگشت',
     notFound: 'این بلوک پیدا نشد.',
     edit: 'ویرایش',
@@ -956,6 +962,14 @@ const fa = {
     markRead: 'خواندم',
     dismiss: 'رد',
     hint: 'رد کردن یعنی «دیدم و لازم نیست»؛ ردیف پاک نمی‌شود.',
+  },
+  agentHistory: {
+    show: 'سابقهٔ اجراها',
+    hide: 'بستن سابقه',
+    empty: 'هنوز اجرایی ثبت نشده.',
+    noIntent: 'بدون پرسش',
+    noCalls: 'هیچ ابزاری صدا زده نشد.',
+    digestNote: 'دفتر اجرا فقط اثر انگشت ورودی را نگه می‌دارد، نه خودِ آن را — سابقه برای پاسخ به «چه خواند و کِی» است، نه نسخهٔ دومی از داده‌های تو.',
   },
   review: {
     title: 'بازبینی روز',

@@ -78,6 +78,7 @@ const en = {
     events: 'Events',
     labels: 'Labels',
     planning: 'Planning',
+    review: 'Review',
     ai: 'AI',
     settings: 'Settings',
     mainNav: 'Main navigation',
@@ -990,6 +991,18 @@ const en = {
     idPlaceholder: 'Id of the item to link',
     hint: 'Take the id from that item’s page address — this version has no picker.',
     type: { TASK: 'Task', NOTE: 'Note', EVENT: 'Event', CALENDAR_ENTRY: 'Calendar block' },
+  },
+  ranking: {
+    title: 'Why this one came first',
+    hint: 'Each task’s score is a weighted sum of six components. These are the active weights.',
+    priority: 'Your priority',
+    due: 'Due proximity',
+    importance: 'Importance',
+    energy: 'Energy needed',
+    history: 'Track record',
+    capacity: 'Day capacity',
+    version: 'Version {{version}} — {{count}} version(s) so far',
+    operatorOnly: 'Changing weights is an operator action, not a user setting; it creates a new version so old rankings stay replayable.',
   },
 };
 

@@ -1,4 +1,4 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test, type APIRequestContext } from '@playwright/test';
 
 /**
  * Critical MVP journeys (Testing & QA Strategy §7.3, User Flows UJ02/UJ03/UJ05).
@@ -54,14 +54,44 @@ test('UJ02 — Quick Capture with Ctrl+K creates an INBOX task', async ({ page }
   await expect(row).toBeVisible({ timeout: 10_000 });
 });
 
+/**
+ * Log in as the demo account, waiting out the auth rate limit.
+ *
+ * `/auth/*` allows 10 requests per minute per IP. A full suite logs in many times — once
+ * per spec that needs a token — and once the window is exhausted the response carries no
+ * `data`, so the failure surfaces as `Cannot read properties of undefined (reading
+ * 'access_token')`: a TypeError that looks like a broken helper and is really a 429.
+ */
+const cachedToken: { value?: string } = {};
+export async function demoLogin(request: APIRequestContext): Promise<string> {
+  // One login per spec file: `/auth/*` allows 10 requests a minute per IP, and a suite
+  // that logs in per test spends its budget on tokens instead of on assertions.
+  if (cachedToken.value) return cachedToken.value;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await request.post(`${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1/auth/login`, {
+      data: { email: process.env.E2E_EMAIL ?? 'demo@yadavar.app', password: process.env.E2E_PASSWORD ?? 'Demo12345!' },
+    });
+    if (res.status() === 429) {
+      // Waiting out the window costs 61s, which does not fit a default 45s test budget —
+      // the tests that use this raise their own timeout.
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+      continue;
+    }
+    expect(res.ok(), await res.text()).toBeTruthy();
+    cachedToken.value = (await res.json()).data.access_token as string;
+    return cachedToken.value;
+  }
+  throw new Error('login still rate-limited after waiting for the window to reset');
+}
+
 test('UJ03 — a task can be opened and started from the list', async ({ page, request }) => {
+  // A rate-limited login waits 61s; the default 45s budget would fail the test for
+  // waiting rather than for anything the product did.
+  test.setTimeout(180_000);
   // Self-contained: create the task this test needs. The demo account
   // accumulates state across runs, so "the first startable row" is not a stable
   // fixture — after a few runs every early row can be completed or cancelled.
-  const login = await request.post('/api/v1/auth/login', {
-    data: { email: 'demo@yadavar.app', password: 'Demo12345!' },
-  });
-  const token = (await login.json()).data.access_token;
+  const token = await demoLogin(request);
   const title = `وظیفه شروع ${Date.now()}`;
   const created = await request.post('/api/v1/tasks', {
     headers: { authorization: `Bearer ${token}` },
@@ -83,11 +113,11 @@ test('UJ03 — a task can be opened and started from the list', async ({ page, r
 });
 
 test('UJ05 — the daily note is reachable and editable', async ({ page, request }) => {
+  test.setTimeout(180_000);
   // Self-contained: the notes list hides archived notes, and the demo account's
   // seeded notes can be archived by ordinary use. `GET /notes/daily/:date` returns
   // today's note or creates it, so the journey does not depend on ambient data.
-  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
-  const token = (await login.json()).data.access_token;
+  const token = await demoLogin(request);
   const today = new Date().toISOString().slice(0, 10);
   await request.get(`/api/v1/notes/daily/${today}`, { headers: { authorization: `Bearer ${token}` } });
 
@@ -103,8 +133,7 @@ test('calendar renders the week with a timed block', async ({ page, request }) =
   // Self-contained: the seed only creates blocks for the day it ran, so "the
   // seeded week" is empty from the next day on. Create one block that covers
   // now, assert it renders with a time range, and remove it.
-  const login = await request.post('/api/v1/auth/login', { data: { email: 'demo@yadavar.app', password: 'Demo12345!' } });
-  const token = (await login.json()).data.access_token;
+  const token = await demoLogin(request);
   const auth = { authorization: `Bearer ${token}` };
   const calendars = await (await request.get('/api/v1/calendar/calendars', { headers: auth })).json();
   const created = await request.post('/api/v1/calendar/entries', {

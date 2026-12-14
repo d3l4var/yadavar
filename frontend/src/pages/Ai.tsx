@@ -5,6 +5,7 @@ import { FileText, ListChecks, ShieldCheck, Sparkles } from 'lucide-react';
 import { LoadingBlock, PageHeader } from '../components/ui';
 import { get } from '../lib/api';
 import AiSettingsCard from '../components/AiSettingsCard';
+import { RankingWeightsCard } from '../components/RankingWeightsCard';
 import AiWorkbench from '../components/ai/AiWorkbench';
 
 /**
@@ -72,6 +73,7 @@ export default function Ai() {
 
         <aside className="min-w-0 space-y-4">
           <AiSettingsCard />
+          <RankingWeightsCard />
           <Suspense fallback={<LoadingBlock />}>
             <AuditLogPanel />
           </Suspense>

@@ -383,7 +383,15 @@ export class NotesService {
     const folder = await this.ensureDailyFolder(userId);
     const title = `یادداشت روزانه ${date}`;
     const existing = await this.prisma.notes.findFirst({ where: { user_id: userId, folder_id: folder.id, title } });
-    if (existing) return this.get(userId, existing.id);
+    if (existing) {
+      // Asking for today's note is a request to work on it. If the note was archived
+      // earlier, returning it archived is a dead end: the list hides it, so the user
+      // sees "no note" after the server just said it exists.
+      if (existing.archived_at) {
+        await this.prisma.notes.update({ where: { id: existing.id }, data: { archived_at: null } });
+      }
+      return this.get(userId, existing.id);
+    }
     const created = await this.prisma.notes.create({
       data: {
         user_id: userId,

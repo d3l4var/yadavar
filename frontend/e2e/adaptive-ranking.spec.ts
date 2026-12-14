@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
 /**
  * P2.2 — the adaptive ranking surface on Today.
@@ -6,7 +6,45 @@ import { expect, test } from '@playwright/test';
  * These tests assert the product promises, not the markup: one clear action,
  * reasons in plain language, a confidence label that is not a verdict on the
  * task, and declining a suggestion that never looks like a failure.
+ *
+ * Every test that needs a ranked action seeds one. The demo account is shared and its
+ * tasks get completed, rejected and deleted by other specs, so relying on whatever is
+ * left makes these tests pass or fail with the suite's history rather than the product
+ * — which is exactly how the whole surface went blank once the account ran dry.
  */
+
+const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+
+async function demoToken(request: APIRequestContext): Promise<string> {
+  // `/auth/*` allows 10 requests a minute per IP; a full suite logs in many times, and a
+  // 429 here surfaces as `undefined (reading 'access_token')` rather than as a rate limit.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await request.post(`${API}/auth/login`, {
+      data: { email: process.env.E2E_EMAIL ?? 'demo@yadavar.app', password: process.env.E2E_PASSWORD ?? 'Demo12345!' },
+    });
+    if (res.status() === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+      continue;
+    }
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).data.access_token;
+  }
+  throw new Error('login still rate-limited after waiting for the window to reset');
+}
+
+/** A fresh READY task, so the ranking surface always has a candidate to rank. */
+async function seedCandidate(request: APIRequestContext): Promise<void> {
+  const token = await demoToken(request);
+  const created = await request.post(`${API}/tasks`, {
+    headers: { authorization: `Bearer ${token}` },
+    data: {
+      title: `کاندید ${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
+      user_priority: 'HIGH',
+      status: 'READY',
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+}
 
 test('the check-in card records how the day feels and then collapses', async ({ page }) => {
   await page.goto('/');
@@ -48,7 +86,8 @@ test('the check-in card records how the day feels and then collapses', async ({ 
   await expect(summary).toContainText('60'); // times stay in Latin digits
 });
 
-test('the next action card shows one action with reasons and a confidence label', async ({ page }) => {
+test('the next action card shows one action with reasons and a confidence label', async ({ page, request }) => {
+  await seedCandidate(request);
   await page.goto('/');
 
   const card = page.getByTestId('next-action-card');
@@ -74,7 +113,8 @@ test('the next action card shows one action with reasons and a confidence label'
   await expect(page.getByTestId('next-action-capacity')).toBeVisible();
 });
 
-test('declining a suggestion is neutral and moves to the next action', async ({ page }) => {
+test('declining a suggestion is neutral and moves to the next action', async ({ page, request }) => {
+  await seedCandidate(request);
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
@@ -95,7 +135,8 @@ test('declining a suggestion is neutral and moves to the next action', async ({ 
     .not.toBe('same');
 });
 
-test('technical details expose the weights version, but only on demand', async ({ page }) => {
+test('technical details expose the weights version, but only on demand', async ({ page, request }) => {
+  await seedCandidate(request);
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
@@ -107,7 +148,8 @@ test('technical details expose the weights version, but only on demand', async (
   await expect(page.getByText('p2.1.0')).toBeVisible();
 });
 
-test('starting an action records an attempt and opens the task', async ({ page }) => {
+test('starting an action records an attempt and opens the task', async ({ page, request }) => {
+  await seedCandidate(request);
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
@@ -115,7 +157,8 @@ test('starting an action records an attempt and opens the task', async ({ page }
   await expect(page).toHaveURL(/\/tasks\?task=/, { timeout: 15_000 });
 });
 
-test('the ranking surface fits a phone and a desktop without horizontal scroll', async ({ page }) => {
+test('the ranking surface fits a phone and a desktop without horizontal scroll', async ({ page, request }) => {
+  await seedCandidate(request);
   for (const viewport of [
     { width: 375, height: 800 },
     { width: 1280, height: 900 },

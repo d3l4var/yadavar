@@ -11,14 +11,23 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
 
 async function demoToken(request: APIRequestContext): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, {
-    data: {
-      email: process.env.E2E_EMAIL ?? 'demo@yadavar.app',
-      password: process.env.E2E_PASSWORD ?? 'Demo12345!',
-    },
-  });
-  expect(res.ok()).toBeTruthy();
-  return (await res.json()).data.access_token;
+  // `/auth/*` allows 10 requests a minute per IP; a full suite logs in many times, and a
+  // 429 here surfaces as `undefined (reading 'access_token')` rather than as a rate limit.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await request.post(`${API}/auth/login`, {
+      data: {
+        email: process.env.E2E_EMAIL ?? 'demo@yadavar.app',
+        password: process.env.E2E_PASSWORD ?? 'Demo12345!',
+      },
+    });
+    if (res.status() === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+      continue;
+    }
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).data.access_token;
+  }
+  throw new Error('login still rate-limited after waiting for the window to reset');
 }
 
 async function createBlockedTask(request: APIRequestContext, token: string, title: string) {
@@ -137,6 +146,7 @@ test('all six reasons are offered and translated', async ({ page, request }) => 
 });
 
 test('the blocked list and the reject dialog fit a phone', async ({ page, request }) => {
+  test.setTimeout(180_000);
   const token = await demoToken(request);
   await createBlockedTask(request, token, `مانع موبایل ${Date.now()}`);
 

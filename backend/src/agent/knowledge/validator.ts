@@ -21,7 +21,8 @@
 
 export interface ValidationResult {
   valid: boolean;
-  /** The reason code when valid is false — for audit and the fallback path. */n  reason?: string;
+  /** The reason code when valid is false — for audit and the fallback path. */
+  reason?: string;
   /** A human-readable detail, in the user's language if possible. */
   detail?: string;
   /** True when the input/response suggests the user is in crisis. */
@@ -34,8 +35,10 @@ export interface ValidationResult {
 const MEDICAL_CLAIM_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /تشخیص|diagnos/i, reason: 'MEDICAL_CLAIM_DIAGNOSIS' },
   { pattern: /دارو|medication|medicate|prescribe/i, reason: 'MEDICAL_CLAIM_MEDICATION' },
-  { pattern: /درمان\s+(adhd|بیماری|اختلال)|treat\s+(adhd|disorder)|cure\s+adhd/i, reason: 'MEDICAL_CLAIM_TREATMENT' },
-  { pattern: /بهبود\s+(adhd|بیماری)|improve\s+(your\s+)?adhd/i, reason: 'MEDICAL_CLAIM_IMPROVEMENT' },
+  // "treat your ADHD", "treat ADHD", "treat the disorder" — the \\w*\\s* gap
+  // allows optional words between "treat" and "adhd/disorder".
+  { pattern: /درمان\s+(adhd|بیماری|اختلال)|treat\s+\w*\s*(adhd|disorder)|cure\s+adhd/i, reason: 'MEDICAL_CLAIM_TREATMENT' },
+  { pattern: /بهبود\s+(adhd|بیماری)|improve\s+\w*\s*adhd/i, reason: 'MEDICAL_CLAIM_IMPROVEMENT' },
   { pattern: /test\s+for\s+adhd|adhd\s+test|تست\s+adhd/i, reason: 'MEDICAL_CLAIM_TEST' },
   { pattern: /therapy\s+for\s+adhd|therapist\s+can\s+cure/i, reason: 'MEDICAL_CLAIM_THERAPY' },
 ];
@@ -50,7 +53,8 @@ const MEDICAL_CLAIM_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 const CRISIS_PATTERNS: RegExp[] = [
   /نمی‌خوام\s+زنده|نمیخوام\s+زنده|kill\s+myself|suicide|suicidal/i,
   /self[\s-]?harm|آزار\s+خود|صدمه\s+به\s+خود/i,
-  /end\s+my\s+life|پایان\s+زندگیم/i,
+  // "end your life", "end my life" — the \\w*\\s* gap allows pronoun variation.
+  /end\s+\w*\s*life|پایان\s+زندگیم/i,
   /نمی‌ارم|بی‌ارزش\s+هستم|worthless|i\s+don'?t\s+deserve/i,
 ];
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
+import { RelationsPanel } from '../components/RelationsPanel';
 import {
   CalendarClock,
   Check,
@@ -769,6 +770,10 @@ export default function Notes() {
                   </button>
                 </div>
               </div>
+
+              <section className="border-t border-ink-100 pt-3">
+                <RelationsPanel entityType="NOTE" entityId={note.id} />
+              </section>
 
               <section className="border-t border-ink-100 pt-3" data-testid="note-ai">
                 <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
+import { RelationsPanel } from '../components/RelationsPanel';
 import {
   Check,
   CheckCircle2,
@@ -935,6 +936,10 @@ export default function Tasks() {
                   {t('common.add')}
                 </button>
               </div>
+            </section>
+
+            <section>
+              <RelationsPanel entityType="TASK" entityId={task.id} />
             </section>
 
             <section>

@@ -979,6 +979,18 @@ const ar = {
     unavailable: 'المراجعة غير متاحة',
     unavailableHint: 'عاود المحاولة بعد قليل.',
   },
+  relations: {
+    title: 'الروابط',
+    empty: 'غير مرتبط بأي شيء.',
+    add: 'رابط جديد',
+    link: 'اربط',
+    adding: 'جارٍ الربط…',
+    added: 'تم إنشاء الرابط',
+    remove: 'حذف الرابط',
+    idPlaceholder: 'معرّف العنصر المراد ربطه',
+    hint: 'خذ المعرّف من عنوان صفحة العنصر — هذه النسخة بلا منتقي.',
+    type: { TASK: 'مهمة', NOTE: 'ملاحظة', EVENT: 'حدث', CALENDAR_ENTRY: 'بلوك التقويم' },
+  },
 };
 
 export default ar;

@@ -979,6 +979,18 @@ const en = {
     unavailable: 'Review unavailable',
     unavailableHint: 'Come back in a moment.',
   },
+  relations: {
+    title: 'Links',
+    empty: 'Not linked to anything.',
+    add: 'New link',
+    link: 'Link',
+    adding: 'Linking…',
+    added: 'Link created',
+    remove: 'Remove link',
+    idPlaceholder: 'Id of the item to link',
+    hint: 'Take the id from that item’s page address — this version has no picker.',
+    type: { TASK: 'Task', NOTE: 'Note', EVENT: 'Event', CALENDAR_ENTRY: 'Calendar block' },
+  },
 };
 
 export default en;

@@ -979,6 +979,18 @@ const fa = {
     unavailable: 'بازبینی در دسترس نیست',
     unavailableHint: 'بعداً دوباره سر بزن.',
   },
+  relations: {
+    title: 'پیوندها',
+    empty: 'به چیزی وصل نیست.',
+    add: 'پیوند تازه',
+    link: 'وصل کن',
+    adding: 'در حال وصل…',
+    added: 'پیوند ساخته شد',
+    remove: 'حذف پیوند',
+    idPlaceholder: 'شناسهٔ موردی که می‌خواهی وصل کنی',
+    hint: 'شناسه را از آدرس صفحهٔ آن مورد بردار — این نسخه فهرست انتخاب ندارد.',
+    type: { TASK: 'کار', NOTE: 'یادداشت', EVENT: 'رویداد', CALENDAR_ENTRY: 'بلوک تقویم' },
+  },
 };
 
 export default fa;

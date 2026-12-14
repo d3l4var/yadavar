@@ -36,6 +36,22 @@ async function createBlockedTask(request: APIRequestContext, token: string, titl
   return task.id as string;
 }
 
+
+/**
+ * The demo account accumulates rejections across runs, and after enough of them the
+ * ranking surface has no candidate left to show — which made these tests pass or fail
+ * depending on how many times the suite had run before. Seeding a fresh, high-priority
+ * READY task guarantees the card has something to work with, which is what the tests
+ * are actually about.
+ */
+async function seedCandidate(request: APIRequestContext, token: string) {
+  const created = await request.post(`${API}/tasks`, {
+    headers: { authorization: `Bearer ${token}` },
+    data: { title: `کاندید ${Date.now()}-${Math.floor(Math.random() * 1e4)}`, user_priority: 'HIGH', status: 'READY' },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+}
+
 test('a blocked task is listed as an obstacle, never as something to start', async ({ page, request }) => {
   const token = await demoToken(request);
   const title = `مانع تست ${Date.now()}`;
@@ -59,7 +75,8 @@ test('a blocked task is listed as an obstacle, never as something to start', asy
   await expect(page.getByTestId('next-action-title')).not.toContainText(title);
 });
 
-test('declining with a reason is recorded and stays neutral', async ({ page }) => {
+test('declining with a reason is recorded and stays neutral', async ({ page, request }) => {
+  await seedCandidate(request, await demoToken(request));
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
@@ -90,7 +107,8 @@ test('declining with a reason is recorded and stays neutral', async ({ page }) =
   expect(responses.every((status) => status < 400)).toBe(true);
 });
 
-test('declining without a reason is allowed', async ({ page }) => {
+test('declining without a reason is allowed', async ({ page, request }) => {
+  await seedCandidate(request, await demoToken(request));
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
@@ -101,7 +119,8 @@ test('declining without a reason is allowed', async ({ page }) => {
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 });
 
-test('all six reasons are offered and translated', async ({ page }) => {
+test('all six reasons are offered and translated', async ({ page, request }) => {
+  await seedCandidate(request, await demoToken(request));
   await page.goto('/');
   await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 

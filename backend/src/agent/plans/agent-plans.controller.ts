@@ -1,12 +1,12 @@
 /**
- * AX-1 — Agent Plans Controller (ADR-A01 §4.1)
+ * AX-1/AX-2 — Agent Plans Controller (ADR-A01 §4.1)
  *
- * Three endpoints, all behind @Scopes (default-deny for OAuth):
- *   POST   /agent/plans        — generate a plan from a free-form message
- *   GET    /agent/plans        — list the caller's plans (owner-scoped)
- *   GET    /agent/plans/:id    — get one plan (owner-scoped, 404 on other user)
- *
- * AX-2 will add POST /agent/plans/:id/approve and /reject.
+ * Five endpoints, all behind @Scopes (default-deny for OAuth):
+ *   POST   /agent/plans              — generate a plan (AX-1)
+ *   GET    /agent/plans              — list plans (AX-1)
+ *   GET    /agent/plans/:id          — get one plan (AX-1)
+ *   POST   /agent/plans/:id/approve  — approve + execute (AX-2)
+ *   POST   /agent/plans/:id/reject   — reject (AX-2)
  */
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
@@ -15,6 +15,7 @@ import { Scopes } from '../../common/auth/scopes.decorator';
 import { AppError } from '../../common/http/app-error';
 import { ZodValidationPipe } from '../../common/http/zod.pipe';
 import { AgentPlansService } from './agent-plans.service';
+import { PlanExecutionService } from './plan-execution.service';
 import {
   CreatePlanRequestSchema,
   ListPlansQuerySchema,
@@ -22,18 +23,20 @@ import {
   type ListPlansQuery,
 } from './plan-contract';
 
+const ApproveSchema = z.object({
+  /** Which step indices to execute. Undefined = all, [] = none (rejected). */
+  step_indices: z.array(z.number().int()).optional(),
+});
+
 @Controller('agent/plans')
 export class AgentPlansController {
-  constructor(private readonly plans: AgentPlansService) {}
+  constructor(
+    private readonly plans: AgentPlansService,
+    private readonly execution: PlanExecutionService,
+  ) {}
 
-  /**
-   * Generate a plan from the user's free-form message.
-   *
-   * The response is either a plan (intent = MULTI_STEP_PLAN, with steps and
-   * an expiry) or a template fallback (intent = TEMPLATE_FALLBACK, with an
-   * answer that tells the user to break the task down). The caller can tell
-   * which path ran from `answer_engine`.
-   */
+  // --- AX-1: plan generation -------------------------------------------------
+
   @Scopes('tasks.read')
   @Post()
   async create(
@@ -44,10 +47,6 @@ export class AgentPlansController {
     return this.plans.create(user.userId, req);
   }
 
-  /**
-   * List the caller's plans. Owner scoping is in the service — this endpoint
-   * never sees another user's plans.
-   */
   @Scopes('tasks.read')
   @Get()
   async list(
@@ -57,15 +56,43 @@ export class AgentPlansController {
     return this.plans.list(user.userId, query as ListPlansQuery);
   }
 
-  /**
-   * Get one plan by id. A plan that belongs to another user is a 404 — the
-   * response never confirms the id exists for someone else.
-   */
   @Scopes('tasks.read')
   @Get(':id')
   async getById(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const row = await this.plans.getById(user.userId, id);
     if (!row) throw AppError.notFound('Plan not found');
     return row;
+  }
+
+  // --- AX-2: plan execution --------------------------------------------------
+
+  /**
+   * Approve a plan and execute its steps.
+   *
+   * Read steps execute immediately; write steps create proposals that the
+   * user must then approve individually (batched approval in AX-3).
+   * The response includes per-step results and a final summary.
+   */
+  @Scopes('tasks.write')
+  @Post(':id/approve')
+  async approve(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = ApproveSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation('Invalid request body');
+    }
+    return this.execution.approve(user.userId, id, parsed.data.step_indices);
+  }
+
+  /**
+   * Reject a plan. No steps execute — the plan is dead.
+   */
+  @Scopes('tasks.write')
+  @Post(':id/reject')
+  async reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.execution.reject(user.userId, id);
   }
 }

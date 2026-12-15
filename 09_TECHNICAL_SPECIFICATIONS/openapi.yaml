@@ -4105,6 +4105,72 @@ paths:
         '404':
           description: پیدا نشد
 
+  /knowledge/transparency:
+    get:
+      tags: [Knowledge]
+      summary: دستیار چه می‌داند و چه می‌فرستد (KAP-8)
+      description: |
+        همهٔ عددها را سرور می‌شمارد: اندازه و ترکیب پایگاه دانش از خود جدول، استفاده از
+        دفتر append-only، و خط‌های «چه چیزی می‌رود» همان چیزی است که endpointها واقعاً
+        پیاده می‌کنند. پنل شفافیتی که متن دلگرم‌کنندهٔ ثابت نشان دهد تزئین است؛ این یکی
+        اگر پایگاه دانش خالی شود یا دفتر نوشته نشود، قرمز می‌شود.
+
+        خواندن برای هر کاربر احراز‌شده باز است: پایگاه دانش عمومی است و شمارش استفاده
+        مال خودِ همان کاربر.
+      operationId: knowledgeTransparency
+      responses:
+        '200':
+          description: ترکیب پایگاه دانش، استفادهٔ همین کاربر، و فهرست «چه فرستاده می‌شود»
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      corpus:
+                        type: object
+                        properties:
+                          total:
+                            type: integer
+                          by_category:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                category:
+                                  type: string
+                                count:
+                                  type: integer
+                          embedded:
+                            type: integer
+                          embedding_model:
+                            type: string
+                            nullable: true
+                      usage:
+                        type: object
+                        properties:
+                          total:
+                            type: integer
+                          grounded:
+                            type: integer
+                          entries:
+                            type: integer
+                      sent:
+                        type: object
+                        properties:
+                          counsel:
+                            type: string
+                          explain:
+                            type: string
+                          breakdown:
+                            type: string
+                          retrieval:
+                            type: string
+
   /knowledge/embeddings/backfill:
     post:
       tags: [Knowledge]

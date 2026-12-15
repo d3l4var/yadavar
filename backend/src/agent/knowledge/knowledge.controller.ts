@@ -17,6 +17,7 @@ import { ZodValidationPipe } from '../../common/http/zod.pipe';
 import { scaled } from '../../common/http/throttle';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeRetriever } from './retriever.service';
+import { KnowledgeUsageService } from './knowledge-usage.service';
 
 const CreateSchema = z.object({
   category: z.enum(['adhd_research', 'planning_method', 'counsel_pattern', 'task_decomposition', 'time_management', 'behavioral_nudge']),
@@ -48,7 +49,29 @@ export class KnowledgeController {
   constructor(
     private readonly service: KnowledgeService,
     private readonly retriever: KnowledgeRetriever,
+    private readonly usage: KnowledgeUsageService,
   ) {}
+
+  /**
+   * KAP-8 — the transparency panel's data: what the assistant knows, and how often it
+   * was used for *this* user. Read-only, no admin needed: the corpus is public knowledge
+   * and the usage counts are the user's own.
+   */
+  @Get('transparency')
+  async transparency(@CurrentUser() user: AuthUser) {
+    const [corpus, usage] = await Promise.all([this.service.corpusStats(), this.usage.summary(user.userId, 30)]);
+    return {
+      corpus,
+      usage,
+      /** Said here too, so the panel does not have to join two endpoints to be honest. */
+      sent: {
+        counsel: 'the question you typed',
+        explain: 'reason codes, component values, free capacity',
+        breakdown: 'the task’s shape (duration, priority, energy, age) — never its title',
+        retrieval: 'nothing: embeddings are computed on this server',
+      },
+    };
+  }
 
   /** List entries — open to any authenticated user. */
   @Get('entries')

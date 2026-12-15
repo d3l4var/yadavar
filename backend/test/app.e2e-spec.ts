@@ -2390,6 +2390,41 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('FORBIDDEN');
     });
 
+    it('reports what the assistant knows, and what it sends (KAP-8)', async () => {
+      // Seeded directly: the entry this block created earlier was soft-deleted by the
+      // test above, and the corpus counts only active rows — which is the point.
+      await prisma.knowledge_entries.create({
+        data: {
+          category: 'counsel_pattern',
+          title: `مدخل شفافیت ${Date.now()}`,
+          summary: 'برای شمارش',
+          content: 'محتوای آزمایشی',
+          tags: ['transparency'],
+          language: 'fa',
+          source_type: 'product_research',
+          confidence: 0.5,
+        },
+      });
+
+      const res = await request(http).get('/api/v1/knowledge/transparency').set(auth()).expect(200);
+      const { corpus, usage, sent } = res.body.data;
+
+      // The corpus is counted from the table, not asserted by the UI.
+      expect(corpus.total).toBeGreaterThan(0);
+      expect(Array.isArray(corpus.by_category)).toBe(true);
+      expect(corpus.by_category.reduce((sum: number, row: { count: number }) => sum + row.count, 0)).toBe(corpus.total);
+      // Nothing is embedded in a fresh test database, and the panel must say so.
+      expect(corpus.embedded).toBe(0);
+      expect(corpus.embedding_model).toBeNull();
+
+      // The user's own usage, from the append-only log.
+      expect(usage).toMatchObject({ total: expect.any(Number), grounded: expect.any(Number), entries: expect.any(Number) });
+
+      // The promise, in the words the endpoints implement.
+      expect(sent.breakdown).toContain('never its title');
+      expect(sent.retrieval).toContain('this server');
+    });
+
     it('still answers from tags when no entry has a vector', async () => {
       const rows = await prisma.knowledge_entries.count({ where: { embedding: { isEmpty: false } } });
       expect(rows).toBe(0);

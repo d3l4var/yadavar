@@ -88,6 +88,40 @@ export class KnowledgeService {
     }
   }
 
+  /**
+   * KAP-8 — what the assistant knows, counted rather than claimed.
+   *
+   * The AI page already says which model answers; this says what it answers *from*:
+   * how many entries, in which categories, and how many of them can be searched
+   * semantically. Numbers the server computes beat a sentence the UI asserts.
+   */
+  async corpusStats(): Promise<{
+    total: number;
+    by_category: Array<{ category: string; count: number }>;
+    embedded: number;
+    embedding_model: string | null;
+  }> {
+    const [grouped, embedded] = await Promise.all([
+      this.prisma.knowledge_entries.groupBy({
+        by: ['category'],
+        where: { is_active: true },
+        _count: { _all: true },
+      }),
+      this.prisma.knowledge_entries.count({ where: { is_active: true, embedding: { isEmpty: false } } }),
+    ]);
+
+    const by_category = grouped
+      .map((row) => ({ category: row.category, count: row._count._all }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      total: by_category.reduce((sum, row) => sum + row.count, 0),
+      by_category,
+      embedded,
+      embedding_model: embedded > 0 ? 'Xenova/all-MiniLM-L6-v2' : null,
+    };
+  }
+
   async create(email: string, input: CreateEntryInput): Promise<KnowledgeEntry> {
     this.assertKnowledgeAdmin(email);
     this.validateCategory(input.category);

@@ -6,6 +6,7 @@ import { LoadingBlock, PageHeader } from '../components/ui';
 import { get } from '../lib/api';
 import AiSettingsCard from '../components/AiSettingsCard';
 import { RankingWeightsCard } from '../components/RankingWeightsCard';
+import { KnowledgeTransparencyCard } from '../components/KnowledgeTransparencyCard';
 import AiWorkbench from '../components/ai/AiWorkbench';
 
 /**
@@ -73,6 +74,7 @@ export default function Ai() {
 
         <aside className="min-w-0 space-y-4">
           <AiSettingsCard />
+          <KnowledgeTransparencyCard />
           <RankingWeightsCard />
           <Suspense fallback={<LoadingBlock />}>
             <AuditLogPanel />

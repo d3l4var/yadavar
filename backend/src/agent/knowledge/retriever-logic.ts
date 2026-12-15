@@ -10,6 +10,13 @@ export type IntentAction = 'QUERY' | 'CREATE' | 'UPDATE' | 'DELETE' | 'CONVERT' 
 
 export interface RetrievalQuery {
   intent: IntentAction;
+  /**
+   * KAP-9 — the sentence to search semantically.
+   *
+   * Passed only when retrieval is for the user's own words (a counsel turn). It never
+   * leaves the process: the embedding is computed locally.
+   */
+  text?: string;
   entity?: string;
   emotion?: string;
   language?: string;
@@ -142,4 +149,58 @@ export function selectBest(
       return b.confidence - a.confidence;
     })
     .slice(0, limit);
+}
+
+/**
+ * KAP-9 — hybrid ranking.
+ *
+ * Two signals, deliberately weighted toward meaning: a user who says «نمی‌تونم شروع
+ * کنم» should reach the two-minute-rule entry even when the entry's tags say
+ * `task_initiation` and the sentence says nothing of the sort. Tags still count — they
+ * are curated, and the corpus is small enough that a wrong-but-tagged entry is usually
+ * a better answer than a vaguely-similar one.
+ *
+ * An entry is kept when it matches a tag *or* clears `SEMANTIC_FLOOR`. That floor is
+ * what makes the feature worth having: an untagged entry that is genuinely about the
+ * feeling can now surface.
+ */
+export const SEMANTIC_FLOOR = 0.35;
+
+export interface EmbeddableEntry extends KnowledgeEntry {
+  embedding?: number[] | null;
+}
+
+export function rankHybrid(
+  pool: EmbeddableEntry[],
+  tags: string[],
+  queryVector: number[] | null,
+  limit: number,
+  similarity: (a: number[] | null, b: number[] | null) => number,
+): RetrievedEntry[] {
+  const active = pool.filter((entry) => entry.is_active);
+  if (active.length === 0) return [];
+
+  const scored = active.map((entry) => {
+    const match_count = entry.tags.filter((tag) => tags.includes(tag)).length;
+    const tagRatio = tags.length === 0 ? 0 : match_count / tags.length;
+    const semantic = queryVector && entry.embedding ? similarity(queryVector, entry.embedding) : 0;
+    // Tags first, meaning second — measured, not assumed. Weighting semantics at 0.7
+    // demoted «دشواری شروع کار در ADHD» below a generic reframing entry for the sentence
+    // «نمیدونم از کجا شروع کنم», which is exactly the answer the tags had right. A curated
+    // tag is a human judgement; a 384-dimension cosine is an approximation. So a tag match
+    // dominates and similarity lifts within that order — and an untagged entry can still
+    // enter on similarity alone, which is the recall the tags cannot provide.
+    const score = queryVector && entry.embedding ? tagRatio + 0.3 * semantic : tagRatio;
+    return { entry, match_count, semantic, score };
+  });
+
+  return scored
+    .filter((row) => (queryVector && row.entry.embedding ? row.match_count > 0 || row.semantic >= SEMANTIC_FLOOR : row.match_count > 0))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
+      return b.entry.confidence - a.entry.confidence;
+    })
+    .slice(0, limit)
+    .map((row) => ({ ...row.entry, match_count: row.match_count }));
 }

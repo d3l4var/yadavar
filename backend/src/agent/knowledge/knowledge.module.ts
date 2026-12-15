@@ -6,6 +6,7 @@
  *   - KnowledgeService: CRUD with admin guard (KAP-2)
  *   - KnowledgeController: REST API for admin management (KAP-2)
  *   - KnowledgeUsageService: the append-only usage log (KAP-6)
+ *   - EmbeddingService: local vectors for semantic retrieval (KAP-9)
  *   - ExplainService: "why did this one come first?" in prose (KAP-6)
  *
  * This module is imported by AgentModule so the retriever is available
@@ -17,6 +18,7 @@ import { KnowledgeRetriever } from './retriever.service';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeController } from './knowledge.controller';
 import { KnowledgeUsageService } from './knowledge-usage.service';
+import { EmbeddingService } from './embedding.service';
 
 /**
  * `ExplainService` is deliberately NOT provided here: it needs `LlmGateService`,
@@ -27,7 +29,7 @@ import { KnowledgeUsageService } from './knowledge-usage.service';
  */
 @Module({
   controllers: [KnowledgeController],
-  providers: [KnowledgeRetriever, KnowledgeService, KnowledgeUsageService],
-  exports: [KnowledgeRetriever, KnowledgeService, KnowledgeUsageService],
+  providers: [KnowledgeRetriever, KnowledgeService, KnowledgeUsageService, EmbeddingService],
+  exports: [KnowledgeRetriever, KnowledgeService, KnowledgeUsageService, EmbeddingService],
 })
 export class KnowledgeModule {}

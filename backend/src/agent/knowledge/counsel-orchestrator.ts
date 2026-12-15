@@ -204,6 +204,9 @@ export class CounselOrchestrator {
     try {
       kbEntries = await this.retriever.retrieve({
         intent: 'COUNSEL',
+        // KAP-9 — the sentence is what gets embedded, locally: «نمی‌تونم شروع کنم» must
+        // reach the two-minute-rule entry even though its tags say `task_initiation`.
+        text: question,
         emotion,
         language: persian ? 'fa' : 'en',
         // Two, not three: three full entries pushed the call past the API's 10s cap.

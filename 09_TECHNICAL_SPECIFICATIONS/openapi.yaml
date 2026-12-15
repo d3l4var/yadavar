@@ -4105,6 +4105,49 @@ paths:
         '404':
           description: پیدا نشد
 
+  /knowledge/embeddings/backfill:
+    post:
+      tags: [Knowledge]
+      summary: ساخت بردارهای معنایی برای مدخل‌های بدون embedding (KAP-9، فقط اپراتور)
+      description: |
+        مدل روی همین ماشین اجرا می‌شود (`Xenova/all-MiniLM-L6-v2`، ۳۸۴ بُعد). هیچ متنی
+        برای embedding به بیرون نمی‌رود — نه محتوای پایگاه دانش و نه جملهٔ کاربر.
+
+        idempotent و محدود است: فقط مدخل‌هایی را می‌سازد که بردار ندارند و تعداد را
+        برمی‌گرداند. اولین فراخوانی پس از ری‌استارت، بارگذاری مدل (~۲۶ ثانیه) را هم
+        می‌پردازد؛ بعد از آن هر متن ~۴۰ میلی‌ثانیه.
+      operationId: backfillKnowledgeEmbeddings
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        '201':
+          description: تعداد ساخته‌شده و مدل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      embedded:
+                        type: integer
+                      skipped:
+                        type: integer
+                      model:
+                        type: string
+                        nullable: true
+        '403':
+          description: دسترسی اپراتور لازم است
+
   /knowledge/entries/{id}/review:
     parameters:
       - name: id

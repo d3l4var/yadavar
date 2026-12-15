@@ -2375,6 +2375,32 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
 
+    /**
+     * KAP-9 — the backfill is operator-only, and the tag path keeps working when nothing
+     * has been embedded.
+     *
+     * The success path is not exercised here on purpose: it loads a 30MB model and takes
+     * ~26s, and a CI suite that downloads a model to prove a loop works is a suite people
+     * start skipping. The arithmetic is pinned in `embedding.service.spec.ts`; the live
+     * backfill is run against the container and reported in the changelog.
+     */
+    it('refuses a backfill from a user who is not an operator', async () => {
+      delete process.env.KNOWLEDGE_ADMIN_EMAILS;
+      const res = await request(http).post('/api/v1/knowledge/embeddings/backfill').set(auth()).expect(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('still answers from tags when no entry has a vector', async () => {
+      const rows = await prisma.knowledge_entries.count({ where: { embedding: { isEmpty: false } } });
+      expect(rows).toBe(0);
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'خسته‌ام', locale: 'fa' })
+        .expect(201);
+      expect(asked.body.data.intent).toBe('COUNSEL');
+    });
+
     it('reports its sources on a counsel turn, whatever the provider did', async () => {
       const asked = await request(http)
         .post('/api/v1/agent/ask')

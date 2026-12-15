@@ -16,6 +16,7 @@ import { AuthUser, CurrentUser } from '../../common/auth/current-user.decorator'
 import { ZodValidationPipe } from '../../common/http/zod.pipe';
 import { scaled } from '../../common/http/throttle';
 import { KnowledgeService } from './knowledge.service';
+import { KnowledgeRetriever } from './retriever.service';
 
 const CreateSchema = z.object({
   category: z.enum(['adhd_research', 'planning_method', 'counsel_pattern', 'task_decomposition', 'time_management', 'behavioral_nudge']),
@@ -44,7 +45,10 @@ const UpdateSchema = z.object({
 @Controller('knowledge')
 @Throttle({ minute: { limit: scaled(60), ttl: 60_000 }, hour: { limit: scaled(2_000), ttl: 3_600_000 } })
 export class KnowledgeController {
-  constructor(private readonly service: KnowledgeService) {}
+  constructor(
+    private readonly service: KnowledgeService,
+    private readonly retriever: KnowledgeRetriever,
+  ) {}
 
   /** List entries — open to any authenticated user. */
   @Get('entries')
@@ -95,6 +99,20 @@ export class KnowledgeController {
   @Delete('entries/:id')
   async deactivate(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.service.deactivate(user.email, id);
+  }
+
+  /**
+   * KAP-9 — backfill the vectors for entries that have none.
+   *
+   * Operator-only, idempotent, and bounded: it embeds what is missing and reports the
+   * count. Run it after a seed, or after adding entries by hand. The model is local, so
+   * this is the one place that pays the ~26s cold load.
+   */
+  @Post('embeddings/backfill')
+  async backfillEmbeddings(@CurrentUser() user: AuthUser, @Query('limit') limit?: string) {
+    this.service.assertKnowledgeAdmin(user.email);
+    const bounded = Math.min(Math.max(Number(limit ?? 200) || 200, 1), 500);
+    return this.retriever.backfillEmbeddings(bounded);
   }
 
   /** Mark as reviewed — admin only. Sets reviewed_at. */

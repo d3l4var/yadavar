@@ -1750,6 +1750,10 @@ model knowledge_entries {
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   updated_at  DateTime  @default(now()) @db.Timestamptz(6)
   reviewed_at DateTime? @db.Timestamptz(6)
+  /// KAP-9 — the local embedding of title+summary+content. Empty until backfilled.
+  embedding       Float[]   @default([])
+  embedding_model String?   @db.VarChar(60)
+  embedded_at     DateTime? @db.Timestamptz(6)
 }
 
 /// KAP-1 — append-only record of which entries informed which answer. No question

@@ -7,6 +7,7 @@
 - [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلان سیستم، مرزبندی سرویس‌ها و جریان‌های اصلی.
 - [Security Architecture v1.0](./Security_Architecture_v1.0.md) — مدل تهدید STRIDE، رمزنگاری، احراز هویت و امنیت API.
 - [AI Agent Architecture v1.0](../07_AI_PLANNING_ENGINE/AI_Agent_Architecture_v1.0.md) — معماری عامل هوشمند میان‌ماژولی، Tool Registry، Context Builder، Policy Resolver، Privacy/Autonomy و Audit. وضعیت: پیشنهادی برای تثبیت.
+- [ADR-A01: Agentic Plan Execution](./ADR-A01_Agentic_Plan_Execution_v1.0.md) — ارتقای عامل هوشمند به الگوی Plan-then-Execute چندمرحله‌ای. وضعیت: پیشنهادی (۱۴۰۵-۰۹).
 
 ## تصمیم‌های معماری تثبیت‌شده (ADRs)
 
@@ -32,6 +33,12 @@
 | ADR-S04 | Autonomy Gateway به‌عنوان کنترل رضایت | تأییدشده |
 | ADR-S05 | MVP بدون GPS و بدون مخاطبین | تأییدشده |
 
+### معماری AI Agent
+
+| # | عنوان | وضعیت |
+|---|---|---|
+| ADR-A01 | Agentic Plan Execution (Plan-then-Execute) | پیشنهادی |
+
 ## الزامات معماری
 
 ۱. Label یک سرویس سراسری است، نه بخشی از کد اختصاصی Notes.
@@ -46,6 +53,7 @@
 ۱۰. scope ابزارها سمت سرور و بر اساس کاربر احراز هویت‌شده اعمال می‌شود.
 ۱۱. هیچ Provider خارجی بدون consent مستقل داده دریافت نمی‌کند.
 ۱۲. AI باید در صورت خطای Policy یا ابهام مجوز، fail-closed عمل کند.
+۱۳. هر plan آژانسی باید پیش از اجرا توسط کاربر تأیید شود (ADR-A01).
 
 ## لایه‌های امنیت
 
@@ -54,12 +62,13 @@ Network Security
 Application Security (Auth, Scope, Rate Limit, Validation)
 Data Security (Encryption / Key Management)
 Privacy Layer (Privacy Service + Database protections)
-Autonomy Layer (Change Set + Approval + Undo)
-Audit Layer (AI access, tool calls, decisions, outcomes)
+Autonomy Layer (Change Set + Approval + Undo + Plan Approval)
+Audit Layer (AI access, tool calls, decisions, outcomes, plans)
 ```
 
 ## وضعیت
 
 - System Architecture و Security Architecture: تثبیت‌شده.
 - AI Agent Architecture: سند پیشنهادی جدید برای بازبینی.
+- ADR-A01 (Agentic Plan Execution): پیشنهادی، منتظر بازبینی پیش از شروع AX-1.
 - جزئیات Tool Registry، Agent Runtime و کانال‌های تعاملی تا تصویب سند، مجوز شروع پیاده‌سازی مستقل ندارند.

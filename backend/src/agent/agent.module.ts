@@ -19,6 +19,7 @@ import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 import { ExplainService } from './knowledge/explain.service';
 import { BreakdownService } from './knowledge/breakdown.service';
 import { RankingModule } from '../ranking/ranking.module';
+import { PlansModule } from './plans/plans.module';
 
 /**
  * The agent module — A0.
@@ -30,9 +31,13 @@ import { RankingModule } from '../ranking/ranking.module';
  * `ToolRegistry` is a provider (not a global singleton) so a test can build a
  * registry with exactly the tools it wants, and `AgentToolsService` populates it at
  * boot — registration is an explicit act, never a scan of the filesystem.
+ *
+ * AX-1 — PlansModule is imported so the /agent/plans routes are live. The
+ * PlansModule controller registers POST /agent/plans, GET /agent/plans and
+ * GET /agent/plans/:id, all behind @Scopes('tasks.read') (ADR-A01 §4.1).
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule, PlansModule],
   controllers: [AgentController],
   providers: [
     ToolRegistry,

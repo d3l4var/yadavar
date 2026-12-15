@@ -1,12 +1,13 @@
 /**
- * AX-1/AX-2 — Agent Plans Controller (ADR-A01 §4.1)
+ * AX-1/AX-2/AX-3 — Agent Plans Controller (ADR-A01 §4.1)
  *
- * Five endpoints, all behind @Scopes (default-deny for OAuth):
+ * Six endpoints, all behind @Scopes (default-deny for OAuth):
  *   POST   /agent/plans              — generate a plan (AX-1)
  *   GET    /agent/plans              — list plans (AX-1)
  *   GET    /agent/plans/:id          — get one plan (AX-1)
- *   POST   /agent/plans/:id/approve  — approve + execute (AX-2)
+ *   POST   /agent/plans/:id/approve  — approve + batched execute (AX-2/AX-3)
  *   POST   /agent/plans/:id/reject   — reject (AX-2)
+ *   POST   /agent/plans/:id/undo     — undo a completed plan (AX-3)
  */
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
@@ -26,6 +27,11 @@ import {
 const ApproveSchema = z.object({
   /** Which step indices to execute. Undefined = all, [] = none (rejected). */
   step_indices: z.array(z.number().int()).optional(),
+});
+
+const UndoSchema = z.object({
+  /** The undo_token returned by the approve response. */
+  undo_token: z.string().uuid(),
 });
 
 @Controller('agent/plans')
@@ -64,14 +70,14 @@ export class AgentPlansController {
     return row;
   }
 
-  // --- AX-2: plan execution --------------------------------------------------
+  // --- AX-2/AX-3: plan execution --------------------------------------------
 
   /**
-   * Approve a plan and execute its steps.
+   * Approve a plan and execute its steps (batched in AX-3).
    *
-   * Read steps execute immediately; write steps create proposals that the
-   * user must then approve individually (batched approval in AX-3).
-   * The response includes per-step results and a final summary.
+   * Read steps execute immediately; write steps also execute directly
+   * (create proposal → auto-approve). An undo_token is returned if any
+   * write step succeeded, so the user can call POST :id/undo to reverse.
    */
   @Scopes('tasks.write')
   @Post(':id/approve')
@@ -94,5 +100,22 @@ export class AgentPlansController {
   @Post(':id/reject')
   async reject(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.execution.reject(user.userId, id);
+  }
+
+  /**
+   * AX-3 — Undo a completed plan.
+   *
+   * Reverses write steps in reverse order by calling the matching delete
+   * tool on each created resource. The undo_token from the approve response
+   * must be provided.
+   */
+  @Scopes('tasks.write')
+  @Post(':id/undo')
+  async undo(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UndoSchema)) body: z.infer<typeof UndoSchema>,
+  ) {
+    return this.execution.undo(user.userId, id, body.undo_token);
   }
 }

@@ -3126,6 +3126,83 @@ paths:
             این کار از میان کارهای آمادهٔ فراخوان نیست — یا مال کاربر دیگری است،
             یا مسدود/تمام‌شده. پاسخ وجود شناسه را تأیید نمی‌کند.
 
+  /agent/breakdown:
+    post:
+      tags: [Agent]
+      summary: خردکردن کار به قدم‌های کوچک با دانش (KAP-7)
+      description: |
+        مسیر موجود `POST /tasks/:id/breakdown` با `mode: ai_suggested` پیشنهاد
+        **قاعده‌محور** می‌دهد و همان می‌ماند. این مسیر همان کار را با پایگاه دانش
+        انجام می‌دهد: قانون دو دقیقه، micro-stepping و implementation intentions.
+
+        **هیچ چیزی نوشته نمی‌شود.** خروجی پیشنهاد است؛ کاربر از همان مسیر دستی
+        موجود (`mode: manual`) تأیید و می‌سازد.
+
+        **عنوان و توضیح کار از سرور بیرون نمی‌رود.** آنچه به Provider می‌رود فقط
+        *شکل* کار است: مدت تخمینی، اولویت، انرژی، وضعیت، تعداد قدم‌های موجود، سن و
+        اینکه توضیح دارد یا نه. مدل داربست پیشنهاد می‌دهد و کاربر عنوان‌ها را
+        متناسب می‌کند.
+      operationId: breakdownTaskWithKnowledge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [task_id]
+              properties:
+                task_id:
+                  type: string
+                  format: uuid
+                locale:
+                  type: string
+                  enum: [fa, en]
+      responses:
+        '201':
+          description: قدم‌های پیشنهادی، یا `null` با دلیل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      steps:
+                        type: array
+                        nullable: true
+                        description: ۳ تا ۵ قدم؛ `null` وقتی Provider پاسخ نداده
+                        items:
+                          type: string
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            title:
+                              type: string
+                            source_ref:
+                              type: string
+                              nullable: true
+                      engine:
+                        type: string
+                        enum: [llm, template]
+                      model:
+                        type: string
+                        nullable: true
+                      fallback_reason:
+                        type: string
+                        nullable: true
+        '400':
+          description: شناسهٔ نامعتبر
+        '404':
+          description: کار پیدا نشد (یا مال کاربر دیگری است)
+
   /agent/proposals:
     get:
       tags: [Agent]

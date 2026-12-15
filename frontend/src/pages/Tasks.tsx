@@ -43,6 +43,7 @@ import {
 } from '../lib/format';
 import type {
   BreakdownProposal,
+  KnowledgeBreakdown,
   BreakdownResult,
   Calendar,
   CalendarEntry,
@@ -79,7 +80,7 @@ const toEdit = (task: Task): TaskEdit => ({
 });
 
 export default function Tasks() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -256,6 +257,29 @@ export default function Tasks() {
   const propose = useMutation({
     mutationFn: () => post<BreakdownProposal>(`/tasks/${selectedId}/breakdown`, { mode: 'ai_suggested' }),
     onSuccess: (result) => setProposal(result),
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  /**
+   * KAP-7 — the model's breakdown, grounded in the knowledge base. It fills the same
+   * `proposal` the rule-based button fills, so confirming still goes through the one
+   * manual write path. When no provider answers, the rule-based proposal is offered
+   * instead of an empty panel.
+   */
+  const proposeWithKnowledge = useMutation({
+    mutationFn: () => post<KnowledgeBreakdown>(`/agent/breakdown`, { task_id: selectedId, locale: i18n.language === 'en' ? 'en' : 'fa' }),
+    onSuccess: (result) => {
+      if (result.steps && result.steps.length >= 2) {
+        setProposal({
+          mode: 'ai_suggested',
+          requires_confirmation: true,
+          proposed_subtasks: result.steps.map((title) => ({ title, estimated_duration_minutes: null })),
+        });
+        return;
+      }
+      notify(t('tasks.breakdownFallback'), 'info');
+      propose.mutate();
+    },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
@@ -578,7 +602,7 @@ export default function Tasks() {
                         <span>{statusLabel(item.status)}</span>
                         {item.context && <span>· {item.context}</span>}
                         <span>· {relativeDay(item.due_date)}</span>
-                        {item.estimated_duration_minutes ? <span>· {minutesLabel(item.estimated_duration_minutes)}</span> : null}
+                        {item.estimated_duration_minutes ? <span>· {item.estimated_duration_minutes ? minutesLabel(item.estimated_duration_minutes) : ''}</span> : null}
                       </p>
                       {(item.energy_level || item.user_priority || item.labels?.length) && (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -956,9 +980,20 @@ export default function Tasks() {
               ) : (
                 <p className="text-xs text-ink-400">{t('tasks.noSubtasks')}</p>
               )}
-              <button className="btn-soft mt-2" onClick={() => propose.mutate()} disabled={propose.isPending} type="button">
-                <Wand2 size={15} /> {t('tasks.suggestBreakdown')}
-              </button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className="btn-soft" onClick={() => propose.mutate()} disabled={propose.isPending} type="button">
+                  <Wand2 size={15} /> {t('tasks.suggestBreakdown')}
+                </button>
+                <button
+                  className="btn-ghost"
+                  onClick={() => proposeWithKnowledge.mutate()}
+                  disabled={proposeWithKnowledge.isPending}
+                  type="button"
+                  data-testid="task-breakdown-knowledge"
+                >
+                  <Sparkles size={15} /> {proposeWithKnowledge.isPending ? t('tasks.breakdownThinking') : t('tasks.suggestWithKnowledge')}
+                </button>
+              </div>
               {proposal && (
                 <div className="mt-2 rounded-xl border border-primary-100 bg-primary-50 p-3">
                   <p className="mb-2 flex items-center gap-1 text-xs font-medium text-primary-800">
@@ -968,7 +1003,7 @@ export default function Tasks() {
                     {proposal.proposed_subtasks.map((item, index) => (
                       <li key={`${item.title}-${index}`} className="flex justify-between gap-2">
                         <span>{item.title}</span>
-                        <span className="shrink-0 text-ink-500">{minutesLabel(item.estimated_duration_minutes)}</span>
+                        <span className="shrink-0 text-ink-500">{item.estimated_duration_minutes ? minutesLabel(item.estimated_duration_minutes) : ''}</span>
                       </li>
                     ))}
                   </ul>

@@ -429,7 +429,17 @@ export interface ContinueAssist {
 export interface BreakdownProposal {
   mode: 'ai_suggested';
   requires_confirmation: boolean;
-  proposed_subtasks: { title: string; estimated_duration_minutes: number }[];
+  /** `null` when the step came from the model, which does not invent durations. */
+  proposed_subtasks: { title: string; estimated_duration_minutes: number | null }[];
+}
+
+/** KAP-7 — the knowledge-grounded breakdown. Suggestions only; nothing is written. */
+export interface KnowledgeBreakdown {
+  steps: string[] | null;
+  sources: { id: string; title: string; source_ref: string | null }[];
+  engine: 'llm' | 'template';
+  model: string | null;
+  fallback_reason?: string;
 }
 
 export interface BreakdownResult {

@@ -250,3 +250,67 @@ export function buildExplainPrompt(input: ExplainInput, persian: boolean): Augme
     sources: input.knowledge.map((entry) => ({ id: entry.id, title: entry.title, source_ref: entry.source_ref })),
   };
 }
+
+/**
+ * KAP-7 — the breakdown prompt.
+ *
+ * The one thing this prompt cannot have is the task's title. A breakdown that names
+ * the task would be better, but titles are the user's words and the product's promise
+ * is that they stay on the server. What goes out instead is the task's *shape*: how
+ * long it is estimated to take, how it is prioritised, whether it already has steps,
+ * and how long it has been sitting there. The model proposes scaffolding — "open the
+ * file and write only the heading" — and the user renames the steps to fit.
+ */
+export interface BreakdownShape {
+  estimated_minutes: number | null;
+  priority: string | null;
+  energy: string | null;
+  status: string;
+  existing_subtasks: number;
+  age_days: number;
+  has_description: boolean;
+}
+
+const BREAKDOWN_SYSTEM = `You are Yadavar, a planning companion for adults with ADHD — not a therapist.
+Break the task into 3 to 5 concrete micro-steps that make starting easier.
+Rules: one step per line, no numbering, no bullets, no preamble, at most 60 characters per line.
+The first step must be physical and take under two minutes.
+Never diagnose, never mention medication, never blame the user.
+You do not know the task's title — write steps that work for any task of this shape.`;
+
+export function buildBreakdownPrompt(shape: BreakdownShape, knowledge: RetrievedEntry[], persian: boolean): AugmentedPrompt {
+  const user = [
+    `Language: ${persian ? 'Persian' : 'English'}`,
+    `Estimated length: ${shape.estimated_minutes === null ? 'unknown' : `${shape.estimated_minutes} minutes`}`,
+    `Priority: ${shape.priority ?? 'unset'}`,
+    `Energy needed: ${shape.energy ?? 'unknown'}`,
+    `Status: ${shape.status}`,
+    `Steps already written: ${shape.existing_subtasks}`,
+    `Age: ${shape.age_days} day(s)`,
+    `Has a description: ${shape.has_description ? 'yes' : 'no'}`,
+    knowledgeSection(knowledge).trim(),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    system: BREAKDOWN_SYSTEM,
+    user,
+    sources: knowledge.map((entry) => ({ id: entry.id, title: entry.title, source_ref: entry.source_ref })),
+  };
+}
+
+/**
+ * Turns the model's answer into steps.
+ *
+ * The prompt asks for one per line, but a model that answers with a numbered list is
+ * not wrong — it is just formatted. Stripping bullets and numbering is cheaper than
+ * rejecting a good answer, and the cap keeps a chatty model from producing a wall.
+ */
+export function parseBreakdownLines(text: string, max = 5): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .filter((line) => line.length > 0 && line.length <= 120)
+    .slice(0, max);
+}

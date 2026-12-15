@@ -17,6 +17,7 @@ import { LlmGateService } from './llm/llm-gate.service';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 import { ExplainService } from './knowledge/explain.service';
+import { BreakdownService } from './knowledge/breakdown.service';
 import { RankingModule } from '../ranking/ranking.module';
 
 /**
@@ -44,6 +45,7 @@ import { RankingModule } from '../ranking/ranking.module';
     LlmGateService,
     CounselOrchestrator,
     ExplainService,
+    BreakdownService,
   ],
   exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService],
 })

@@ -14,6 +14,14 @@ export interface RetrievalQuery {
   emotion?: string;
   language?: string;
   limit?: number;
+  /**
+   * Explicit tags, added to the ones the intent implies.
+   *
+   * A breakdown needs `task_decomposition` / `micro_step`, which no intent in this
+   * map owns: they are a *shape* of help, not a sentence category. Passing them in
+   * beats inventing an intent the planner would then have to classify.
+   */
+  tags?: string[];
 }
 
 export interface KnowledgeEntry {
@@ -42,7 +50,7 @@ export interface RetrievedEntry extends KnowledgeEntry {
  * the NestJS service; this function only produces the tag set.
  */
 export function tagsForIntent(query: RetrievalQuery): string[] {
-  const tags: string[] = [];
+  const tags: string[] = [...(query.tags ?? [])];
 
   switch (query.intent) {
     case 'COUNSEL':

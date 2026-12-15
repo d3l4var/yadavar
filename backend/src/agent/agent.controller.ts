@@ -10,6 +10,7 @@ import { ToolRouterService } from './tool-router.service';
 import { ToolError } from './tool-contract';
 import { LlmGateService } from './llm/llm-gate.service';
 import { ExplainService } from './knowledge/explain.service';
+import { BreakdownService } from './knowledge/breakdown.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 
 /**
@@ -48,6 +49,12 @@ const ExplainSchema = z.object({
   locale: z.enum(['fa', 'en']).optional(),
 });
 
+const BreakdownSchema = z.object({
+  /** The task to break down. Its title never leaves the server — only its shape. */
+  task_id: z.string().uuid(),
+  locale: z.enum(['fa', 'en']).optional(),
+});
+
 const ProposeSchema = z.object({
   tool: z.string().min(3).max(80),
   input: z.unknown().optional(),
@@ -69,7 +76,35 @@ export class AgentController {
     private readonly proposals: AgentProposalsService,
     private readonly llm: LlmGateService,
     private readonly explainer: ExplainService,
+    private readonly breaker: BreakdownService,
   ) {}
+
+  /**
+   * KAP-7 — a breakdown the model proposes, grounded in the knowledge about starting.
+   *
+   * Suggestions only: the user confirms them through the existing manual breakdown
+   * path, so this endpoint writes nothing. The task's title and description stay on
+   * the server — the prompt carries its shape (duration, priority, energy, age).
+   */
+  @Scopes('tasks.read')
+  @Post('breakdown')
+  async breakdown(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(BreakdownSchema)) body: z.infer<typeof BreakdownSchema>,
+  ) {
+    const locale = body.locale ?? ((user as { locale?: string }).locale === 'en' ? 'en' : 'fa');
+    const ctx = await this.runs.begin(user.userId, (user as { scopes?: string[] }).scopes ?? allScopes(), undefined, 'agent.breakdown');
+    try {
+      return await this.breaker.breakdown({
+        userId: user.userId,
+        runId: ctx.runId,
+        taskId: body.task_id,
+        persian: locale === 'fa',
+      });
+    } finally {
+      await this.runs.finish(ctx.runId, 'COMPLETED');
+    }
+  }
 
   /**
    * KAP-6 — "why did this one come first?", in prose.

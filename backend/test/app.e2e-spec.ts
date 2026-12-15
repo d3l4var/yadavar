@@ -2467,5 +2467,39 @@ describe('Yadavar API (e2e)', () => {
     it('rejects a malformed id before it reaches the ranking engine', async () => {
       await request(http).post('/api/v1/agent/explain').set(auth()).send({ task_id: 'nope' }).expect(400);
     });
+
+    /**
+     * KAP-7 — the model's breakdown. Same contract as the explanation: suggestions or
+     * an honest null, never a write, and never the task's title in the request.
+     */
+    it('proposes steps for a task it owns, or says why it cannot', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/breakdown')
+        .set(auth())
+        .send({ task_id: readyTaskId, locale: 'fa' })
+        .expect(201);
+
+      expect(['llm', 'template']).toContain(res.body.data.engine);
+      if (res.body.data.engine === 'llm') {
+        expect(Array.isArray(res.body.data.steps)).toBe(true);
+        expect(res.body.data.steps.length).toBeGreaterThanOrEqual(2);
+        expect(Array.isArray(res.body.data.sources)).toBe(true);
+      } else {
+        expect(res.body.data.steps).toBeNull();
+        expect(res.body.data.fallback_reason).toBeTruthy();
+      }
+      // Nothing was written: the task still has no subtasks.
+      const task = await prisma.tasks.findUnique({ where: { id: readyTaskId }, select: { _count: { select: { other_tasks: true } } } });
+      expect(task?._count.other_tasks).toBe(0);
+    });
+
+    it('404s a breakdown for a task that is not the caller’s', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/breakdown')
+        .set(auth())
+        .send({ task_id: '00000000-0000-4000-8000-000000000000', locale: 'fa' })
+        .expect(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    });
   });
 });

@@ -1,0 +1,365 @@
+/**
+ * AX-2 — plan-execution.service tests
+ *
+ * Tests the approve/reject/execute flow with fakes. Verifies:
+ *   * atomic claim (PENDING → EXECUTING)
+ *   * read steps invoke immediately
+ *   * write steps create proposals (not direct execution)
+ *   * failed steps don't abort the whole plan
+ *   * expired plans cannot be approved
+ *   * owner scoping (other user's plan → 404)
+ *   * step selection (all vs subset)
+ */
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import { PlanExecutionService } from './plan-execution.service';
+import { PrismaService } from '../../common/prisma/prisma.service';
+import { ToolRouterService } from '../tool-router.service';
+import { AgentRunService } from '../agent-run.service';
+import { AgentProposalsService } from '../agent-proposals.service';
+import { AppError } from '../../common/http/app-error';
+
+// --- Fakes ------------------------------------------------------------------
+
+class FakePrisma {
+  public plans = new Map<string, Record<string, unknown>>();
+  public updates: { table: string; where: Record<string, unknown>; data: Record<string, unknown> }[] = [];
+
+  $executeRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // Detect UPDATE by the SQL text — tagged templates give us the raw fragments.
+    const sql = strings.join('?').toLowerCase();
+    if (sql.includes('update agent_plans')) {
+      // Extract planId from values — it's the first uuid after WHERE id =
+      const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
+      if (!planId || !this.plans.has(planId)) return 0;
+      const plan = this.plans.get(planId)!;
+
+      // Check the conditions in the SQL: status = 'PENDING' AND expires_at > now
+      if (sql.includes("status = 'pending'")) {
+        if (plan.status !== 'PENDING') return 0;
+      }
+      if (sql.includes('expires_at >')) {
+        if (new Date(plan.expires_at as string) <= new Date()) return 0;
+      }
+
+      // Apply the update
+      if (sql.includes("'executing'")) {
+        plan.status = 'EXECUTING';
+        plan.approved_at = new Date();
+      } else if (sql.includes("'rejected'")) {
+        plan.status = 'REJECTED';
+        plan.approved_at = new Date();
+      } else if (sql.includes("'completed'") || sql.includes("'partial'") || sql.includes("'failed'")) {
+        // Status is a value in the SQL — find it
+        for (const v of values) {
+          if (typeof v === 'string' && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(v)) {
+            plan.status = v;
+            break;
+          }
+        }
+        plan.completed_at = new Date();
+      }
+      return 1;
+    }
+    return 1;
+  });
+
+  $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // SELECT plan, status, expires_at WHERE id = ? AND user_id = ?
+    const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
+    if (!planId || !this.plans.has(planId)) return [];
+    const plan = this.plans.get(planId)!;
+    const userId = values.find((v, i) => i > 0 && typeof v === 'string' && v.length === 36) as string;
+    if (plan.user_id !== userId) return [];
+    return [{
+      body: JSON.stringify(plan.plan),
+      status: plan.status,
+      expires_at: plan.expires_at,
+    }];
+  });
+}
+
+class FakeRouter {
+  invoke = jest.fn(async (name: string, _input: unknown, _ctx: unknown, _version?: number) => {
+    return {
+      tool: name,
+      version: 1,
+      kind: 'read' as const,
+      data: { ok: true },
+      duration_ms: 5,
+      run_id: 'run-1',
+      call_id: `call-${name}`,
+    };
+  });
+}
+
+class FakeRuns {
+  begin = jest.fn(async (userId: string, scopes: string[]) => ({
+    userId, scopes, runId: 'run-1', correlationId: 'corr-1',
+  }));
+  finish = jest.fn(async (_runId: string, _status: string) => {});
+}
+
+class FakeProposals {
+  propose = jest.fn(async (userId: string, _scopes: string[], toolName: string, _input: unknown) => ({
+    id: `prop-${toolName}-${Date.now()}`,
+    tool: toolName,
+    summary: `proposed ${toolName}`,
+    status: 'PENDING',
+    created_at: new Date(),
+    expires_at: new Date(Date.now() + 900000),
+    applied: false,
+  }));
+}
+
+// --- Setup ------------------------------------------------------------------
+
+function makePlan(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  return {
+    id: 'plan-1',
+    user_id: 'user-1',
+    conversation_id: 'conv-1',
+    intent: 'MULTI_STEP_PLAN',
+    status: 'PENDING',
+    plan: {
+      steps: [
+        { tool: 'tasks.list', input_shape: {}, why: 'list tasks', kind: 'read', needs_data: true },
+        { tool: 'calendar.create', input_shape: {}, why: 'create block', kind: 'write', needs_data: true },
+      ],
+    },
+    expires_at: new Date(Date.now() + 600000).toISOString(), // 10 min from now
+    model: 'test',
+    tokens_used: 100,
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+async function makeService(fakes: { prisma: FakePrisma; router: FakeRouter; runs: FakeRuns; proposals: FakeProposals }) {
+  const module = await Test.createTestingModule({
+    providers: [
+      PlanExecutionService,
+      { provide: PrismaService, useValue: fakes.prisma },
+      { provide: ToolRouterService, useValue: fakes.router },
+      { provide: AgentRunService, useValue: fakes.runs },
+      { provide: AgentProposalsService, useValue: fakes.proposals },
+    ],
+  }).compile();
+  return module.get(PlanExecutionService);
+}
+
+// --- Tests ------------------------------------------------------------------
+
+describe('PlanExecutionService', () => {
+  let prisma: FakePrisma;
+  let router: FakeRouter;
+  let runs: FakeRuns;
+  let proposals: FakeProposals;
+
+  beforeEach(() => {
+    prisma = new FakePrisma();
+    router = new FakeRouter();
+    runs = new FakeRuns();
+    proposals = new FakeProposals();
+  });
+
+  // --- approve: happy path ---------------------------------------------------
+
+  describe('approve — happy path', () => {
+    it('executes read steps immediately via the router', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      const readStep = result.steps.find((s) => s.kind === 'read');
+      expect(readStep?.status).toBe('OK');
+      expect(router.invoke).toHaveBeenCalledWith('tasks.list', {}, expect.any(Object), undefined);
+    });
+
+    it('creates proposals for write steps (not direct execution)', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      const writeStep = result.steps.find((s) => s.kind === 'write');
+      expect(writeStep?.status).toBe('PROPOSED');
+      expect(writeStep?.proposal_id).toBeTruthy();
+      expect(proposals.propose).toHaveBeenCalled();
+    });
+
+    it('returns PARTIAL when read OK and write PROPOSED', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      expect(result.status).toBe('PARTIAL');
+    });
+
+    it('returns COMPLETED when all steps are read (all OK)', async () => {
+      prisma.plans.set('plan-1', makePlan({
+        plan: {
+          steps: [
+            { tool: 'tasks.list', input_shape: {}, why: 'x', kind: 'read', needs_data: true },
+            { tool: 'notes.search', input_shape: {}, why: 'y', kind: 'read', needs_data: true },
+          ],
+        },
+      }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      expect(result.status).toBe('COMPLETED');
+      expect(result.steps).toHaveLength(2);
+      expect(result.steps.every((s) => s.status === 'OK')).toBe(true);
+    });
+
+    it('continues executing after a failed step', async () => {
+      router.invoke = jest.fn(async (name: string) => {
+        if (name === 'tasks.list') throw new Error('tool broken');
+        return { tool: name, version: 1, kind: 'read', data: {}, duration_ms: 1, run_id: 'r', call_id: 'c' };
+      });
+      prisma.plans.set('plan-1', makePlan({
+        plan: {
+          steps: [
+            { tool: 'tasks.list', input_shape: {}, why: 'x', kind: 'read', needs_data: true },
+            { tool: 'notes.search', input_shape: {}, why: 'y', kind: 'read', needs_data: true },
+          ],
+        },
+      }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      expect(result.status).toBe('PARTIAL');
+      expect(result.steps[0].status).toBe('FAILED');
+      expect(result.steps[0].error).toContain('tool broken');
+      expect(result.steps[1].status).toBe('OK');
+    });
+  });
+
+  // --- approve: step selection -----------------------------------------------
+
+  describe('approve — step selection', () => {
+    it('executes only selected steps when step_indices given', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1', [0]);
+
+      expect(result.steps).toHaveLength(1);
+      expect(result.steps[0].index).toBe(0);
+      expect(router.invoke).toHaveBeenCalledTimes(1);
+      expect(proposals.propose).not.toHaveBeenCalled();
+    });
+
+    it('rejects empty step_indices', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.approve('user-1', 'plan-1', [])).rejects.toThrow();
+    });
+
+    it('rejects out-of-range step_indices', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.approve('user-1', 'plan-1', [99])).rejects.toThrow();
+    });
+  });
+
+  // --- approve: state transitions --------------------------------------------
+
+  describe('approve — state transitions', () => {
+    it('throws 404 when plan does not exist', async () => {
+      const service = await makeService({ prisma, router, runs, proposals });
+      await expect(service.approve('user-1', 'nonexistent')).rejects.toThrow();
+    });
+
+    it('throws conflict when plan is already APPROVED', async () => {
+      prisma.plans.set('plan-1', makePlan({ status: 'COMPLETED' }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.approve('user-1', 'plan-1')).rejects.toThrow();
+    });
+
+    it('throws conflict when plan is EXPIRED', async () => {
+      prisma.plans.set('plan-1', makePlan({
+        status: 'PENDING',
+        expires_at: new Date(Date.now() - 60000).toISOString(), // expired 1 min ago
+      }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.approve('user-1', 'plan-1')).rejects.toThrow();
+    });
+
+    it('throws 404 when plan belongs to another user', async () => {
+      prisma.plans.set('plan-1', makePlan({ user_id: 'user-2' }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.approve('user-1', 'plan-1')).rejects.toThrow();
+    });
+  });
+
+  // --- reject ----------------------------------------------------------------
+
+  describe('reject', () => {
+    it('transitions PENDING → REJECTED', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.reject('user-1', 'plan-1');
+
+      expect(result.status).toBe('REJECTED');
+      expect(prisma.plans.get('plan-1')?.status).toBe('REJECTED');
+    });
+
+    it('does not invoke any tools', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await service.reject('user-1', 'plan-1');
+
+      expect(router.invoke).not.toHaveBeenCalled();
+      expect(proposals.propose).not.toHaveBeenCalled();
+    });
+
+    it('throws conflict when plan is already REJECTED', async () => {
+      prisma.plans.set('plan-1', makePlan({ status: 'REJECTED' }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.reject('user-1', 'plan-1')).rejects.toThrow();
+    });
+
+    it('throws 404 when plan belongs to another user', async () => {
+      prisma.plans.set('plan-1', makePlan({ user_id: 'user-2' }));
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await expect(service.reject('user-1', 'plan-1')).rejects.toThrow();
+    });
+  });
+
+  // --- final answer ----------------------------------------------------------
+
+  describe('final answer', () => {
+    it('includes the step count in the answer', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      expect(result.final_answer).toContain('مرحله');
+    });
+
+    it('mentions pending approval for write steps', async () => {
+      prisma.plans.set('plan-1', makePlan());
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      const result = await service.approve('user-1', 'plan-1');
+
+      expect(result.final_answer).toContain('تأیید');
+    });
+  });
+});

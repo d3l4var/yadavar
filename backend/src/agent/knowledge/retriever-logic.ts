@@ -22,11 +22,13 @@ export interface RetrievalQuery {
   language?: string;
   limit?: number;
   /**
-   * Explicit tags, added to the ones the intent implies.
+   * Explicit tags. When present they **replace** the intent's tags.
    *
-   * A breakdown needs `task_decomposition` / `micro_step`, which no intent in this
-   * map owns: they are a *shape* of help, not a sentence category. Passing them in
-   * beats inventing an intent the planner would then have to classify.
+   * A breakdown needs `task_decomposition` / `micro_step`, which no intent in this map
+   * owns: they are a *shape* of help, not a sentence category. Adding them to the PLAN
+   * tags was measured and was wrong — the union diluted the decomposition tags until the
+   * breakdown prompt was grounded in «هماهنگی وظایف با سطح انرژی», an energy-planning
+   * entry that has nothing to do with starting a task. Explicit means explicit.
    */
   tags?: string[];
 }
@@ -57,7 +59,10 @@ export interface RetrievedEntry extends KnowledgeEntry {
  * the NestJS service; this function only produces the tag set.
  */
 export function tagsForIntent(query: RetrievalQuery): string[] {
-  const tags: string[] = [...(query.tags ?? [])];
+  // Explicit tags win outright; see the field's comment for the measurement.
+  if (query.tags && query.tags.length > 0) return [...new Set(query.tags)];
+
+  const tags: string[] = [];
 
   switch (query.intent) {
     case 'COUNSEL':

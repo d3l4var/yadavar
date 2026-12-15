@@ -96,6 +96,11 @@ export class EmbeddingService implements OnModuleInit {
         const started = Date.now();
         const extractor = await mod.pipeline('feature-extraction', EMBEDDING_MODEL, { quantized: true });
         this.extractor = extractor;
+        // `pipeline()` only reads the config: transformers.js creates the ONNX session on
+        // the first inference. Measured: 424ms to build the pipeline, 43MB RSS — and then
+        // the first real embed paid the full ~26s. Warming means running one, or the boot
+        // work is a no-op and the backfill times out exactly as it did before.
+        await extractor('warmup', { pooling: 'mean', normalize: true });
         this.logger.log(`embedding model ready in ${Date.now() - started}ms (${EMBEDDING_MODEL})`);
         return extractor;
       } catch (error) {

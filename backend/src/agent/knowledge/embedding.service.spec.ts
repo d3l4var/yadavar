@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from '@jest/globals';
 import { cosine, embeddingText, EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './embedding.service';
-import { rankHybrid, SEMANTIC_FLOOR, type EmbeddableEntry } from './retriever-logic';
+import { rankHybrid, tagsForIntent, SEMANTIC_FLOOR, type EmbeddableEntry } from './retriever-logic';
 
 const entry = (over: Partial<EmbeddableEntry>): EmbeddableEntry => ({
   id: 'e1',
@@ -98,5 +98,23 @@ describe('rankHybrid', () => {
   it('keeps the floor meaningful', () => {
     expect(SEMANTIC_FLOOR).toBeGreaterThan(0);
     expect(SEMANTIC_FLOOR).toBeLessThan(1);
+  });
+});
+
+describe('tagsForIntent — explicit tags', () => {
+  it('replaces the intent map instead of diluting it', () => {
+    // Measured regression: adding the breakdown tags to PLAN's tags left the breakdown
+    // prompt grounded in an energy-planning entry. Explicit must mean explicit.
+    const tags = tagsForIntent({ intent: 'PLAN', tags: ['task_decomposition', 'micro_step'] });
+    expect(tags).toEqual(['task_decomposition', 'micro_step']);
+    expect(tags).not.toContain('planning_method');
+  });
+
+  it('still maps the intent when no tags are given', () => {
+    expect(tagsForIntent({ intent: 'PLAN' })).toContain('planning_method');
+  });
+
+  it('de-duplicates', () => {
+    expect(tagsForIntent({ intent: 'COUNSEL', tags: ['rest', 'rest'] })).toEqual(['rest']);
   });
 });

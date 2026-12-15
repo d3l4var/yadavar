@@ -1,30 +1,14 @@
 /**
- * AX-2 — Plan Execution Service (ADR-A01 §4.3)
+ * AX-2/AX-3 — Plan Execution Service (ADR-A01 §4.3)
  *
- * Handles approve, reject, and execute — the state transitions that turn a
- * PENDING plan into action. Kept separate from agent-plans.service.ts (CRUD)
- * so each service stays small and testable.
+ * Handles approve, reject, execute, and undo — the state transitions that
+ * turn a PENDING plan into action (and back).
  *
- * Flow (ADR-A01 §2.1):
+ * AX-2: approve (read → invoke, write → propose), reject
+ * AX-3: approve (read → invoke, write → batched: create proposal + auto-approve),
+ *        undo (reverse write steps), undo_token generation
  *
- *   approve:
- *     1. atomic claim PENDING → APPROVED (UPDATE...WHERE status='PENDING' AND expires_at > now)
- *     2. select steps to execute (plan-executor.selectSteps)
- *     3. for each step:
- *        - read  → invoke via ToolRouterService (immediate)
- *        - write → create proposal via AgentProposalsService (per-action approval)
- *     4. classify overall status (plan-executor.classifyExecution)
- *     5. update plan status to COMPLETED / PARTIAL / FAILED
- *
- *   reject:
- *     1. atomic claim PENDING → REJECTED
- *
- * Invariants:
- *   * Owner scoping — every UPDATE and SELECT carries user_id
- *   * Atomic claim — exactly one approve/reject wins (same pattern as proposals)
- *   * Expiry — a plan past its 30-min TTL cannot be approved (auto-expired)
- *   * Max 5 steps — enforced in SQL, Zod, and plan-executor
- *   * Timeout per step — the global 10s cap (main.ts) applies
+ * Kept separate from agent-plans.service.ts (CRUD) so each service stays small.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -34,7 +18,6 @@ import { AgentProposalsService } from '../agent-proposals.service';
 import { AppError } from '../../common/http/app-error';
 import {
   type PlanBody,
-  type PlanRow,
 } from './plan-contract';
 import {
   selectSteps,
@@ -44,6 +27,16 @@ import {
   type StepResult,
   type ExecutionResult,
 } from './plan-executor';
+import {
+  computeUndoActions,
+  undoAnswer,
+} from './plan-undo';
+import {
+  shouldGenerateUndoToken,
+  generateUndoToken,
+  classifyUndo,
+  type UndoResult,
+} from './batched-approval';
 
 const ALL_SCOPES = [
   'tasks.read', 'tasks.write',
@@ -66,15 +59,15 @@ export class PlanExecutionService {
   /**
    * Approve a plan and execute its steps.
    *
-   * If stepIndices is undefined → all steps.
-   * If stepIndices is [0, 2] → only steps 0 and 2.
-   * If stepIndices is [] → rejected (nothing to approve).
+   * AX-3: write steps now execute directly (create proposal → auto-approve),
+   * instead of leaving them as PROPOSED. The plan approval IS the authorization.
+   * An undo_token is generated if at least one write step succeeded.
    */
   async approve(
     userId: string,
     planId: string,
     stepIndices?: number[],
-  ): Promise<ExecutionResult> {
+  ): Promise<ExecutionResult & { undo_token: string | null }> {
     // --- 1. Load the plan (owner-scoped) -------------------------------------
     const plan = await this.loadPlan(userId, planId);
     if (!plan) throw AppError.notFound('Plan not found');
@@ -85,7 +78,7 @@ export class PlanExecutionService {
       if (error) throw AppError.validation(error);
     }
 
-    // --- 3. Atomic claim PENDING → APPROVED -----------------------------------
+    // --- 3. Atomic claim PENDING → EXECUTING ---------------------------------
     const now = new Date();
     const claimed = await this.prisma.$executeRaw`
       UPDATE agent_plans
@@ -98,7 +91,6 @@ export class PlanExecutionService {
     `;
 
     if (claimed === 0) {
-      // The plan was already decided, expired, or belongs to another user.
       const current = await this.loadPlan(userId, planId);
       if (!current) throw AppError.notFound('Plan not found');
       if (current.status === 'EXPIRED' || (current.status === 'PENDING' && new Date(current.expires_at) <= now)) {
@@ -119,12 +111,18 @@ export class PlanExecutionService {
 
     await this.runs.finish(ctx.runId, results.some((r) => r.status === 'FAILED') ? 'FAILED' : 'COMPLETED');
 
-    // --- 5. Classify and update plan status ----------------------------------
+    // --- 5. Classify, generate undo_token, update plan ------------------------
     const status = classifyExecution(results);
+    const undoToken = shouldGenerateUndoToken(results) ? generateUndoToken() : null;
     const completedAt = new Date();
+
     await this.prisma.$executeRaw`
       UPDATE agent_plans
-      SET status = ${status}, completed_at = ${completedAt}, updated_at = ${completedAt}
+      SET status = ${status},
+          completed_at = ${completedAt},
+          updated_at = ${completedAt},
+          undo_token = ${undoToken}::uuid,
+          execution_result = ${JSON.stringify(results)}::jsonb
       WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
     `;
 
@@ -133,12 +131,12 @@ export class PlanExecutionService {
       status,
       steps: results,
       final_answer: executionAnswer(results, true),
+      undo_token: undoToken,
     };
   }
 
   /**
    * Reject a plan. Atomic claim PENDING → REJECTED.
-   * No steps execute — the plan is dead.
    */
   async reject(userId: string, planId: string): Promise<{ id: string; status: string }> {
     const now = new Date();
@@ -160,6 +158,77 @@ export class PlanExecutionService {
     return { id: planId, status: 'REJECTED' };
   }
 
+  /**
+   * AX-3 — Undo a plan. Reverses write steps in reverse order.
+   *
+   * The user sends the undo_token (from the approve response). The plan
+   * must be in COMPLETED or PARTIAL state. Read steps are not undone
+   * (nothing was created). Write steps are reversed by calling the matching
+   * delete tool on the created resource's id.
+   */
+  async undo(userId: string, planId: string, undoToken: string): Promise<UndoResult> {
+    // --- 1. Load the plan (owner-scoped) -------------------------------------
+    const plan = await this.loadPlanWithResult(userId, planId);
+    if (!plan) throw AppError.notFound('Plan not found');
+
+    // --- 2. Validate state: must be COMPLETED or PARTIAL ---------------------
+    if (plan.status !== 'COMPLETED' && plan.status !== 'PARTIAL') {
+      throw AppError.conflictTime(`Plan is ${plan.status.toLowerCase()}, cannot undo`, { status: plan.status });
+    }
+
+    // --- 3. Validate undo_token --------------------------------------------
+    if (!plan.undo_token || plan.undo_token !== undoToken) {
+      throw AppError.validation('Invalid undo token');
+    }
+
+    // --- 4. Compute undo actions (reverse order) ---------------------------
+    const undoActions = computeUndoActions(plan.executionResult);
+
+    // --- 5. Execute undo steps ----------------------------------------------
+    const ctx = await this.runs.begin(userId, ALL_SCOPES, undefined, `undo plan ${planId}`);
+    const undoSteps: { index: number; tool: string; status: 'OK' | 'FAILED'; error: string | null }[] = [];
+
+    for (const action of undoActions) {
+      if (!action.undo_tool || !action.resource_id) {
+        undoSteps.push({ index: action.index, tool: action.original_tool, status: 'FAILED', error: 'no undo tool or resource id' });
+        continue;
+      }
+      try {
+        const result = await this.router.invoke(
+          action.undo_tool,
+          { id: action.resource_id },
+          ctx,
+          undefined,
+          { proposal_id: `undo-${planId}` }, // synthetic authorization for undo
+        );
+        undoSteps.push({ index: action.index, tool: action.undo_tool, status: 'OK', error: null });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`undo step ${action.index} failed: ${message}`);
+        undoSteps.push({ index: action.index, tool: action.undo_tool, status: 'FAILED', error: message });
+      }
+    }
+
+    await this.runs.finish(ctx.runId, undoSteps.some((s) => s.status === 'FAILED') ? 'FAILED' : 'COMPLETED');
+
+    // --- 6. Update plan status to UNDONE ------------------------------------
+    const undoStatus = classifyUndo(undoSteps);
+    const completedAt = new Date();
+    await this.prisma.$executeRaw`
+      UPDATE agent_plans
+      SET status = 'UNDONE', completed_at = ${completedAt}, updated_at = ${completedAt},
+          undo_token = NULL
+      WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
+    `;
+
+    return {
+      plan_id: planId,
+      status: undoStatus,
+      undo_steps: undoSteps,
+      answer: undoAnswer(undoSteps, true),
+    };
+  }
+
   // --- Private helpers -------------------------------------------------------
 
   /** Load a plan by id, owner-scoped. Returns { body, status, expires_at } or null. */
@@ -178,7 +247,32 @@ export class PlanExecutionService {
     };
   }
 
-  /** Execute one step — invoke (read) or propose (write). */
+  /** Load a plan with execution_result and undo_token (for undo). */
+  private async loadPlanWithResult(userId: string, planId: string): Promise<{
+    status: string;
+    undo_token: string | null;
+    executionResult: StepResult[];
+  } | null> {
+    const rows = await this.prisma.$queryRaw<{ status: string; undo_token: string | null; execution_result: string | null }[]>`
+      SELECT status, undo_token::text as undo_token, execution_result::text as execution_result
+      FROM agent_plans
+      WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
+      LIMIT 1
+    `;
+    if (rows.length === 0) return null;
+    return {
+      status: rows[0].status,
+      undo_token: rows[0].undo_token,
+      executionResult: rows[0].execution_result ? JSON.parse(rows[0].execution_result) : [],
+    };
+  }
+
+  /**
+   * Execute one step.
+   *
+   * AX-3: write steps now execute directly (create proposal → auto-approve),
+   * instead of leaving them as PROPOSED.
+   */
   private async executeStep(
     userId: string,
     action: { index: number; step: PlanBody['steps'][number]; action: 'invoke' | 'propose' },
@@ -189,7 +283,7 @@ export class PlanExecutionService {
 
     try {
       if (action.action === 'invoke') {
-        // --- Read step: invoke immediately via ToolRouterService ---
+        // --- Read step: invoke immediately ---
         const result = await this.router.invoke(step.tool, {}, ctx, undefined);
         return {
           index,
@@ -202,14 +296,18 @@ export class PlanExecutionService {
           tool_call_id: result.call_id,
         };
       } else {
-        // --- Write step: create a proposal (per-action approval in AX-2) ---
+        // --- Write step: batched (create proposal → auto-approve) ---
+        // AX-3: the plan approval IS the authorization. We create a proposal
+        // and immediately approve it, so the tool executes now.
         const proposal = await this.proposals.propose(userId, ALL_SCOPES, step.tool, {}, undefined);
+        const approved = await this.proposals.approve(userId, proposal.id, ALL_SCOPES);
+
         return {
           index,
           tool: step.tool,
           kind: 'write',
-          status: 'PROPOSED',
-          result: null,
+          status: 'OK',
+          result: approved.result,
           error: null,
           proposal_id: proposal.id,
           tool_call_id: null,

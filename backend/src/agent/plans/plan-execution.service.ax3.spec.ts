@@ -23,9 +23,10 @@ class FakePrisma {
 
   $executeRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join('?').toLowerCase();
-    const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
-    if (!planId || !this.plans.has(planId)) return 0;
-    const plan = this.plans.get(planId)!;
+    const planId = values.find((v) => typeof v === 'string' && this.plans.has(v)) as string | undefined;
+    const plan = planId ? this.plans.get(planId) : undefined;
+    const ownerId = plan ? (values.find((v) => typeof v === 'string' && v === plan.user_id) as string | undefined) : undefined;
+    if (!plan || !ownerId) return 0;
 
     if (sql.includes("status = 'pending'")) {
       if (plan.status !== 'PENDING') return 0;
@@ -62,11 +63,10 @@ class FakePrisma {
   });
 
   $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-    const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
-    if (!planId || !this.plans.has(planId)) return [];
-    const plan = this.plans.get(planId)!;
-    const userId = values.find((v, i) => i > 0 && typeof v === 'string' && v.length === 36) as string;
-    if (plan.user_id !== userId) return [];
+    const planId = values.find((v) => typeof v === 'string' && this.plans.has(v)) as string | undefined;
+    const plan = planId ? this.plans.get(planId) : undefined;
+    const userId = values.find((v, i) => i > 0 && typeof v === 'string' && v === plan?.user_id) as string | undefined;
+    if (!plan || !userId) return [];
 
     // Check if this is a query for execution_result (undo)
     const sql = strings.join('?').toLowerCase();

@@ -4,7 +4,7 @@
  * Tests the approve/reject/execute flow with fakes. Verifies:
  *   * atomic claim (PENDING → EXECUTING)
  *   * read steps invoke immediately
- *   * write steps create proposals (not direct execution)
+ *   * write steps are batched (proposal + auto-approve) under the AX-3 service
  *   * failed steps don't abort the whole plan
  *   * expired plans cannot be approved
  *   * owner scoping (other user's plan → 404)
@@ -29,10 +29,13 @@ class FakePrisma {
     // Detect UPDATE by the SQL text — tagged templates give us the raw fragments.
     const sql = strings.join('?').toLowerCase();
     if (sql.includes('update agent_plans')) {
-      // Extract planId from values — it's the first uuid after WHERE id =
-      const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
-      if (!planId || !this.plans.has(planId)) return 0;
-      const plan = this.plans.get(planId)!;
+      // Owner-scoped lookup: the planId value must be a known plan key and
+      // the userId value must match that plan's owner — mirrors the real
+      // WHERE id = ? AND user_id = ? clause.
+      const planId = values.find((v) => typeof v === 'string' && this.plans.has(v)) as string | undefined;
+      const plan = planId ? this.plans.get(planId) : undefined;
+      const ownerId = plan ? (values.find((v) => typeof v === 'string' && v === plan.user_id) as string | undefined) : undefined;
+      if (!plan || !ownerId) return 0;
 
       // Check the conditions in the SQL: status = 'PENDING' AND expires_at > now
       if (sql.includes("status = 'pending'")) {
@@ -66,11 +69,10 @@ class FakePrisma {
 
   $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     // SELECT plan, status, expires_at WHERE id = ? AND user_id = ?
-    const planId = values.find((v) => typeof v === 'string' && v.length === 36) as string;
-    if (!planId || !this.plans.has(planId)) return [];
-    const plan = this.plans.get(planId)!;
-    const userId = values.find((v, i) => i > 0 && typeof v === 'string' && v.length === 36) as string;
-    if (plan.user_id !== userId) return [];
+    const planId = values.find((v) => typeof v === 'string' && this.plans.has(v)) as string | undefined;
+    const plan = planId ? this.plans.get(planId) : undefined;
+    const userId = values.find((v, i) => i > 0 && typeof v === 'string' && v === plan?.user_id) as string | undefined;
+    if (!plan || !userId) return [];
     return [{
       body: JSON.stringify(plan.plan),
       status: plan.status,
@@ -80,7 +82,7 @@ class FakePrisma {
 }
 
 class FakeRouter {
-  invoke = jest.fn(async (name: string, _input: unknown, _ctx: unknown, _version?: number) => {
+  invoke: jest.Mock = jest.fn(async (name: string, _input: unknown, _ctx: unknown, _version?: number) => {
     return {
       tool: name,
       version: 1,
@@ -109,6 +111,14 @@ class FakeProposals {
     created_at: new Date(),
     expires_at: new Date(Date.now() + 900000),
     applied: false,
+  }));
+
+  approve = jest.fn(async (_userId: string, proposalId: string, _scopes: string[]) => ({
+    id: proposalId,
+    status: 'APPROVED',
+    applied: true,
+    result: { id: `created-resource-${Date.now()}` },
+    run_id: 'run-1',
   }));
 }
 
@@ -177,25 +187,26 @@ describe('PlanExecutionService', () => {
       expect(router.invoke).toHaveBeenCalledWith('tasks.list', {}, expect.any(Object), undefined);
     });
 
-    it('creates proposals for write steps (not direct execution)', async () => {
+    it('batch-approves write steps (proposal created + auto-approved)', async () => {
       prisma.plans.set('plan-1', makePlan());
       const service = await makeService({ prisma, router, runs, proposals });
 
       const result = await service.approve('user-1', 'plan-1');
 
       const writeStep = result.steps.find((s) => s.kind === 'write');
-      expect(writeStep?.status).toBe('PROPOSED');
+      expect(writeStep?.status).toBe('OK');
       expect(writeStep?.proposal_id).toBeTruthy();
       expect(proposals.propose).toHaveBeenCalled();
+      expect(proposals.approve).toHaveBeenCalled();
     });
 
-    it('returns PARTIAL when read OK and write PROPOSED', async () => {
+    it('returns COMPLETED when read and batched write both OK', async () => {
       prisma.plans.set('plan-1', makePlan());
       const service = await makeService({ prisma, router, runs, proposals });
 
       const result = await service.approve('user-1', 'plan-1');
 
-      expect(result.status).toBe('PARTIAL');
+      expect(result.status).toBe('COMPLETED');
     });
 
     it('returns COMPLETED when all steps are read (all OK)', async () => {
@@ -353,13 +364,13 @@ describe('PlanExecutionService', () => {
       expect(result.final_answer).toContain('مرحله');
     });
 
-    it('mentions pending approval for write steps', async () => {
+    it('reports completed steps in the answer', async () => {
       prisma.plans.set('plan-1', makePlan());
       const service = await makeService({ prisma, router, runs, proposals });
 
       const result = await service.approve('user-1', 'plan-1');
 
-      expect(result.final_answer).toContain('تأیید');
+      expect(result.final_answer).toContain('انجام شد');
     });
   });
 });

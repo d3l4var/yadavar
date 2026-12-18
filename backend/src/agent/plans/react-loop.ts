@@ -70,7 +70,7 @@ export interface ReactResult {
  * Heuristics (pure, rule-based — no LLM call):
  *   * "and then", "بعدش", "after that" → multi-step → plan (AX-1)
  *   * "if", "اگر", "unless" → conditional → ReAct
- *   * "check and depending on", "ببین و بعد" → conditional → ReAct
+ *   * "check and depending on" → conditional → ReAct
  *   * short single-action → simple (existing /agent/ask)
  *
  * This is a hint, not a guarantee. The service can override it.
@@ -78,24 +78,18 @@ export interface ReactResult {
 export function needsReactLoop(message: string): boolean {
   const lower = message.toLowerCase();
 
-  // Conditional indicators (Persian + English)
+  // Conditional indicators (Persian + English). «ببین و» («look and») is
+  // deliberately absent — it is sequential, not conditional.
   const conditionals = [
     'اگر', 'unless', 'if ', 'depends on', 'بستگی', 'شرط',
-    'check and', 'ببین و', 'depending on', 'مطابق',
+    'check and', 'depending on', 'مطابق',
   ];
 
-  // Multi-step indicators (these go to plan, not ReAct)
-  const multiStep = [
-    'and then', 'بعدش', 'after that', 'سپس', 'و بعد',
-    'هرکدوم', 'برای هر', 'for each',
-  ];
-
-  // If it has conditional language and is not just multi-step → ReAct
-  const hasConditional = conditionals.some((c) => lower.includes(c) || message.includes(c));
-  const isMultiStep = multiStep.some((c) => lower.includes(c) || message.includes(c));
-
-  // ReAct is for conditional/branching logic, not just multi-step
-  return hasConditional && !isMultiStep;
+  // Any conditional language routes to the ReAct loop (ADR-A01 §2.2): a
+  // conditional question needs the loop even when it also chains steps.
+  // Purely sequential requests («بعدش», «and then») stay on the plan path —
+  // they carry no condition to evaluate, so a loop adds nothing.
+  return conditionals.some((c) => lower.includes(c) || message.includes(c));
 }
 
 /**

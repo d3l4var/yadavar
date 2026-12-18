@@ -225,7 +225,10 @@ export class PlanExecutionService {
       plan_id: planId,
       status: undoStatus,
       undo_steps: undoSteps,
-      answer: undoAnswer(undoSteps, true),
+      answer: undoAnswer(
+        undoSteps.map((s) => ({ status: s.status, original_tool: s.tool })),
+        true,
+      ),
     };
   }
 

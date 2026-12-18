@@ -19,7 +19,7 @@ import {
 } from './plan-contract';
 
 describe('PlanStepSchema', () => {
-  const valid: unknown = {
+  const valid = {
     tool: 'tasks.list',
     input_shape: { title: 'string', status: 'string' },
     why: 'برای دیدن وظیفه‌های امروز',
@@ -58,7 +58,7 @@ describe('PlanStepSchema', () => {
   });
 
   it('defaults needs_data to true', () => {
-    const step = { tool: 'tasks.list', input_shape: {}, why: 'x', kind: 'read' as const };
+    const step = { tool: 'tasks.list', input_shape: {}, why: 'xx', kind: 'read' as const };
     const result = PlanStepSchema.parse(step);
     expect(result.needs_data).toBe(true);
   });
@@ -70,7 +70,7 @@ describe('PlanStepSchema', () => {
 });
 
 describe('PlanBodySchema', () => {
-  const step = { tool: 'tasks.list', input_shape: {}, why: 'x', kind: 'read' as const };
+  const step = { tool: 'tasks.list', input_shape: {}, why: 'xx', kind: 'read' as const };
 
   it('accepts 1 step', () => {
     expect(PlanBodySchema.safeParse({ steps: [step] }).success).toBe(true);
@@ -98,8 +98,8 @@ describe('LlmPlanResponseSchema', () => {
   it('accepts a well-formed LLM response', () => {
     const response = {
       steps: [
-        { tool: 'tasks.list', input_shape: { status: 'string' }, why: 'x', kind: 'read' },
-        { tool: 'calendar.create', input_shape: { title: 'string' }, why: 'y', kind: 'write' },
+        { tool: 'tasks.list', input_shape: { status: 'string' }, why: 'list tasks', kind: 'read' },
+        { tool: 'calendar.create', input_shape: { title: 'string' }, why: 'create block', kind: 'write' },
       ],
     };
     expect(LlmPlanResponseSchema.safeParse(response).success).toBe(true);
@@ -124,7 +124,7 @@ describe('CreatePlanRequestSchema', () => {
     expect(
       CreatePlanRequestSchema.safeParse({
         message: 'hello',
-        conversation_id: '12345678-1234-1234-1234-123456789012',
+        conversation_id: '12345678-1234-4234-8234-123456789012',
         locale: 'en',
       }).success,
     ).toBe(true);

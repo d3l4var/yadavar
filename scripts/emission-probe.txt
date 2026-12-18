@@ -1,0 +1,6 @@
+probe line A: fields: [model_revision_id]
+probe line B: @@id([model_id, capability])
+probe line C: x [m y
+probe line D: [[m]]
+probe line E: map: "idx_note_ai_note"
+probe line F: @@index([metadata], map: "idx_x")

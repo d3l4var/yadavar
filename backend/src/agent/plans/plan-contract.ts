@@ -63,6 +63,14 @@ export const CreatePlanRequestSchema = z.object({
   /** UUID from the client; server generates one if absent (ADR-A01 §3.2). */
   conversation_id: z.string().uuid().optional(),
   locale: z.enum(['fa', 'en']).optional(),
+  /** AX-4 — the previous turn's entity hint (pronoun resolution). The
+   *  server validates the shape and keeps it only as a hint inside the
+   *  plan JSONB — no conversation text is ever stored (ADR-A01 §3.2). */
+  context: z
+    .object({
+      last_entity: z.unknown().optional(),
+    })
+    .optional(),
 });
 
 export type CreatePlanRequest = z.infer<typeof CreatePlanRequestSchema>;

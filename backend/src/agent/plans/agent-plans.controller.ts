@@ -55,7 +55,7 @@ export class AgentPlansController {
     private readonly execution: PlanExecutionService,
     private readonly consent: AgentConverseConsentService,
     private readonly retention: PlanRetentionService,
-    private readonly react: ReactExecutorService,
+    private readonly reactExecutor: ReactExecutorService,
   ) {}
 
   // --- AX-4: consent management ----------------------------------------------
@@ -187,6 +187,6 @@ export class AgentPlansController {
       });
     }
 
-    return this.react.execute(user.userId, { message: body.message, locale: body.locale });
+    return this.reactExecutor.execute(user.userId, { message: body.message, locale: body.locale });
   }
 }

@@ -12,8 +12,8 @@ export class AppError extends Error {
     return new AppError('NOT_FOUND', id ? `${entity} ${id} not found` : `${entity} not found`, 404);
   }
 
-  static forbidden(message = 'Forbidden') {
-    return new AppError('FORBIDDEN', message, 403);
+  static forbidden(message = 'Forbidden', details?: Record<string, unknown>) {
+    return new AppError('FORBIDDEN', message, 403, details);
   }
 
   /**

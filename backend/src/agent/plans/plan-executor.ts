@@ -70,13 +70,16 @@ export function selectSteps(plan: PlanBody, stepIndices?: number[]): ExecutionAc
     }));
   }
 
-  // Deduplicate and filter to valid indices, preserving plan order.
+  // Deduplicate, drop invalid indices, and run in the plan's order — a plan
+  // is an ordered sequence, so [2, 0] still executes 0 then 2.
   const seen = new Set<number>();
-  const valid = stepIndices.filter((i) => {
-    if (i < 0 || i >= plan.steps.length || seen.has(i)) return false;
-    seen.add(i);
-    return true;
-  });
+  const valid = stepIndices
+    .filter((i) => {
+      if (i < 0 || i >= plan.steps.length || seen.has(i)) return false;
+      seen.add(i);
+      return true;
+    })
+    .sort((a, b) => a - b);
 
   return valid.map((index) => ({
     index,

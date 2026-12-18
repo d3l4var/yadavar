@@ -32,12 +32,19 @@ class FakePrisma {
   });
 
   $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-    // For SELECT, return plans that match the user_id in values.
-    // The service's list query has userId as the first value after the template.
-    const userId = values[0] as string;
+    // The service issues two SELECT shapes against this fake:
+    //   getById: WHERE id = ${planId} AND user_id = ${userId} → values[0] is a plan id
+    //   list:    WHERE user_id = ${userId}                    → values[0] is a user id
+    // Distinguish by whether values[0] is a known plan key.
+    const first = values[0] as string;
+    const second = values[1] as string;
+    const getById = this.plans.has(first);
     const result: Record<string, unknown>[] = [];
     for (const plan of this.plans.values()) {
-      if (plan.user_id === userId) {
+      const owned = getById
+        ? plan.id === first && plan.user_id === second
+        : plan.user_id === first;
+      if (owned) {
         result.push({
           id: plan.id,
           conversation_id: plan.conversation_id,

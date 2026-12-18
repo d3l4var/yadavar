@@ -233,7 +233,7 @@ export class PlanExecutionService {
 
   /** Load a plan by id, owner-scoped. Returns { body, status, expires_at } or null. */
   private async loadPlan(userId: string, planId: string): Promise<{ body: PlanBody; status: string; expires_at: string } | null> {
-    const rows = await this.prisma.$queryRaw<{ body: string; status: string; expires_at: string }[]>`
+    const rows = await this.prisma.$queryRaw<{ body: string; status: string; expires_at: string }[]>
       SELECT plan::text as body, status, expires_at::text as expires_at
       FROM agent_plans
       WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
@@ -253,7 +253,7 @@ export class PlanExecutionService {
     undo_token: string | null;
     executionResult: StepResult[];
   } | null> {
-    const rows = await this.prisma.$queryRaw<{ status: string; undo_token: string | null; execution_result: string | null }[]>`
+    const rows = await this.prisma.$queryRaw<{ status: string; undo_token: string | null; execution_result: string | null }[]>
       SELECT status, undo_token::text as undo_token, execution_result::text as execution_result
       FROM agent_plans
       WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid

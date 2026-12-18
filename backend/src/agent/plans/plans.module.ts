@@ -1,20 +1,33 @@
 /**
- * AX-1 — Plans Module (ADR-A01 §4.1)
+ * AX-1..AX-5 — Plans Module (ADR-A01 §4.1)
  *
- * Imports nothing from the domain modules directly: the service uses
- * ToolRegistry (already in AgentModule) and LlmGateService (already in
- * AgentModule). This keeps the module self-contained and testable.
- *
- * The controller is registered here so it sits under the /agent/plans path.
- * AgentModule imports this module so the routes are live when the app boots.
+ * Self-contained module for /agent/plans, /agent/converse-consent, and
+ * /agent/react. ToolRegistry, ToolRouterService, AgentRunService and
+ * AgentProposalsService are provided by AgentModule (which imports this module).
  */
 import { Module } from '@nestjs/common';
 import { AgentPlansController } from './agent-plans.controller';
 import { AgentPlansService } from './agent-plans.service';
+import { PlanExecutionService } from './plan-execution.service';
+import { PlanRetentionService } from './plan-retention.service';
+import { AgentConverseConsentService } from './agent-converse-consent.service';
+import { ReactExecutorService } from './react-executor.service';
 
 @Module({
   controllers: [AgentPlansController],
-  providers: [AgentPlansService],
-  exports: [AgentPlansService],
+  providers: [
+    AgentPlansService,
+    PlanExecutionService,
+    PlanRetentionService,
+    AgentConverseConsentService,
+    ReactExecutorService,
+  ],
+  exports: [
+    AgentPlansService,
+    PlanExecutionService,
+    PlanRetentionService,
+    AgentConverseConsentService,
+    ReactExecutorService,
+  ],
 })
 export class PlansModule {}

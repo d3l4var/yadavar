@@ -23,3 +23,1805 @@ model attachments {
 
   @@index([user_id, created_at(sort: Desc)], map: "idx_attachments_user")
 }
+
+model autonomy_policies {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profile_id        String               @db.Uuid
+  change_type       autonomy_change_type
+  autonomy_level    autonomy_level
+  planning_profiles planning_profiles    @relation(fields: [profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([profile_id, change_type], map: "uk_autonomy_profile_change")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model calendar_entries {
+  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  calendar_id           String               @db.Uuid
+  entry_type            entry_type
+  title                 String               @db.VarChar(200)
+  description           String?
+  start_at              DateTime             @db.Timestamptz(6)
+  end_at                DateTime             @db.Timestamptz(6)
+  all_day               Boolean              @default(false)
+  is_recurring          Boolean              @default(false)
+  recurrence_pattern_id String?              @db.Uuid
+  location              String?              @db.VarChar(200)
+  metadata              Json?
+  source_entity_type    String?              @db.VarChar(50)
+  source_entity_id      String?              @db.Uuid
+  confidence            Decimal?             @db.Decimal(3, 2)
+  origin                String               @default("user") @db.VarChar(20)
+  created_at            DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime             @default(now()) @db.Timestamptz(6)
+  deleted_at            DateTime?            @db.Timestamptz(6)
+  calendars             calendars            @relation(fields: [calendar_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recurrence_patterns   recurrence_patterns? @relation(fields: [recurrence_pattern_id], references: [id], onUpdate: NoAction)
+  events                events[]
+  schedule_history      schedule_history[]
+  schedules             schedules[]
+  tasks                 tasks[]
+
+  @@index([calendar_id, start_at], map: "idx_calendar_entries_calendar_id_start_at")
+  @@index([entry_type], map: "idx_calendar_entries_entry_type")
+  @@index([source_entity_type, source_entity_id], map: "idx_calendar_entries_source")
+}
+
+model calendars {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String             @db.Uuid
+  name             String             @db.VarChar(100)
+  timezone         String             @db.VarChar(50)
+  default_view     String             @default("week") @db.VarChar(20)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  calendar_entries calendar_entries[]
+  users            users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, name], map: "uk_calendars_user_name")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model change_set_items {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  change_set_id      String           @db.Uuid
+  change_type        change_item_type
+  target_entity_type String           @db.VarChar(50)
+  target_entity_id   String           @db.Uuid
+  from_state         Json?
+  to_state           Json
+  reason             String
+  confidence         Decimal          @db.Decimal(3, 2)
+  impact_level       impact_level
+  change_sets        change_sets      @relation(fields: [change_set_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([change_set_id], map: "idx_change_set_items_set")
+  @@index([target_entity_type, target_entity_id], map: "idx_change_set_items_target")
+}
+
+model change_sets {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String             @db.Uuid
+  trigger_type     change_set_trigger
+  status           change_set_status  @default(PROPOSED)
+  impact_analysis  Json?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  decided_at       DateTime?          @db.Timestamptz(6)
+  applied_at       DateTime?          @db.Timestamptz(6)
+  change_set_items change_set_items[]
+  users            users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  schedule_history schedule_history[]
+}
+
+model entity_relations {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  relation_type      entity_relation_kind
+  source_entity_type String               @db.VarChar(50)
+  source_entity_id   String               @db.Uuid
+  target_entity_type String               @db.VarChar(50)
+  target_entity_id   String               @db.Uuid
+  relation_metadata  Json?
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+
+  @@unique([relation_type, source_entity_type, source_entity_id, target_entity_type, target_entity_id], map: "uk_entity_relation")
+  @@index([source_entity_type, source_entity_id], map: "idx_entity_relations_source")
+  @@index([target_entity_type, target_entity_id], map: "idx_entity_relations_target")
+  @@index([relation_type], map: "idx_entity_relations_type")
+}
+
+model event_attendees {
+  id       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  event_id String          @db.Uuid
+  name     String          @db.VarChar(200)
+  email    String?         @db.VarChar(255)
+  status   attendee_status @default(PENDING)
+  events   events          @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id], map: "idx_event_attendees_event")
+}
+
+model event_followups {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  event_id      String   @db.Uuid
+  template_type String   @db.VarChar(50)
+  is_enabled    Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  events        events   @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, template_type], map: "uk_event_followup")
+}
+
+model event_preparations {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  event_id      String   @db.Uuid
+  template_type String   @db.VarChar(50)
+  is_enabled    Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  events        events   @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, template_type], map: "uk_event_preparation")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model events {
+  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id               String               @db.Uuid
+  title                 String               @db.VarChar(200)
+  description           String?
+  origin                event_origin
+  event_type            String               @db.VarChar(50)
+  commitment_status     commitment_status    @default(TENTATIVE)
+  status                event_status         @default(TENTATIVE)
+  start_at              DateTime?            @db.Timestamptz(6)
+  end_at                DateTime?            @db.Timestamptz(6)
+  all_day               Boolean              @default(false)
+  location              String?              @db.VarChar(200)
+  calendar_entry_id     String?              @db.Uuid
+  is_recurring          Boolean              @default(false)
+  recurrence_pattern_id String?              @db.Uuid
+  source                String?              @db.VarChar(100)
+  created_at            DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime             @default(now()) @db.Timestamptz(6)
+  canceled_at           DateTime?            @db.Timestamptz(6)
+  event_attendees       event_attendees[]
+  event_followups       event_followups[]
+  event_preparations    event_preparations[]
+  calendar_entries      calendar_entries?    @relation(fields: [calendar_entry_id], references: [id], onUpdate: NoAction)
+  recurrence_patterns   recurrence_patterns? @relation(fields: [recurrence_pattern_id], references: [id], onUpdate: NoAction)
+  users                 users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([calendar_entry_id], map: "idx_events_calendar_entry_id")
+  @@index([commitment_status], map: "idx_events_commitment_status")
+  @@index([origin], map: "idx_events_origin")
+  @@index([user_id, start_at], map: "idx_events_user_id_start_at")
+}
+
+model label_relations {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label_id          String         @db.Uuid
+  entity_type       labeled_entity
+  entity_id         String         @db.Uuid
+  relation_metadata Json?
+  created_at        DateTime       @default(now()) @db.Timestamptz(6)
+  labels            labels         @relation(fields: [label_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([label_id, entity_type, entity_id], map: "uk_label_relation")
+  @@index([entity_type, entity_id], map: "idx_label_relations_entity")
+}
+
+model label_workflows {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label_id           String              @db.Uuid
+  workflow_type      label_workflow_type
+  trigger_conditions Json?
+  actions            Json
+  is_active          Boolean             @default(true)
+  labels             labels              @relation(fields: [label_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([label_id, workflow_type], map: "uk_label_workflow")
+}
+
+model labels {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String            @db.Uuid
+  name             String            @db.VarChar(100)
+  family           label_family
+  color            String?           @db.VarChar(20)
+  description      String?
+  workflow_enabled Boolean           @default(false)
+  is_custom_family Boolean           @default(false)
+  created_at       DateTime          @default(now()) @db.Timestamptz(6)
+  label_relations  label_relations[]
+  label_workflows  label_workflows[]
+  users            users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, name], map: "uk_user_label_name")
+  @@index([user_id, family], map: "idx_labels_user_family")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model note_ai_analysis {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  note_id       String           @db.Uuid
+  analysis_type ai_analysis_type
+  result        Json
+  confidence    Decimal?         @db.Decimal(3, 2)
+  // 0008 — nullable on purpose: an old analysis keeps NULL rather than a guessed model
+  model_revision_id String?      @db.Uuid
+  created_at    DateTime         @default(now()) @db.Timestamptz(6)
+  notes         notes            @relation(fields: [note_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions? @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([note_id, analysis_type], map: "idx_note_ai_note")
+}
+
+model note_folders {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String         @db.Uuid
+  name               String         @db.VarChar(100)
+  parent_folder_id   String?        @db.Uuid
+  created_at         DateTime       @default(now()) @db.Timestamptz(6)
+  note_folders       note_folders?  @relation("note_foldersTonote_folders", fields: [parent_folder_id], references: [id], onUpdate: NoAction)
+  other_note_folders note_folders[] @relation("note_foldersTonote_folders")
+  users              users          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  notes              notes[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model note_links {
+  id                                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_note_id                         String   @db.Uuid
+  target_note_id                         String   @db.Uuid
+  link_type                              String?  @db.VarChar(50)
+  created_at                             DateTime @default(now()) @db.Timestamptz(6)
+  notes_note_links_source_note_idTonotes notes    @relation("note_links_source_note_idTonotes", fields: [source_note_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  notes_note_links_target_note_idTonotes notes    @relation("note_links_target_note_idTonotes", fields: [target_note_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([source_note_id, target_note_id], map: "uk_note_link")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model notes {
+  id                                          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                                     String             @db.Uuid
+  title                                       String?            @db.VarChar(500)
+  content                                     String
+  template_type                               note_template_type @default(TEXT)
+  folder_id                                   String?            @db.Uuid
+  privacy_level                               privacy_level      @default(PUBLIC)
+  ai_analysis_enabled                         Boolean            @default(true)
+  is_pinned                                   Boolean            @default(false)
+  created_at                                  DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at                                  DateTime           @default(now()) @db.Timestamptz(6)
+  archived_at                                 DateTime?          @db.Timestamptz(6)
+  attachments                                 attachments[]
+  note_ai_analysis                            note_ai_analysis[]
+  note_links_note_links_source_note_idTonotes note_links[]       @relation("note_links_source_note_idTonotes")
+  note_links_note_links_target_note_idTonotes note_links[]       @relation("note_links_target_note_idTonotes")
+  note_folders                                note_folders?      @relation(fields: [folder_id], references: [id], onUpdate: NoAction)
+  users                                       users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([content(ops: raw("gin_trgm_ops"))], map: "idx_notes_fulltext_trgm", type: Gin)
+  @@index([user_id, created_at(sort: Desc)], map: "idx_notes_user_id_created_at")
+  @@index([user_id, privacy_level], map: "idx_notes_user_id_privacy_level")
+  @@index([user_id, template_type], map: "idx_notes_user_id_template_type")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model notifications {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String              @db.Uuid
+  notification_type notification_type
+  title             String              @db.VarChar(200)
+  body              String
+  entity_type       String?             @db.VarChar(50)
+  entity_id         String?             @db.Uuid
+  scheduled_at      DateTime            @db.Timestamptz(6)
+  sent_at           DateTime?           @db.Timestamptz(6)
+  read_at           DateTime?           @db.Timestamptz(6)
+  status            notification_status @default(PENDING)
+  users             users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, scheduled_at(sort: Desc)], map: "idx_notifications_user")
+}
+
+model planning_methods {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profile_id        String               @db.Uuid
+  method_type       planning_method_type
+  is_enabled        Boolean              @default(true)
+  configuration     Json?
+  planning_profiles planning_profiles    @relation(fields: [profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([profile_id, method_type], map: "uk_methods_profile_type")
+}
+
+model planning_profiles {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String              @db.Uuid
+  name              String              @db.VarChar(100)
+  version           Int                 @default(1)
+  is_active         Boolean             @default(true)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  autonomy_policies autonomy_policies[]
+  planning_methods  planning_methods[]
+  users             users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  planning_rules    planning_rules[]
+}
+
+model planning_rules {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profile_id        String             @db.Uuid
+  rule_type         planning_rule_type
+  rule_value        Json
+  planning_profiles planning_profiles  @relation(fields: [profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model projects {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String         @db.Uuid
+  name        String         @db.VarChar(200)
+  description String?
+  start_date  DateTime?      @db.Date
+  end_date    DateTime?      @db.Date
+  status      project_status @default(ACTIVE)
+  created_at  DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime       @default(now()) @db.Timestamptz(6)
+  users       users          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model recurrence_patterns {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Owner (0012). NULL only for rows created before the column existed.
+  user_id          String?            @db.Uuid
+  pattern_type     recurrence_kind
+  rule             Json
+  start_date       DateTime           @db.Date
+  end_date         DateTime?          @db.Date
+  exceptions       Json?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  calendar_entries calendar_entries[]
+  events           events[]
+  tasks            tasks[]
+  users            users?             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_recurrence_patterns_user")
+}
+
+model recurring_task_instances {
+  id                                                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parent_task_id                                         String   @db.Uuid
+  instance_date                                          DateTime @db.Date
+  instance_task_id                                       String?  @db.Uuid
+  tasks_recurring_task_instances_instance_task_idTotasks tasks?   @relation("recurring_task_instances_instance_task_idTotasks", fields: [instance_task_id], references: [id], onUpdate: NoAction)
+  tasks_recurring_task_instances_parent_task_idTotasks   tasks    @relation("recurring_task_instances_parent_task_idTotasks", fields: [parent_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([parent_task_id, instance_date], map: "uk_recurring_instance")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model schedule_history {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  calendar_entry_id String           @db.Uuid
+  change_set_id     String?          @db.Uuid
+  action            history_action
+  previous_state    Json?
+  new_state         Json?
+  origin            String           @db.VarChar(20)
+  created_at        DateTime         @default(now()) @db.Timestamptz(6)
+  calendar_entries  calendar_entries @relation(fields: [calendar_entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  change_sets       change_sets?     @relation(fields: [change_set_id], references: [id], onUpdate: NoAction)
+
+  @@index([calendar_entry_id, created_at(sort: Desc)], map: "idx_schedule_history_entry")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model schedules {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  calendar_entry_id String           @db.Uuid
+  start_at          DateTime         @db.Timestamptz(6)
+  end_at            DateTime         @db.Timestamptz(6)
+  duration_minutes  Int
+  time_window_start DateTime?        @db.Timestamptz(6)
+  time_window_end   DateTime?        @db.Timestamptz(6)
+  is_approximate    Boolean          @default(true)
+  calendar_entries  calendar_entries @relation(fields: [calendar_entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model schema_migrations {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version    String   @unique(map: "uk_migration_version") @db.VarChar(255)
+  name       String   @db.VarChar(255)
+  checksum   String?  @db.VarChar(64)
+  applied_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+// =============================================================================
+// P3.1 — suggested_events (replaced with full P3 schema)
+// Old model had: source, category, location (varchar), url (varchar500)
+// New model has: source_id, source_event_id, event_type (enum), location_lat/lon,
+//                price, discount_percent, metadata, updated_at
+// =============================================================================
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model suggested_events {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String              @db.Uuid
+  source_id         String              @db.VarChar(100)
+  source_event_id   String              @db.VarChar(255)
+  title             String
+  description       String?
+  event_type        suggested_event_type
+  start_at          DateTime            @db.Timestamptz(6)
+  end_at            DateTime?           @db.Timestamptz(6)
+  all_day           Boolean             @default(false)
+  location_lat      Decimal?            @db.Decimal(10, 7)
+  location_lon      Decimal?            @db.Decimal(10, 7)
+  location_name     String?
+  location_address  String?
+  url               String?
+  price             Int?
+  discount_percent  Int?
+  metadata          Json?
+  discovery_metadata Json?
+  user_decision     discovery_decision @default(PENDING)
+  decided_at        DateTime?           @db.Timestamptz(6)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  users             users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([source_id, source_event_id], map: "suggested_events_source_id_source_event_id_key")
+  @@index([user_id, user_decision], map: "idx_suggested_user_decision")
+  @@index([user_id, start_at], map: "idx_suggested_user_start")
+  @@index([source_id, source_event_id], map: "idx_suggested_source")
+}
+
+// =============================================================================
+// P3.1 — discovery_sources
+// =============================================================================
+
+model discovery_sources {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String                @db.Uuid
+  source_id           String                @unique(map: "discovery_sources_source_id_key") @db.VarChar(100)
+  name                String
+  source_type         discovery_source_type
+  connector_type      String                @db.VarChar(50)
+  connector_config    Json?
+  is_enabled          Boolean               @default(true)
+  is_user_authorized  Boolean               @default(false)
+  rate_limit_per_hour Int                   @default(100)
+  last_fetched_at     DateTime?             @db.Timestamptz(6)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  users               users                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, is_enabled], map: "idx_discovery_sources_user")
+}
+
+// =============================================================================
+// P3.1 — discovery_ingestion_logs
+// =============================================================================
+
+model discovery_ingestion_logs {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_id          String   @db.VarChar(100)
+  ingested_at        DateTime @default(now()) @db.Timestamptz(6)
+  event_count        Int      @default(0)
+  rejected_count     Int      @default(0)
+  deduplicated_count Int      @default(0)
+  status             String   @default("SUCCESS") @db.VarChar(20)
+  error_detail       String?
+
+  @@index([source_id, ingested_at(sort: Desc)], map: "idx_ingestion_logs_source_time")
+}
+
+// =============================================================================
+// P3.1 — service_tokens
+// =============================================================================
+
+model service_tokens {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  source_id    String    @db.VarChar(100)
+  name         String
+  token_hash   String    @db.VarChar(64)
+  token_prefix String    @db.VarChar(10)
+  scopes       String[]  @default([])
+  allowed_ips  String[]
+  expires_at   DateTime? @db.Timestamptz(6)
+  last_used_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  revoked_at   DateTime? @db.Timestamptz(6)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([token_hash], map: "idx_service_tokens_hash")
+  @@index([user_id], map: "idx_service_tokens_user")
+}
+
+// =============================================================================
+// P3.2 — webhooks (tables from 0006, altered by 0010)
+// =============================================================================
+//
+// Deviation from External_Integration_Architecture §5.7: the spec names
+// `secret_hash`, but an HMAC cannot be produced from a hash. The signing key is
+// stored encrypted (AES-256-GCM, the private-note envelope) in
+// `secret_encrypted`; `secret_hash` stays as a display fingerprint. Rows created
+// before 0010 have no key and are disabled by that migration.
+
+model webhook_subscriptions {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String    @db.Uuid
+  url              String
+  events           String[]
+  secret_hash      String    @db.VarChar(64)
+  secret_encrypted String?
+  is_active        Boolean?  @default(true)
+  failure_count    Int?      @default(0)
+  last_delivery_at DateTime? @db.Timestamptz(6)
+  last_status      Int?      @db.SmallInt
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  webhook_deliveries webhook_deliveries[]
+  users            users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, is_active], map: "idx_webhook_subscriptions_user")
+}
+
+/// One attempt at delivering one event. Retries append rows.
+model webhook_deliveries {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscription_id String                 @db.Uuid
+  event_type      String                 @db.VarChar(50)
+  payload         Json
+  attempt         Int?                   @default(1) @db.SmallInt
+  status          webhook_delivery_status? @default(PENDING)
+  response_status Int?                   @db.SmallInt
+  last_error      String?                @db.VarChar(500)
+  delivered_at    DateTime?              @db.Timestamptz(6)
+  next_retry_at   DateTime               @default(now()) @db.Timestamptz(6)
+  created_at      DateTime?              @default(now()) @db.Timestamptz(6)
+  webhook_subscriptions webhook_subscriptions @relation(fields: [subscription_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status, next_retry_at], map: "idx_webhook_deliveries_pending")
+  @@index([subscription_id, created_at(sort: Desc)], map: "idx_webhook_deliveries_subscription")
+}
+
+// =============================================================================
+// P3.1 — ai_audit_log
+// =============================================================================
+
+model ai_audit_log {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  timestamp      DateTime          @default(now()) @db.Timestamptz(6)
+  actor_type     ai_actor_type
+  actor_id       String?           @db.VarChar(100)
+  user_id        String            @db.Uuid
+  action         ai_audit_action
+  target_entity  String?           @db.VarChar(50)
+  target_id      String?           @db.Uuid
+  privacy_level  ai_audit_privacy  @default(NA)
+  autonomy_level ai_audit_autonomy @default(NA)
+  reason         String?
+  metadata       Json?
+  users          users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, timestamp(sort: Desc)], map: "idx_ai_audit_user_time")
+  @@index([actor_type, timestamp(sort: Desc)], map: "idx_ai_audit_actor")
+  @@index([action, timestamp(sort: Desc)], map: "idx_ai_audit_action")
+}
+
+// =============================================================================
+// PS1 — Model Registry & Resolution Layer (migration 0007_ps1_model_registry)
+// The registry is deliberately independent of every agent: routing is keyed by
+// (capability, data_class), never by the feature that asked.
+// =============================================================================
+
+/// A vendor/endpoint. `kind = LOCAL` is additionally constrained in SQL to carry
+/// no base_url, auth mode or credential (ck_ai_providers_local_no_network).
+model ai_providers {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String           @unique(map: "uk_ai_providers_code") @db.VarChar(50)
+  display_name   String           @db.VarChar(100)
+  kind           ai_provider_kind
+  base_url       String?          @db.VarChar(500)
+  auth_mode      ai_auth_mode     @default(NONE)
+  /// Name of the env var / secret-store key — never the secret itself.
+  credential_ref String?          @db.VarChar(100)
+  is_enabled     Boolean          @default(true)
+  metadata       Json?
+  // 0008 — lifecycle and evidence (is_enabled stays until 0009)
+  status              ai_provider_status @default(ACTIVE)
+  endpoint_profile_id String?            @db.VarChar(60)
+  supported_regions   String[]           @default([])
+  documentation_url   String?            @db.VarChar(500)
+  terms_evidence      Json?
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
+  ai_models      ai_models[]
+  ai_pricing_records ai_pricing_records[]
+  ai_provider_health ai_provider_health[]
+}
+
+model ai_models {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id        String                 @db.Uuid
+  code               String                 @db.VarChar(100)
+  display_name       String                 @db.VarChar(150)
+  context_window     Int
+  max_output_tokens  Int
+  cost_input_per_1k  Decimal                @default(0) @db.Decimal(12, 6)
+  cost_output_per_1k Decimal                @default(0) @db.Decimal(12, 6)
+  status             ai_model_status        @default(ACTIVE)
+  released_at        DateTime?              @db.Date
+  retired_at         DateTime?              @db.Timestamptz(6)
+  is_enabled         Boolean                @default(true)
+  created_at         DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime               @default(now()) @db.Timestamptz(6)
+  ai_providers       ai_providers           @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_capabilities ai_model_capabilities[]
+  ai_model_revisions    ai_model_revisions[]
+  model_family          String?                @db.VarChar(60)
+  ai_routing_rules_ai_routing_rules_preferred_model_idToai_models ai_routing_rules[] @relation("ai_routing_rules_preferred_model_idToai_models")
+  ai_routing_rules_ai_routing_rules_fallback_model_idToai_models  ai_routing_rules[] @relation("ai_routing_rules_fallback_model_idToai_models")
+  ai_model_invocations ai_model_invocations[]
+
+  @@unique([provider_id, code], map: "uk_ai_models_provider_code")
+  @@index([provider_id], map: "idx_ai_models_provider")
+}
+
+/// Normalised capability matrix: one row per (model, capability). A JSONB blob
+/// would be unqueryable and unconstrained.
+model ai_model_capabilities {
+  model_id         String               @db.Uuid
+  capability       ai_capability
+  support          ai_capability_support @default(NATIVE)
+  quality_tier     Int                  @default(3) @db.SmallInt
+  max_input_tokens Int?
+  notes            String?              @db.VarChar(300)
+  created_at       DateTime             @default(now()) @db.Timestamptz(6)
+  ai_models        ai_models            @relation(fields: [model_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([model_id, capability])
+  @@index([capability, quality_tier(sort: Desc)], map: "idx_ai_model_capabilities_capability")
+}
+
+/// (capability, data_class) → model. Exactly one active rule per pair is
+/// enforced by the partial unique index uk_ai_routing_rules_active in SQL.
+model ai_routing_rules {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability         ai_capability
+  data_class         ai_data_class
+  preferred_model_id String       @db.Uuid
+  fallback_model_id  String?      @db.Uuid
+  priority           Int          @default(100)
+  max_cost_per_call  Decimal?     @db.Decimal(12, 6)
+  is_active          Boolean      @default(true)
+  notes              String?      @db.VarChar(300)
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime     @default(now()) @db.Timestamptz(6)
+  ai_models_ai_routing_rules_preferred_model_idToai_models ai_models  @relation("ai_routing_rules_preferred_model_idToai_models", fields: [preferred_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ai_models_ai_routing_rules_fallback_model_idToai_models  ai_models? @relation("ai_routing_rules_fallback_model_idToai_models", fields: [fallback_model_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([preferred_model_id], map: "idx_ai_routing_rules_preferred")
+}
+
+model ai_plans {
+  code                 String         @id @db.VarChar(30)
+  display_name         String         @db.VarChar(100)
+  allows_external      Boolean        @default(false)
+  daily_call_quota     Int?
+  monthly_token_quota  BigInt?
+  allowed_capabilities ai_capability[] @default([])
+  // 0008 — seed-only pricing and configurable entitlements
+  is_seed                Boolean  @default(true)
+  pricing_status         String   @default("SEED_ONLY") @db.VarChar(20)
+  entitlements           Json     @default("{}")
+  allowed_provider_kinds String[] @default(["LOCAL"])
+  quota_timezone         String?  @db.VarChar(60)
+  created_at           DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime       @default(now()) @db.Timestamptz(6)
+  ai_entitlements      ai_entitlements[]
+}
+
+model ai_entitlements {
+  user_id                   String    @id @db.Uuid
+  plan_code                 String    @default("FREE") @db.VarChar(30)
+  allow_external_override   Boolean?
+  daily_call_quota_override Int?
+  effective_from            DateTime  @default(now()) @db.Timestamptz(6)
+  effective_to              DateTime? @db.Timestamptz(6)
+  // 0008 — funding source and the user's own quota calendar
+  funding_source            ai_funding_source @default(SUBSCRIPTION)
+  quota_timezone            String?   @db.VarChar(60)
+  quota_timezone_effective_from DateTime? @db.Timestamptz(6)
+  created_at                DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime  @default(now()) @db.Timestamptz(6)
+  users                     users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_plans                  ai_plans  @relation(fields: [plan_code], references: [code], onDelete: Restrict, onUpdate: NoAction)
+}
+
+/// The ledger quotas are counted from. Separate from ai_audit_log on purpose:
+/// the audit trail answers "what did the AI see?", this answers "what did it
+/// cost and which model answered?".
+model ai_model_invocations {
+  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String               @db.Uuid
+  model_id   String?              @db.Uuid
+  capability ai_capability
+  data_class ai_data_class
+  outcome    ai_invocation_outcome
+  tokens_in  Int                  @default(0)
+  tokens_out Int                  @default(0)
+  cost_usd   Decimal              @default(0) @db.Decimal(12, 6)
+  latency_ms Int?
+  trace_id   String?              @db.VarChar(64)
+  error_code String?              @db.VarChar(50)
+  // 0008 — the ledger fields the cost model requires
+  model_revision_id   String?          @db.Uuid
+  request_id          String?          @db.VarChar(64)
+  idempotency_key     String?          @db.VarChar(120)
+  workflow_id         String?          @db.VarChar(60)
+  task_class          String?          @db.VarChar(60)
+  funding_source      ai_funding_source?
+  adapter_version     String?          @db.VarChar(20)
+  retry_count         Int              @default(0) @db.SmallInt
+  cached_input_tokens Int              @default(0)
+  other_billable_units Json?
+  currency            String           @default("USD") @db.Char(3)
+  pricing_version     String?          @db.VarChar(40)
+  cost_status         ai_cost_status   @default(UNKNOWN)
+  created_at DateTime             @default(now()) @db.Timestamptz(6)
+  users      users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_models  ai_models?           @relation(fields: [model_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions? @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_user_time")
+  @@index([model_id, created_at(sort: Desc)], map: "idx_ai_model_invocations_model_time")
+  @@index([trace_id], map: "idx_ai_model_invocations_trace")
+  @@index([workflow_id, created_at(sort: Desc)], map: "idx_ai_invocations_workflow")
+}
+
+// =============================================================================
+// 0008 — Model revisions, capability assertions, profiles, pricing, health.
+// The routing target is an immutable revision; a model is only a family.
+// =============================================================================
+
+/// Versioned capability vocabulary. A capability is a model ability; a product
+/// feature (e.g. SEMANTIC_INDEX) is recorded as kind = PRODUCT_FEATURE so the
+/// registry never learns a product name.
+model ai_capability_vocabulary {
+  key         String            @id @db.VarChar(60)
+  version     Int               @default(1)
+  kind        ai_vocabulary_kind @default(MODEL_CAPABILITY)
+  description String?           @db.VarChar(300)
+  is_active   Boolean           @default(true)
+  created_at  DateTime          @default(now()) @db.Timestamptz(6)
+  ai_capability_assertions ai_capability_assertions[]
+  ai_capability_profile_requirements ai_capability_profile_requirements[]
+}
+
+/// Every open policy decision lives here, not in code. A missing key means
+/// "not decided" and the resolver must fail closed.
+model ai_registry_settings {
+  key        String   @id @db.VarChar(80)
+  value      Json?
+  version    Int      @default(1)
+  updated_by String?  @db.VarChar(100)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// Who may verify, suspend or publish. Independent of the resolver.
+model ai_approval_policies {
+  action        String   @id @db.VarChar(60)
+  required_role String   @db.VarChar(60)
+  quorum        Int      @default(1) @db.SmallInt
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// The immutable routing target. A change to the provider model identifier,
+/// API profile, adapter compatibility or data policy creates a new revision.
+model ai_model_revisions {
+  id                        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  model_id                  String            @db.Uuid
+  provider_model_identifier String            @db.VarChar(200)
+  api_compatibility_profile String            @default("default") @db.VarChar(100)
+  adapter_id                String            @db.VarChar(100)
+  adapter_contract_version  String            @default("v1") @db.VarChar(20)
+  adapter_version_range     String?           @db.VarChar(60)
+  revision_status           ai_revision_status @default(DRAFT)
+  context_window            Int?
+  max_output_tokens         Int?
+  supported_modalities      String[]          @default(["TEXT"])
+  region_constraints        Json?
+  data_policy               Json?
+  rate_limit_profile_id     String?           @db.VarChar(60)
+  verified_at               DateTime?         @db.Timestamptz(6)
+  verified_by               String?           @db.VarChar(100)
+  created_at                DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime          @default(now()) @db.Timestamptz(6)
+  ai_models                 ai_models         @relation(fields: [model_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_assertions  ai_capability_assertions[]
+  ai_pricing_records        ai_pricing_records[]
+  ai_provider_health        ai_provider_health[]
+  ai_model_invocations      ai_model_invocations[]
+  note_ai_analysis          note_ai_analysis[]
+
+  @@unique([model_id, provider_model_identifier, adapter_contract_version], map: "uk_ai_revisions_identity")
+  @@index([revision_status], map: "idx_ai_revisions_status")
+}
+
+/// One claim about one immutable revision. Support and verification are
+/// separate axes: a model can SUPPORT a capability whose evidence is STALE.
+model ai_capability_assertions {
+  id                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  model_revision_id       String                @db.Uuid
+  capability_key          String                @db.VarChar(60)
+  support_level           ai_support_level      @default(UNKNOWN)
+  verification_status     ai_verification_status @default(UNVERIFIED)
+  quality_score           Decimal?              @db.Decimal(5, 4)
+  quality_threshold       Decimal?              @db.Decimal(5, 4)
+  evaluation_suite_version String?              @db.VarChar(60)
+  evidence_refs           Json?
+  max_input_tokens        Int?
+  notes                   String?               @db.VarChar(300)
+  verified_at             DateTime?             @db.Timestamptz(6)
+  expires_at              DateTime?             @db.Timestamptz(6)
+  created_at              DateTime              @default(now()) @db.Timestamptz(6)
+  ai_model_revisions      ai_model_revisions    @relation(fields: [model_revision_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_vocabulary ai_capability_vocabulary @relation(fields: [capability_key], references: [key], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([model_revision_id, capability_key], map: "uk_ai_assertions")
+  @@index([capability_key, support_level, verification_status], map: "idx_ai_assertions_lookup")
+}
+
+/// What a workflow needs. Never names a provider or a model.
+model ai_capability_profiles {
+  profile_id       String   @db.VarChar(60)
+  profile_version  Int      @default(1)
+  display_name     String   @db.VarChar(120)
+  hard_constraints Json     @default("{}")
+  ranking_weights  Json?
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @db.Timestamptz(6)
+  ai_capability_profile_requirements ai_capability_profile_requirements[]
+
+  @@id([profile_id, profile_version])
+}
+
+model ai_capability_profile_requirements {
+  profile_id       String   @db.VarChar(60)
+  profile_version  Int
+  capability_key   String   @db.VarChar(60)
+  minimum_support  ai_support_level @default(SUPPORTED)
+  minimum_score    Decimal? @db.Decimal(5, 4)
+  evaluation_suite String?  @db.VarChar(60)
+  ai_capability_profiles ai_capability_profiles @relation(fields: [profile_id, profile_version], references: [profile_id, profile_version], onDelete: Cascade, onUpdate: NoAction)
+  ai_capability_vocabulary ai_capability_vocabulary @relation(fields: [capability_key], references: [key], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([profile_id, profile_version, capability_key])
+}
+
+/// Versioned pricing. Cost is never a constant in routing code; a missing
+/// record means UNKNOWN, not zero.
+model ai_pricing_records {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id         String                @db.Uuid
+  model_revision_id   String?               @db.Uuid
+  unit_type           String                @db.VarChar(40)
+  rate                Decimal               @db.Decimal(14, 8)
+  currency            String                @default("USD") @db.Char(3)
+  billing_unit        String                @db.VarChar(40)
+  effective_from      DateTime              @default(now()) @db.Timestamptz(6)
+  effective_to        DateTime?             @db.Timestamptz(6)
+  retrieved_at        DateTime              @default(now()) @db.Timestamptz(6)
+  source_url          String?               @db.VarChar(500)
+  verification_status ai_verification_status @default(UNVERIFIED)
+  verified_by         String?               @db.VarChar(100)
+  region              String?               @db.VarChar(60)
+  service_mode        String?               @db.VarChar(60)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  ai_providers        ai_providers          @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions  ai_model_revisions?   @relation(fields: [model_revision_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([model_revision_id, unit_type, effective_from(sort: Desc)], map: "idx_ai_pricing_lookup")
+}
+
+/// Live usability, separate from verification: a VERIFIED revision can be
+/// UNAVAILABLE without losing its evidence.
+model ai_provider_health {
+  provider_id       String          @db.Uuid
+  model_revision_id String          @db.Uuid
+  state             ai_health_state @default(UNKNOWN)
+  observed_at       DateTime        @default(now()) @db.Timestamptz(6)
+  reason            String?         @db.VarChar(300)
+  source            String?         @db.VarChar(60)
+  ai_providers      ai_providers    @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_model_revisions ai_model_revisions @relation(fields: [model_revision_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([provider_id, model_revision_id])
+}
+
+/// Durable audit queue (migration 0009). A failed `ai_audit_log` insert is
+/// enqueued here and drained by `AuditOutboxService` with exponential backoff.
+/// The partial index `idx_audit_outbox_pending` lives in SQL: Prisma cannot
+/// express `WHERE dispatched_at IS NULL`.
+model audit_outbox {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payload         Json
+  attempts        Int       @default(0) @db.SmallInt
+  last_error      String?   @db.VarChar(500)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz(6)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  dispatched_at   DateTime? @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_dependencies {
+  id                                                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id                                           String               @db.Uuid
+  depends_on_task_id                                String               @db.Uuid
+  dependency_type                                   task_dependency_type
+  tasks_task_dependencies_depends_on_task_idTotasks tasks                @relation("task_dependencies_depends_on_task_idTotasks", fields: [depends_on_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tasks_task_dependencies_task_idTotasks            tasks                @relation("task_dependencies_task_idTotasks", fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([task_id, depends_on_task_id], map: "uk_task_dependency")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_progress_steps {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id      String    @db.Uuid
+  step_number  Int
+  title        String    @db.VarChar(500)
+  is_completed Boolean   @default(false)
+  completed_at DateTime? @db.Timestamptz(6)
+  tasks        tasks     @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([task_id, step_number], map: "uk_step_number")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tasks {
+  id                                                                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                                                                   String                     @db.Uuid
+  title                                                                     String                     @db.VarChar(500)
+  description                                                               String?
+  status                                                                    task_status                @default(INBOX)
+  user_priority                                                             priority_level?
+  system_ranking                                                            Decimal?                   @db.Decimal(5, 2)
+  execution_readiness                                                       Decimal?                   @db.Decimal(3, 2)
+  estimated_duration_minutes                                                Int?
+  actual_duration_minutes                                                   Int?
+  due_date                                                                  DateTime?                  @db.Timestamptz(6)
+  preferred_time_window_start                                               DateTime?                  @db.Timestamptz(6)
+  preferred_time_window_end                                                 DateTime?                  @db.Timestamptz(6)
+  scheduled_slot_id                                                         String?                    @db.Uuid
+  energy_level                                                              energy_level?
+  context                                                                   String?                    @db.VarChar(100)
+  parent_task_id                                                            String?                    @db.Uuid
+  is_recurring                                                              Boolean                    @default(false)
+  recurrence_pattern_id                                                     String?                    @db.Uuid
+  recurrence_type                                                           recurrence_scope?
+  created_at                                                                DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                                                                DateTime                   @default(now()) @db.Timestamptz(6)
+  completed_at                                                              DateTime?                  @db.Timestamptz(6)
+  deleted_at                                                                DateTime?                  @db.Timestamptz(6)
+  recurring_task_instances_recurring_task_instances_instance_task_idTotasks recurring_task_instances[] @relation("recurring_task_instances_instance_task_idTotasks")
+  recurring_task_instances_recurring_task_instances_parent_task_idTotasks   recurring_task_instances[] @relation("recurring_task_instances_parent_task_idTotasks")
+  task_dependencies_task_dependencies_depends_on_task_idTotasks             task_dependencies[]        @relation("task_dependencies_depends_on_task_idTotasks")
+  task_dependencies_task_dependencies_task_idTotasks                        task_dependencies[]        @relation("task_dependencies_task_idTotasks")
+  task_progress_steps                                                       task_progress_steps[]
+  importance                                                                priority_level?
+  execution_events                                                          task_execution_events[]
+  tasks                                                                     tasks?                     @relation("tasksTotasks", fields: [parent_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  other_tasks                                                               tasks[]                    @relation("tasksTotasks")
+  recurrence_patterns                                                       recurrence_patterns?       @relation(fields: [recurrence_pattern_id], references: [id], onUpdate: NoAction)
+  calendar_entries                                                          calendar_entries?          @relation(fields: [scheduled_slot_id], references: [id], onUpdate: NoAction)
+  users                                                                     users                      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([parent_task_id], map: "idx_tasks_parent_task_id")
+  @@index([scheduled_slot_id], map: "idx_tasks_scheduled_slot_id")
+  @@index([user_id, context], map: "idx_tasks_user_id_context")
+  @@index([user_id, due_date], map: "idx_tasks_user_id_due_date")
+  @@index([user_id, status], map: "idx_tasks_user_id_status")
+}
+
+model users {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email             String              @unique(map: "uk_users_email") @db.VarChar(255)
+  password_hash     String              @db.VarChar(255)
+  display_name      String?             @db.VarChar(100)
+  timezone          String              @default("Asia/Tehran") @db.VarChar(50)
+  locale            String              @default("fa") @db.VarChar(10)
+  preferences       Json?
+  status            user_status         @default(ACTIVE)
+  last_login_at     DateTime?           @db.Timestamptz(6)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime?           @db.Timestamptz(6)
+  attachments       attachments[]
+  calendars         calendars[]
+  change_sets       change_sets[]
+  events            events[]
+  labels            labels[]
+  note_folders      note_folders[]
+  notes             notes[]
+  notifications     notifications[]
+  daily_checkins        daily_checkins[]
+  task_execution_events task_execution_events[]
+  ai_audit_log          ai_audit_log[]
+  // PS1 — model registry
+  ai_entitlements       ai_entitlements?
+  ai_model_invocations  ai_model_invocations[]
+  ranking_snapshots     ranking_snapshots[]
+  ranking_feedback      ranking_feedback[]
+  planning_profiles planning_profiles[]
+  projects          projects[]
+  suggested_events  suggested_events[]
+  // P3.1 — new relations
+  discovery_sources     discovery_sources[]
+  service_tokens        service_tokens[]
+  webhook_subscriptions webhook_subscriptions[]
+  oauth_clients         oauth_clients[]
+  oauth_authorization_codes oauth_authorization_codes[]
+  oauth_tokens          oauth_tokens[]
+  recurrence_patterns   recurrence_patterns[]
+  agent_runs            agent_runs[]
+  agent_proposals       agent_proposals[]
+  knowledge_usage_log   knowledge_usage_log[]
+  agent_plans           agent_plans[]
+  tasks             tasks[]
+}
+
+enum ai_analysis_type {
+  SUMMARY
+  SUGGESTED_LABELS
+  SUGGESTED_ACTIONS
+  SEMANTIC_INDEX
+}
+
+// PS1 — model registry enums (migration 0007_ps1_model_registry)
+enum ai_provider_kind {
+  LOCAL
+  EXTERNAL
+}
+
+enum ai_auth_mode {
+  NONE
+  API_KEY
+  OAUTH
+  MTLS
+}
+
+enum ai_model_status {
+  ACTIVE
+  DEPRECATED
+  RETIRED
+}
+
+enum ai_capability {
+  SUMMARY
+  SUGGESTED_LABELS
+  SUGGESTED_ACTIONS
+  SEMANTIC_INDEX
+  PLANNING
+  TOOL_CALLING
+  VISION
+  EMBEDDING
+}
+
+enum ai_capability_support {
+  NATIVE
+  PROMPTED
+  UNSUPPORTED
+}
+
+enum ai_data_class {
+  PUBLIC
+  STANDARD
+  PRIVATE_LOCAL_ONLY
+}
+
+enum ai_invocation_outcome {
+  OK
+  ERROR
+  DENIED
+  TIMEOUT
+}
+
+// 0008 — model revision enums
+enum ai_provider_status {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
+enum ai_revision_status {
+  DRAFT
+  TESTING
+  VERIFIED
+  SUSPENDED
+  DEPRECATED
+  RETIRED
+}
+
+enum ai_support_level {
+  SUPPORTED
+  PARTIAL
+  UNSUPPORTED
+  UNKNOWN
+}
+
+enum ai_verification_status {
+  UNVERIFIED
+  TESTING
+  VERIFIED
+  STALE
+  REVOKED
+}
+
+enum ai_funding_source {
+  SUBSCRIPTION
+  BYOK
+}
+
+enum ai_cost_status {
+  PROVIDER_REPORTED
+  ADAPTER_ESTIMATED
+  UNKNOWN
+}
+
+enum ai_health_state {
+  HEALTHY
+  DEGRADED
+  UNAVAILABLE
+  UNKNOWN
+}
+
+enum ai_vocabulary_kind {
+  MODEL_CAPABILITY
+  PRODUCT_FEATURE
+}
+
+enum attachment_kind {
+  IMAGE
+  FILE
+  AUDIO
+}
+
+enum attendee_status {
+  PENDING
+  CONFIRMED
+  DECLINED
+}
+
+enum autonomy_change_type {
+  FLOATING_MOVE
+  TIME_ADJUST
+  TASK_SPLIT
+  FIXED_CHANGE
+  PRIORITY_CHANGE
+  FIXED_RESCHEDULE
+  DELETE
+  STYLE_CHANGE
+  MULTI_DAY_REPLAN
+  PROTECTED_CHANGE
+}
+
+enum autonomy_level {
+  AUTO
+  SUGGEST
+  USER_APPROVAL
+  FORBIDDEN
+}
+
+enum change_item_type {
+  MOVE
+  RESCHEDULE
+  SPLIT
+  DELETE
+  INSERT
+}
+
+enum change_set_status {
+  PROPOSED
+  AUTO_APPROVED
+  PENDING_USER
+  APPROVED
+  REJECTED
+  APPLIED
+}
+
+enum change_set_trigger {
+  DELAY
+  CANCEL
+  RESCHEDULE
+  CAPACITY_CHANGE
+  USER_REQUEST
+}
+
+enum commitment_status {
+  TENTATIVE
+  CONFIRMED
+}
+
+enum discovery_decision {
+  PENDING
+  ACCEPTED
+  REJECTED
+  SAVED_FOR_LATER
+}
+
+enum energy_level {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum entity_relation_kind {
+  NOTE_TO_TASK
+  TASK_TO_NOTE
+  TASK_TO_CALENDAR
+  CALENDAR_TO_NOTE
+  EVENT_TO_TASK
+  EVENT_TO_NOTE
+  CUSTOM
+}
+
+enum entry_type {
+  FIXED_COMMITMENT
+  FLEXIBLE_ACTIVITY
+  PROTECTED_TIME
+  SHARED_COMMITMENT
+}
+
+enum event_origin {
+  PERSONAL
+  EXTERNAL
+  SUGGESTED
+}
+
+enum event_status {
+  SUGGESTED
+  TENTATIVE
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+  ARCHIVED
+}
+
+enum history_action {
+  CREATE
+  UPDATE
+  DELETE
+  MOVE
+  UNDO
+}
+
+enum impact_level {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum label_family {
+  SUBJECT
+  PROJECT
+  CONTEXT
+  ENERGY
+  TIME
+  PRIORITY
+  BEHAVIORAL
+  PERSONAL
+  CUSTOM
+}
+
+enum label_workflow_type {
+  PROJECT
+  CATALYST
+  CUSTOM
+}
+
+enum labeled_entity {
+  NOTE
+  TASK
+  EVENT
+  CALENDAR_ENTRY
+  PROJECT
+}
+
+enum note_template_type {
+  TEXT
+  RESEARCH
+  IDEA
+  MEETING
+  JOURNAL
+}
+
+enum notification_status {
+  PENDING
+  SENT
+  READ
+  DISMISSED
+}
+
+enum notification_type {
+  TIME_BASED
+  PREPARATION_BASED
+  CONTEXT_BASED
+  RECOVERY_BASED
+}
+
+enum planning_method_type {
+  TIME_BLOCKING
+  MIT
+  POMODORO
+  EISENHOWER
+  ENERGY_BASED
+  FLEXIBLE
+}
+
+enum planning_rule_type {
+  WORKING_HOURS
+  FIXED_NON_MOVABLE
+  DAILY_FLOATING
+  FREE_TIME_PROTECTED
+  REST_INCLUDED
+  DAILY_REVIEW
+}
+
+enum priority_level {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum privacy_level {
+  PUBLIC
+  STANDARD
+  PRIVATE
+}
+
+enum project_status {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum recurrence_kind {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+  CUSTOM
+}
+
+enum recurrence_scope {
+  INSTANCE
+  SERIES
+}
+
+enum task_dependency_type {
+  FINISH_TO_START
+  START_TO_START
+  FINISH_TO_FINISH
+}
+
+enum task_status {
+  INBOX
+  READY
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+  STUCK
+  CANCELED
+  ARCHIVED
+}
+
+enum user_status {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum focus_level {
+  SCATTERED
+  OK
+  DEEP
+}
+
+enum execution_event_kind {
+  STARTED
+  RESUMED
+  PAUSED
+  ABANDONED
+  COMPLETED
+  BLOCKED
+}
+
+enum feedback_action {
+  ACCEPT
+  REJECT
+  PICK_OTHER
+  SNOOZE
+}
+
+enum feedback_reason {
+  MISFIT
+  NO_TIME
+  LOW_ENERGY
+  BLOCKED
+  PRIORITY_CHANGED
+  CONSCIOUS_CHOICE
+}
+
+// =============================================================================
+// P3.1 — New enums
+// =============================================================================
+
+enum suggested_event_type {
+  CINEMA
+  EXHIBITION
+  MEETING
+  CONCERT
+  CLASS
+  SOCIAL
+  OTHER
+}
+
+enum discovery_source_type {
+  ACTIVE_CONNECTOR
+  PASSIVE_INGESTION
+}
+
+enum webhook_delivery_status {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+enum ai_actor_type {
+  DISCOVERY
+  PLANNING
+  AI_ENHANCEMENT
+  EXTERNAL
+}
+
+enum ai_audit_action {
+  READ
+  WRITE
+  DENIED
+}
+
+enum ai_audit_privacy {
+  PUBLIC
+  STANDARD
+  PRIVATE
+  NA
+}
+
+enum ai_audit_autonomy {
+  AUTO
+  USER_APPROVAL
+  PENDING
+  DENIED
+  NA
+}
+
+model daily_checkins {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String       @db.Uuid
+  local_date        DateTime     @db.Date
+  energy            energy_level?
+  focus             focus_level?
+  minutes_available Int?
+  skipped           Boolean      @default(false)
+  created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime     @default(now()) @db.Timestamptz(6)
+  users             users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, local_date], map: "uk_checkin_user_date")
+  @@index([user_id, local_date(sort: Desc)], map: "idx_checkins_user_date")
+}
+
+model task_execution_events {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id     String               @db.Uuid
+  user_id     String               @db.Uuid
+  kind        execution_event_kind
+  occurred_at DateTime             @default(now()) @db.Timestamptz(6)
+  minutes     Int?
+  note        String?              @db.VarChar(300)
+  tasks       tasks                @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([task_id, occurred_at(sort: Desc)], map: "idx_exec_events_task")
+  @@index([user_id, occurred_at(sort: Desc)], map: "idx_exec_events_user")
+}
+
+model ranking_weights {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version    Int      @unique
+  weights    Json
+  is_active  Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([is_active], map: "idx_ranking_weights_active")
+}
+
+model ranking_snapshots {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String   @db.Uuid
+  computed_at     DateTime @default(now()) @db.Timestamptz(6)
+  weights_version Int
+  engine_version  String   @default("p2.1.0") @db.VarChar(20)
+  context         Json
+  items           Json
+  users           users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, computed_at(sort: Desc)], map: "idx_snapshots_user_time")
+}
+
+model ranking_feedback {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String          @db.Uuid
+  snapshot_id     String          @db.Uuid
+  task_id         String          @db.Uuid
+  action          feedback_action
+  reason          feedback_reason?
+  picked_task_id  String?         @db.Uuid
+  idempotency_key String          @db.Uuid
+  request_hash    String?         @db.VarChar(64)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  users           users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, idempotency_key], map: "uk_feedback_idempotency")
+  @@index([user_id, created_at(sort: Desc)], map: "idx_feedback_user_time")
+  @@index([snapshot_id], map: "idx_feedback_snapshot")
+}
+
+// =============================================================================
+// P3.4 — OAuth 2.0 Authorization Code (migration 0011)
+// =============================================================================
+
+model oauth_clients {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String   @db.Uuid
+  name               String   @db.VarChar(120)
+  client_id          String   @unique @db.VarChar(64)
+  client_secret_hash String   @db.VarChar(64)
+  redirect_uris      String[]
+  scopes             String[]
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  users              users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  oauth_authorization_codes oauth_authorization_codes[]
+  oauth_tokens       oauth_tokens[]
+
+  @@index([user_id], map: "idx_oauth_clients_user")
+}
+
+model oauth_authorization_codes {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  client_id    String    @db.Uuid
+  user_id      String    @db.Uuid
+  code_hash    String    @unique @db.VarChar(64)
+  redirect_uri String
+  scopes       String[]
+  expires_at   DateTime  @db.Timestamptz(6)
+  consumed_at  DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  oauth_clients oauth_clients @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([client_id], map: "idx_oauth_codes_client")
+}
+
+model oauth_tokens {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  client_id          String    @db.Uuid
+  user_id            String    @db.Uuid
+  access_token_hash  String    @unique @db.VarChar(64)
+  refresh_token_hash String    @unique @db.VarChar(64)
+  scopes             String[]
+  access_expires_at  DateTime  @db.Timestamptz(6)
+  refresh_expires_at DateTime  @db.Timestamptz(6)
+  revoked_at         DateTime? @db.Timestamptz(6)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  oauth_clients      oauth_clients @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_oauth_tokens_user")
+  @@index([client_id], map: "idx_oauth_tokens_client")
+}
+
+// =============================================================================
+// A0 — agent run ledger (migration 0013)
+// =============================================================================
+
+model agent_runs {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String           @db.Uuid
+  correlation_id String           @db.VarChar(100)
+  intent         String?          @db.VarChar(200)
+  status         agent_run_status @default(RUNNING)
+  started_at     DateTime         @default(now()) @db.Timestamptz(6)
+  finished_at    DateTime?        @db.Timestamptz(6)
+  users          users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_tool_calls agent_tool_calls[]
+  agent_proposals  agent_proposals[]
+  knowledge_usage_log knowledge_usage_log[]
+
+  @@index([user_id, started_at(sort: Desc)], map: "idx_agent_runs_user")
+}
+
+/// One tool call. Digests only — the ledger must not become a copy of user data.
+model agent_tool_calls {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_id        String            @db.Uuid
+  tool_name     String            @db.VarChar(80)
+  tool_version  Int
+  kind          agent_tool_kind
+  input_digest  String?           @db.VarChar(64)
+  output_digest String?           @db.VarChar(64)
+  status        agent_call_status
+  error_code    String?           @db.VarChar(40)
+  duration_ms   Int               @default(0)
+  created_at    DateTime          @default(now()) @db.Timestamptz(6)
+  agent_runs    agent_runs        @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// AX-1 — populated in AX-2 when a plan step executes; nullable until then.
+  agent_plans   agent_plans?      @relation(fields: [plan_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  plan_id       String?           @db.Uuid
+
+  @@index([run_id, created_at], map: "idx_agent_calls_run")
+  @@index([tool_name, created_at(sort: Desc)], map: "idx_agent_calls_tool")
+}
+
+enum agent_run_status {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum agent_tool_kind {
+  read
+  write
+}
+
+enum agent_call_status {
+  OK
+  DENIED
+  FAILED
+}
+
+/// A2 — a proposed write, waiting for a human decision.
+model agent_proposals {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String                @db.Uuid
+  run_id       String?               @db.Uuid
+  tool_name    String                @db.VarChar(80)
+  tool_version Int
+  input        Json
+  summary      String                @db.VarChar(300)
+  status       agent_proposal_status @default(PENDING)
+  created_at   DateTime              @default(now()) @db.Timestamptz(6)
+  expires_at   DateTime              @db.Timestamptz(6)
+  decided_at   DateTime?             @db.Timestamptz(6)
+  applied_at   DateTime?             @db.Timestamptz(6)
+  result       Json?
+  error_code   String?               @db.VarChar(40)
+  users        users                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_runs   agent_runs?           @relation(fields: [run_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, status, created_at(sort: Desc)], map: "idx_agent_proposals_user")
+  @@index([run_id], map: "idx_agent_proposals_run")
+}
+
+enum agent_proposal_status {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+/// AX-1 — an agent plan (ADR-A01). A row is created in PENDING when the user
+/// asks a multi-step question; AX-2 transitions it through EXECUTING ->
+/// COMPLETED (or FAILED). The plan body is JSONB with a CHECK constraint
+/// (steps <= 5) enforced in SQL — Prisma cannot express jsonb_array_length.
+model agent_plans {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String            @db.Uuid
+  /// UUID generated by the client (uuid() helper); server generates one if absent.
+  conversation_id String            @db.Uuid
+  intent          String            @default("MULTI_STEP_PLAN") @db.VarChar(50)
+  /// SHA-256 digest of the user message — dedup, not reconstruction.
+  message_digest  String            @db.VarChar(64)
+  /// The plan body: { steps: [{ tool, input_shape, why, kind }] }
+  plan            Json
+  status          agent_plan_status @default(PENDING)
+  approved_at     DateTime?         @db.Timestamptz(6)
+  approved_steps  Int[]
+  expires_at      DateTime          @db.Timestamptz(6)
+  completed_at    DateTime?         @db.Timestamptz(6)
+  model           String?           @db.VarChar(100)
+  tokens_used     Int?
+  /// AX-3 — undo token (0019): generated after execution, used by POST :id/undo.
+  undo_token      String?           @unique @db.Uuid
+  /// AX-3 — per-step results (0019): stored so undo can reverse write steps.
+  execution_result Json?
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime          @default(now()) @db.Timestamptz(6)
+  users            users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_tool_calls agent_tool_calls[]
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_agent_plans_user")
+  @@index([conversation_id], map: "idx_agent_plans_conversation")
+}
+
+enum agent_plan_status {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTING
+  COMPLETED
+  FAILED
+  EXPIRED
+  UNDONE
+}
+
+/// KAP-1 — curated knowledge for the assistant. Product-wide, never per user:
+/// these are published research findings and planning patterns, not user data.
+/// The four partial indexes (WHERE is_active) live in the SQL only — Prisma cannot
+/// express a predicate, and declaring them here would show up as drift.
+model knowledge_entries {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category    String    @db.VarChar(50)
+  title       String    @db.VarChar(200)
+  summary     String    @db.VarChar(500)
+  content     String
+  tags        String[]  @default([])
+  language    String    @default("fa") @db.VarChar(5)
+  source_type String    @db.VarChar(30)
+  source_ref  String?
+  confidence  Decimal   @default(0.50) @db.Decimal(3, 2)
+  is_active   Boolean   @default(true)
+  version     Int       @default(1)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  reviewed_at DateTime? @db.Timestamptz(6)
+  /// KAP-9 — the local embedding of title+summary+content. Empty until backfilled.
+  embedding       Float[]   @default([])
+  embedding_model String?   @db.VarChar(60)
+  embedded_at     DateTime? @db.Timestamptz(6)
+}
+
+/// KAP-1 — append-only record of which entries informed which answer. No question
+/// text and no answer text: the KB is public, the user's sentence is not.
+model knowledge_usage_log {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String      @db.Uuid
+  run_id            String?     @db.Uuid
+  entry_ids         String[]    @default([]) @db.Uuid
+  intent            String      @db.VarChar(30)
+  emotion           String?     @db.VarChar(100)
+  provider          String?     @db.VarChar(50)
+  tokens_used       Int?
+  response_accepted Boolean     @default(true)
+  rejection_reason  String?     @db.VarChar(50)
+  created_at        DateTime    @default(now()) @db.Timestamptz(6)
+  users             users       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_runs        agent_runs? @relation(fields: [run_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_kb_usage_user")
+  @@index([entry_ids], map: "idx_kb_usage_entry", type: Gin)
+}

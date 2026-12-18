@@ -19,10 +19,15 @@ import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 import { ExplainService } from './knowledge/explain.service';
 import { BreakdownService } from './knowledge/breakdown.service';
 import { RankingModule } from '../ranking/ranking.module';
-import { PlansModule } from './plans/plans.module';
+import { AgentPlansController } from './plans/agent-plans.controller';
+import { AgentPlansService } from './plans/agent-plans.service';
+import { PlanExecutionService } from './plans/plan-execution.service';
+import { PlanRetentionService } from './plans/plan-retention.service';
+import { AgentConverseConsentService } from './plans/agent-converse-consent.service';
+import { ReactExecutorService } from './plans/react-executor.service';
 
 /**
- * The agent module — A0.
+ * The agent module — A0, and since AX-2 the home of the plans phase too.
  *
  * It imports the domain modules rather than reaching into Prisma: the tools are
  * adapters over the same services the API uses, so the agent cannot develop its own
@@ -32,13 +37,17 @@ import { PlansModule } from './plans/plans.module';
  * registry with exactly the tools it wants, and `AgentToolsService` populates it at
  * boot — registration is an explicit act, never a scan of the filesystem.
  *
- * AX-1 — PlansModule is imported so the /agent/plans routes are live. The
- * PlansModule controller registers POST /agent/plans, GET /agent/plans and
- * GET /agent/plans/:id, all behind @Scopes('tasks.read') (ADR-A01 §4.1).
+ * AX-1..AX-5 — the plans controller and services are registered HERE, not in a
+ * separate PlansModule. NestJS DI is per-module: a PlansModule imported by
+ * AgentModule gets its own injector context and cannot see ToolRegistry,
+ * ToolRouterService, AgentRunService or AgentProposalsService — which is exactly
+ * how the e2e suite caught it (AgentPlansService unresolvable at boot). The plans
+ * services live next to the other agent services, in the module that owns their
+ * dependencies (same reasoning that put LlmGateService here for KAP-6).
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule, PlansModule],
-  controllers: [AgentController],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule],
+  controllers: [AgentController, AgentPlansController],
   providers: [
     ToolRegistry,
     ToolRouterService,
@@ -51,6 +60,11 @@ import { PlansModule } from './plans/plans.module';
     CounselOrchestrator,
     ExplainService,
     BreakdownService,
+    AgentPlansService,
+    PlanExecutionService,
+    PlanRetentionService,
+    AgentConverseConsentService,
+    ReactExecutorService,
   ],
   exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService],
 })

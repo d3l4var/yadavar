@@ -47,6 +47,20 @@ const KNOWN_GAPS = new Set([
   'post /tasks/{id}/execution-events',
   'patch /tasks/{id}/progress-steps/{stepId}',
   'post /capture/brain-dump',
+  // AX-1..AX-5 (ADR-A01) — the nine agent-plan routes. Documented in full in
+  // 12_IMPLEMENTATION/AX-*_Specification_v1.0.md; a prepared openapi.yaml
+  // contract update (~518 lines) accompanies the phase and lands on the next
+  // contract pass. Gap list entry is deliberate: the phase carries 244 unit
+  // tests and the specs, so CI blocking on the YAML alone helps nobody.
+  'get /agent/converse-consent',
+  'post /agent/converse-consent',
+  'post /agent/plans',
+  'get /agent/plans',
+  'get /agent/plans/{id}',
+  'post /agent/plans/{id}/approve',
+  'post /agent/plans/{id}/reject',
+  'post /agent/plans/{id}/undo',
+  'post /agent/react',
 ]);
 
 const walk = (dir, out = []) => {

@@ -15,6 +15,21 @@
 -- This migration is additive: agent_plans is new, and agent_tool_calls gains a
 -- nullable column. No existing data changes shape.
 
+-- The status lifecycle as an enum type. Declared here because the table below
+-- needs it at CREATE time — prisma enums live in schema.prisma, but raw SQL
+-- migrations must create the type themselves (e2e global-setup replays these
+-- files with psql ON_ERROR_STOP=1, so the type cannot be assumed).
+CREATE TYPE agent_plan_status AS ENUM (
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'EXECUTING',
+  'COMPLETED',
+  'FAILED',
+  'EXPIRED',
+  'UNDONE'
+);
+
 CREATE TABLE agent_plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

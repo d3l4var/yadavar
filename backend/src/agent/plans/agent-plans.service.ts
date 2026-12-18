@@ -19,6 +19,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { LlmGateService } from '../llm/llm-gate.service';
 import { ToolRegistry } from '../tool-registry';
@@ -99,7 +100,7 @@ export class AgentPlansService {
     // --- Call the provider ----------------------------------------------------
     let llmResult: { text: string; tokensUsed: number | null; model: string } | null = null;
     try {
-      llmResult = await this.llm.generateResponse({ system: prompt.system, user: prompt.user });
+      llmResult = await this.llm.generateResponse({ system: prompt.system, user: prompt.user, sources: [] });
     } catch (error) {
       this.logger.warn(`plan: LLM call failed: ${(error as Error).message}`);
     }
@@ -186,7 +187,7 @@ export class AgentPlansService {
         tokens_used, created_at::text
       FROM agent_plans
       WHERE user_id = ${userId}::uuid
-        ${query.status ? this.prisma.raw('AND status = ' + this.prisma.$queryRaw`status`) : this.prisma.raw('')}
+        ${query.status ? Prisma.sql`AND status::text = ${query.status}` : Prisma.empty}
       ORDER BY created_at DESC
       LIMIT ${query.limit}
     `;

@@ -149,7 +149,7 @@ describe('planSummary', () => {
 
   it('reports the step count in Persian', () => {
     const summary = planSummary(planAllRead, true);
-    expect(summary).toContain('۲ مرحله'); // Latin digits per product rule
+    expect(summary).toContain('2 مرحله'); // Latin digits per product rule
   });
 
   it('reports the step count in English', () => {

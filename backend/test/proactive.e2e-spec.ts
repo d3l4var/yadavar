@@ -21,6 +21,13 @@ import { PlanRetentionService } from '../src/agent/plans/plan-retention.service'
  * the bell applies the change (AX-3 batched), undo restores the recorded
  * previous values, the notification reports its plan's state so the UI never
  * shows a dead apply button, and the plan is owner-scoped like every other.
+ *
+ * Two clocks live in this file and the difference matters: the SWEEP runs on
+ * a fixed instant (NOON) so the rules are deterministic, while the API's
+ * approve/undo run on the real clock and the plan TTL is 30 minutes from the
+ * sweep instant. Plans the flow tests approve are therefore kept alive past
+ * the real clock first; TTL-from-sweep itself is pinned by the expiry test,
+ * which backdates on the real clock and expects the conflict.
  */
 
 const NOON = new Date('2026-12-19T08:30:00Z'); // 12:00 Asia/Tehran
@@ -92,6 +99,16 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       VALUES (${userId}::uuid, ${title}, 'IN_PROGRESS', ${staleSince})
       RETURNING id`;
     return { id: rows[0].id };
+  }
+
+  /** The sweep's fixed clock puts a fresh plan's 30-minute TTL in the past of
+   *  the real clock the API runs on. A plan the flow test is about to approve
+   *  gets its TTL re-anchored to the real clock first — the same thing time
+   *  does for a user who clicks within half an hour of the notification. */
+  async function keepAlive(planId: string): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE agent_plans SET expires_at = ${new Date(Date.now() + 15 * 60_000)}
+      WHERE id = ${planId}::uuid AND status = 'PENDING'`;
   }
 
   /** The plan id a suggestion notification links to. Raw SQL — schema.prisma
@@ -264,6 +281,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
 
     // Approving executes the write step (AX-3 batched): the due date moves to
     // the end of the user's local day — exactly what the plan carried.
+    await keepAlive(overduePlanId);
     const approved = await request(http)
       .post(`/api/v1/agent/plans/${overduePlanId}/approve`)
       .set({ authorization: `Bearer ${user.token}` })
@@ -293,6 +311,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     const stalledPlan = await readPlanStep(stalledPlanId);
     expect(stalledPlan.step.input).toEqual({ task_id: stalledTask.id, status: 'READY' });
 
+    await keepAlive(stalledPlanId);
     const stalledApproved = await request(http)
       .post(`/api/v1/agent/plans/${stalledPlanId}/approve`)
       .set({ authorization: `Bearer ${user.token}` })
@@ -331,12 +350,13 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     expect(row.agent_plan_id).toBeTruthy();
     expect(row.plan_status).toBe('PENDING');
 
-    // Age the plan past its TTL and run the same retention sweep POST
-    // /agent/plans runs — then the apply button must be dead: the plan reads
+    // Age the plan past its TTL — on the real clock, the one the approve
+    // claim is judged against — and run the same retention sweep POST
+    // /agent/plans runs. Then the apply button must be dead: the plan reads
     // EXPIRED, the approval is a conflict, and the notification still exists
     // (it is history, not a lie).
     await prisma.$executeRaw`
-      UPDATE agent_plans SET expires_at = ${new Date(NOON.getTime() - 1000)}
+      UPDATE agent_plans SET expires_at = ${new Date(Date.now() - 60_000)}
       WHERE user_id = ${user.id}::uuid`;
     await retention.expirePending();
 
@@ -359,7 +379,9 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
 
   it("a suggestion plan belongs to its owner: a stranger's approve is a 404", async () => {
     // The owner is created directly (no token needed — the sweep evaluates
-    // every opted-in user); the shared session plays the stranger.
+    // every opted-in user); the shared session plays the stranger. The 404
+    // comes from owner scoping before the claim, so the plan's TTL is
+    // irrelevant here.
     const owner = await createUser('proactive-planowner', true);
     const task = await seedTask(owner.id, 'کار مالک', new Date(NOON.getTime() - 3600_000), 'READY');
     await proactive.runOnce(NOON);

@@ -24,6 +24,23 @@ async function signIn(page: Page, current: Session) {
   }, current);
 }
 
+/**
+ * Open one block's drawer from the day view.
+ *
+ * The calendar opens on the *week* view, and the Persian week is Sat..Fri — so
+ * an entry placed "tomorrow" lands in the next week whenever the suite runs on
+ * a Friday and its chip never renders. Stepping the day view forward keeps the
+ * fixture independent of the weekday.
+ */
+async function openEntry(page: Page, id: string, daysAhead: number) {
+  await page.goto('/calendar');
+  await page.getByTestId('cal-view-day').click();
+  for (let i = 0; i < daysAhead; i += 1) {
+    await page.getByTestId('cal-next').click();
+  }
+  await page.getByTestId(`cal-entry-${id}`).click();
+}
+
 test.describe('event history', () => {
   test.describe.configure({ timeout: 120_000 });
   let current: Session;
@@ -69,11 +86,9 @@ test.describe('event history', () => {
     expect(moved.ok(), await moved.text()).toBeTruthy();
 
     await signIn(page, current);
-    await page.goto('/calendar');
-
     // Blocks open from the calendar chip: the entry panel is the only place
     // `schedule_history` is shown, because the ledger is keyed by entry id.
-    await page.getByTestId(`cal-entry-${id}`).click();
+    await openEntry(page, id, 1);
 
     const toggle = page.getByTestId('event-history-toggle');
     await expect(toggle).toBeVisible({ timeout: 20_000 });
@@ -105,8 +120,7 @@ test.describe('event history', () => {
     const id = (await created.json()).data.id;
 
     await signIn(page, current);
-    await page.goto('/calendar');
-    await page.getByTestId(`cal-entry-${id}`).click();
+    await openEntry(page, id, 2);
 
     await page.getByTestId('event-history-toggle').click();
     // Either the creation is recorded or nothing is — both are honest; an empty box is not.

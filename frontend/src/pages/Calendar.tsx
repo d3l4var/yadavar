@@ -336,13 +336,13 @@ export default function CalendarPage() {
                 );
               })}
             </div>
-            <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label={t('calendar.prev')} type="button">
+            <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label={t('calendar.prev')} data-testid="cal-prev" type="button">
               <ChevronRight size={18} />
             </button>
             <button className="btn-ghost text-xs" onClick={() => setAnchor(new Date())} type="button">
               {t('calendar.today')}
             </button>
-            <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label={t('calendar.next')} type="button">
+            <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label={t('calendar.next')} data-testid="cal-next" type="button">
               <ChevronLeft size={18} />
             </button>
             <button className="btn-primary" onClick={() => openCreate()} type="button">

@@ -211,20 +211,32 @@ export class PlanExecutionService {
     const undoSteps: { index: number; tool: string; status: 'OK' | 'FAILED'; error: string | null }[] = [];
 
     for (const action of undoActions) {
-      if (!action.undo_tool || (!action.undo_input && !action.resource_id)) {
+      if (!action.undo_tool) {
         undoSteps.push({
           index: action.index,
           tool: action.original_tool,
           status: 'FAILED',
-          error: action.reason ?? 'no undo tool or resource id',
+          error: action.reason ?? 'no undo tool',
+        });
+        continue;
+      }
+      // Update steps carry their full restore payload; create steps build the
+      // delete input from the resource id. Neither may claim success empty —
+      // an un-undoable step surfaces as FAILED with its reason, not as a
+      // silent no-op the user reads as done.
+      const undoInput =
+        action.undo_input ??
+        (action.resource_id !== null ? buildUndoInput(action.undo_tool, action.resource_id) : null);
+      if (!undoInput) {
+        undoSteps.push({
+          index: action.index,
+          tool: action.original_tool,
+          status: 'FAILED',
+          error: action.reason ?? 'no undo input or resource id',
         });
         continue;
       }
       try {
-        // Update steps restore the recorded previous values; create steps
-        // delete the resource the step created. The action carries the input
-        // either way, so the service never re-derives a tool's contract.
-        const undoInput = action.undo_input ?? buildUndoInput(action.undo_tool, action.resource_id);
         await this.router.invoke(
           action.undo_tool,
           undoInput,

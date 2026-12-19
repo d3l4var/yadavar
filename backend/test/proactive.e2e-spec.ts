@@ -308,7 +308,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
 
   it('GET /notifications enriches suggestion rows with plan_status; an expired plan refuses approval', async () => {
     const user = await a32User();
-    await seedTask(user.id, 'کار منقضی‌شونده', new Date(NOON.getTime() - 3600_000), 'READY');
+    const expiryTask = await seedTask(user.id, 'کار منقضی‌شونده', new Date(NOON.getTime() - 3600_000), 'READY');
 
     await proactive.runOnce(NOON);
 
@@ -316,7 +316,10 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       .get('/api/v1/notifications')
       .set({ authorization: `Bearer ${user.token}` })
       .expect(200);
-    const row = listed.body.data.find((n: { notification_type: string }) => n.notification_type === 'CONTEXT_BASED');
+    // Match by entity id — several earlier CONTEXT_BASED rows exist for this
+    // account, and equal scheduled_at makes their order unspecified.
+    const row = listed.body.data.find((n: { entity_id: string }) => n.entity_id === expiryTask.id);
+    expect(row).toBeTruthy();
     expect(row.agent_plan_id).toBeTruthy();
     expect(row.plan_status).toBe('PENDING');
 
@@ -341,7 +344,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       .set({ authorization: `Bearer ${user.token}` })
       .expect(200);
     const expiredRow = after.body.data.find(
-      (n: { agent_plan_id?: string | null }) => n.agent_plan_id === row.agent_plan_id,
+      (n: { entity_id: string }) => n.entity_id === expiryTask.id,
     );
     expect(expiredRow.plan_status).toBe('EXPIRED');
   });

@@ -61,105 +61,114 @@ async function seedCandidate(request: APIRequestContext, token: string) {
   expect(created.ok(), await created.text()).toBeTruthy();
 }
 
-test('a blocked task is listed as an obstacle, never as something to start', async ({ page, request }) => {
-  const token = await demoToken(request);
-  const title = `مانع تست ${Date.now()}`;
-  const taskId = await createBlockedTask(request, token, title);
+test.describe('blocked tasks and declining a suggestion', () => {
+  // One login for the whole file: `/auth/*` allows ten requests a minute per IP,
+  // and re-logging in per test turned a 429 into a 45s test timeout (the retry
+  // waits 61s for the window to reset, which is longer than the default timeout).
+  let token: string;
 
-  await page.goto('/');
-
-  const list = page.getByTestId('blocked-list');
-  await expect(list).toBeVisible({ timeout: 20_000 });
-
-  const item = page.getByTestId(`blocked-item-${taskId}`);
-  await expect(item).toBeVisible();
-  await expect(item).toContainText(title);
-  await expect(item).toContainText('مسدود');
-
-  // the whole point: no way to "start" a blocked task from here
-  await expect(item.getByRole('button', { name: /^شروع$/ })).toHaveCount(0);
-  await expect(item.getByRole('link', { name: /بررسی مانع/ })).toBeVisible();
-
-  // and it must not be in the ready list
-  await expect(page.getByTestId('next-action-title')).not.toContainText(title);
-});
-
-test('declining with a reason is recorded and stays neutral', async ({ page, request }) => {
-  await seedCandidate(request, await demoToken(request));
-  await page.goto('/');
-  await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
-
-  const before = await page.getByTestId('next-action-title').innerText();
-
-  await page.getByTestId('next-action-reject').click();
-  await expect(page.getByTestId('reject-reasons')).toBeVisible();
-
-  const responses: number[] = [];
-  page.on('response', (response) => {
-    if (response.url().includes('/ranking/feedback')) responses.push(response.status());
+  test.beforeAll(async ({ request }) => {
+    test.setTimeout(180_000);
+    token = await demoToken(request);
   });
 
-  await page.getByTestId('reject-reason-NO_TIME').click();
+  test('a blocked task is listed as an obstacle, never as something to start', async ({ page, request }) => {
+    const title = `مانع تست ${Date.now()}`;
+    const taskId = await createBlockedTask(request, token, title);
 
-  await expect(page.getByText('باشه، رد شد.')).toBeVisible({ timeout: 15_000 });
-  // no warning styling, no alert role — declining is not an error
-  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await page.goto('/');
 
-  await expect
-    .poll(async () => {
-      const title = page.getByTestId('next-action-title');
-      if (!(await title.isVisible().catch(() => false))) return 'empty';
-      return (await title.innerText()) !== before ? 'moved' : 'same';
-    }, { timeout: 15_000 })
-    .not.toBe('same');
+    const list = page.getByTestId('blocked-list');
+    await expect(list).toBeVisible({ timeout: 20_000 });
 
-  expect(responses.every((status) => status < 400)).toBe(true);
-});
+    const item = page.getByTestId(`blocked-item-${taskId}`);
+    await expect(item).toBeVisible();
+    await expect(item).toContainText(title);
+    await expect(item).toContainText('مسدود');
 
-test('declining without a reason is allowed', async ({ page, request }) => {
-  await seedCandidate(request, await demoToken(request));
-  await page.goto('/');
-  await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+    // the whole point: no way to "start" a blocked task from here
+    await expect(item.getByRole('button', { name: /^شروع$/ })).toHaveCount(0);
+    await expect(item.getByRole('link', { name: /بررسی مانع/ })).toBeVisible();
 
-  await page.getByTestId('next-action-reject').click();
-  await page.getByTestId('reject-without-reason').click();
+    // and it must not be in the ready list
+    await expect(page.getByTestId('next-action-title')).not.toContainText(title);
+  });
 
-  await expect(page.getByText('باشه، رد شد.')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('[role="alert"]')).toHaveCount(0);
-});
+  test('declining with a reason is recorded and stays neutral', async ({ page, request }) => {
+    await seedCandidate(request, token);
+    await page.goto('/');
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
 
-test('all six reasons are offered and translated', async ({ page, request }) => {
-  await seedCandidate(request, await demoToken(request));
-  await page.goto('/');
-  await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+    const before = await page.getByTestId('next-action-title').innerText();
 
-  await page.getByTestId('next-action-reject').click();
-  const reasons = ['MISFIT', 'NO_TIME', 'LOW_ENERGY', 'BLOCKED', 'PRIORITY_CHANGED', 'CONSCIOUS_CHOICE'];
-  for (const reason of reasons) {
-    const button = page.getByTestId(`reject-reason-${reason}`);
-    await expect(button).toBeVisible();
-    const label = (await button.innerText()).trim();
-    // a raw code would mean a missing translation
-    expect(label).not.toBe(reason);
-    expect(label.length).toBeGreaterThan(3);
-  }
-});
+    await page.getByTestId('next-action-reject').click();
+    await expect(page.getByTestId('reject-reasons')).toBeVisible();
 
-test('the blocked list and the reject dialog fit a phone', async ({ page, request }) => {
-  test.setTimeout(180_000);
-  const token = await demoToken(request);
-  await createBlockedTask(request, token, `مانع موبایل ${Date.now()}`);
+    const responses: number[] = [];
+    page.on('response', (response) => {
+      if (response.url().includes('/ranking/feedback')) responses.push(response.status());
+    });
 
-  await page.setViewportSize({ width: 375, height: 800 });
-  await page.goto('/');
-  await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(600);
+    await page.getByTestId('reject-reason-NO_TIME').click();
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, 'horizontal overflow with the blocked list').toBeLessThanOrEqual(2);
+    await expect(page.getByText('باشه، رد شد.')).toBeVisible({ timeout: 15_000 });
+    // no warning styling, no alert role — declining is not an error
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
-  await page.getByTestId('next-action-reject').click();
-  await expect(page.getByTestId('reject-reasons')).toBeVisible();
-  const dialogOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(dialogOverflow, 'horizontal overflow with the reject dialog').toBeLessThanOrEqual(2);
+    await expect
+      .poll(async () => {
+        const title = page.getByTestId('next-action-title');
+        if (!(await title.isVisible().catch(() => false))) return 'empty';
+        return (await title.innerText()) !== before ? 'moved' : 'same';
+      }, { timeout: 15_000 })
+      .not.toBe('same');
+
+    expect(responses.every((status) => status < 400)).toBe(true);
+  });
+
+  test('declining without a reason is allowed', async ({ page, request }) => {
+    await seedCandidate(request, token);
+    await page.goto('/');
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+
+    await page.getByTestId('next-action-reject').click();
+    await page.getByTestId('reject-without-reason').click();
+
+    await expect(page.getByText('باشه، رد شد.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  });
+
+  test('all six reasons are offered and translated', async ({ page, request }) => {
+    await seedCandidate(request, token);
+    await page.goto('/');
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+
+    await page.getByTestId('next-action-reject').click();
+    const reasons = ['MISFIT', 'NO_TIME', 'LOW_ENERGY', 'BLOCKED', 'PRIORITY_CHANGED', 'CONSCIOUS_CHOICE'];
+    for (const reason of reasons) {
+      const button = page.getByTestId(`reject-reason-${reason}`);
+      await expect(button).toBeVisible();
+      const label = (await button.innerText()).trim();
+      // a raw code would mean a missing translation
+      expect(label).not.toBe(reason);
+      expect(label.length).toBeGreaterThan(3);
+    }
+  });
+
+  test('the blocked list and the reject dialog fit a phone', async ({ page, request }) => {
+    await createBlockedTask(request, token, `مانع موبایل ${Date.now()}`);
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto('/');
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(600);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, 'horizontal overflow with the blocked list').toBeLessThanOrEqual(2);
+
+    await page.getByTestId('next-action-reject').click();
+    await expect(page.getByTestId('reject-reasons')).toBeVisible();
+    const dialogOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(dialogOverflow, 'horizontal overflow with the reject dialog').toBeLessThanOrEqual(2);
+  });
 });

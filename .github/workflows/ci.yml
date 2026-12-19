@@ -147,6 +147,10 @@ jobs:
       THROTTLE_SCALE: '8'
       # vite preview serves the SPA on :4173 and calls the API on :3000 (cross-origin).
       CORS_ORIGINS: http://127.0.0.1:4173
+      # The proactive sweep runs every 5 minutes in production; the apply/undo
+      # journey needs one sweep inside a test, so the harness shortens it. The
+      # spec skips itself unless this exact value is set (proactive-apply.spec.ts).
+      PROACTIVE_INTERVAL_MS: '2000'
 
     steps:
       - uses: actions/checkout@v4

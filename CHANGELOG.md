@@ -5,6 +5,41 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [0.35.0] — 2026-12-19 — «اعمال» و «بازگردانی»: پیشنهاد به اقدام قابل تأیید
+
+هر پیشنهاد فعال حالا plan قابل تأیید خودش را حمل می‌کند: یک کلیک «اعمال»، یک کلیک «بازگردانی».
+
+**A3.1-UI (#38، PR #40).** سوییچ مستقل «پیشنهادهای فعال» در کارت تنظیمات AI — عمداً
+گیت‌نشده روی رضایت کلی (sweep فقط `preferences.ai.proactive` را می‌خواند)؛ کل قرارداد
+sweep روی صفحه: دو قاعده (سررسیدگذشته / راکد >۹۰ دقیقه)، سکوت ۲۲–۸، سقف ۳ در ۲۴ ساعت،
+و وعدهٔ «هیچ‌چیز به‌جای تو تغییر نمی‌کند».
+
+**A3.2 (#39، PR #41).** هر پیشنهاد یک plan یک‌گامی قابل تأیید با قالب قطعی **بدون LLM**
+حمل می‌کند — OVERDUE → `due_date` پایان روز محلی کاربر، STALLED → `status: READY`؛
+migration `0022_notification_plan` (ستون `notifications.agent_plan_id` + intent تازهٔ
+`PROACTIVE_SUGGEST` در `ap_intent_check`)؛ plan و اعلان در یک تراکنش؛
+`GET /notifications` با `plan_status`/`plan_expires_at` غنی می‌شود؛ undo ارزش‌محور برای
+update (ثبت `previous`، مقدار غیرقابل بازگردانی ⇒ undo صادقانه FAILED)؛ ردیف audit
+`SUGGEST` حالا `plan_id` را هم حمل می‌کند.
+
+**A3.2-UI (PR #42).** زنگ اعلان «اعمال» (همان claim اتمیک AX-2) و «بازگردانی» (undo
+تک‌مصرف AX-3) — توکن undo در localStorage با کلید plan id پس از reload زنده می‌ماند؛
+EXPIRED چیپ صادق به‌جای دکمه؛ planهای COMPLETED/UNDONE هرگز دوباره پیشنهاد نمی‌شوند؛
+اعلانِ ساخته‌شده توسط کاربر دکمهٔ اعمال نمی‌گیرد.
+
+**گارانتی‌های حفظ‌شده.** بدون تأیید هیچ تغییری (الزام ۱۳ ADR-A01) · ساعات سکوت و سقف
+**پیش از** ساخت plan/اعلان · بدون LLM در مسیر پیشنهاد (هیچ user data به provider نمی‌رود)
+· approve اتمیک و undo تک‌مصرف با بازگردانی وضعیت/توکن قبلی در خطا · owner scoping
+(approve غریبه ⇒ 404) · بدون مسیر HTTP تازه.
+
+**CI.** `PROACTIVE_INTERVAL_MS: '2000'` در env بلوک `web-e2e` سفر کامل sweep را در
+Playwright فعال می‌کند (پیش‌تر با دلیل روشن skip می‌شد). پوشش: ۱۱۵۴ تست واحد، ۱۵۹ e2e،
+۱۰۸ smoke، ۵۴ پروب edge، ۵۰ پروب recovery، migration drill تا `0022`.
+
+**جزئیات کامل:** `12_IMPLEMENTATION/RELEASE_NOTES_0.35.0.md`
+
+---
+
 ## [0.34.0] — 2026-12-19 — پیشنهادهای بدون درخواست (A3.1) و ترمیم فاز AX
 
 **A3.1 — Proactive Suggestions.** سرور حالا خودش، بدون باز کردن صفحه، کار

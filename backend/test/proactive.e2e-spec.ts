@@ -6,6 +6,7 @@ import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { ProactiveService } from '../src/notifications/proactive.service';
+import { PlanRetentionService } from '../src/agent/plans/plan-retention.service';
 
 /**
  * A3.1 — proactive suggestions on a real PostgreSQL.
@@ -15,6 +16,11 @@ import { ProactiveService } from '../src/notifications/proactive.service';
  * CONTEXT_BASED notification the bell already shows, it is audited as SUGGEST,
  * it does not repeat inside 24h, quiet hours silence it, and the daily cap
  * holds at three.
+ *
+ * A3.2 — the suggestion now carries its own one-step plan: approving it from
+ * the bell applies the change (AX-3 batched), undo restores the recorded
+ * previous values, the notification reports its plan's state so the UI never
+ * shows a dead apply button, and the plan is owner-scoped like every other.
  */
 
 const NOON = new Date('2026-12-19T08:30:00Z'); // 12:00 Asia/Tehran
@@ -25,11 +31,14 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
   let http: any;
   let prisma: PrismaService;
   let proactive: ProactiveService;
+  let retention: PlanRetentionService;
 
   // `/auth/*` allows ten requests a minute per IP and the rest of the suite
   // already spends most of that; only the consent test needs a real session.
   // The other users are created directly — the sweep does not care how they
-  // signed up, only what their preferences say.
+  // signed up, only what their preferences say. The A3.2 tests share ONE
+  // registered session (lazily created) so this file stays well under the
+  // limit no matter how fast it runs.
   async function registerUser(prefix: string): Promise<{ token: string; id: string }> {
     const res = await request(http)
       .post('/api/v1/auth/register')
@@ -52,6 +61,13 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     return { id: user.id };
   }
 
+  // One real session shared by every A3.2 test that needs to call the API.
+  let a32: { token: string; id: string } | null = null;
+  async function a32User(): Promise<{ token: string; id: string }> {
+    if (!a32) a32 = await registerUser('proactive-a32');
+    return a32;
+  }
+
   function setProactive(token: string, proactiveOn: boolean) {
     return request(http)
       .patch('/api/v1/ai/settings')
@@ -64,6 +80,34 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       data: { user_id: userId, title, status, due_date: dueDate },
       select: { id: true },
     });
+  }
+
+  /** The plan id a suggestion notification links to. Raw SQL — schema.prisma
+   *  does not declare agent_plan_id yet; the service talks raw SQL (AX-1
+   *  pattern), so the Prisma client does not need the column. */
+  async function suggestionPlanId(userId: string, taskId: string): Promise<string> {
+    const rows = await prisma.$queryRaw<{ agent_plan_id: string | null }[]>`
+      SELECT agent_plan_id FROM notifications
+      WHERE user_id = ${userId}::uuid AND entity_id = ${taskId}::uuid
+      LIMIT 1`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].agent_plan_id).not.toBeNull();
+    return rows[0].agent_plan_id as string;
+  }
+
+  async function readPlanStep(planId: string): Promise<{
+    intent: string;
+    status: string;
+    step: { tool: string; input: Record<string, unknown> };
+  }> {
+    const rows = await prisma.$queryRaw<{
+      intent: string;
+      status: string;
+      plan: { steps: Array<{ tool: string; input: Record<string, unknown> }> };
+    }[]>`
+      SELECT intent, status::text as status, plan FROM agent_plans WHERE id = ${planId}::uuid`;
+    expect(rows).toHaveLength(1);
+    return { intent: rows[0].intent, status: rows[0].status, step: rows[0].plan.steps[0] };
   }
 
   beforeAll(async () => {
@@ -80,6 +124,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     http = app.getHttpServer();
     prisma = app.get(PrismaService);
     proactive = app.get(ProactiveService);
+    retention = app.get(PlanRetentionService);
   });
 
   afterAll(async () => {
@@ -180,5 +225,140 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     expect(rows).toHaveLength(3);
     // Three different tasks were suggested — the oldest one did not silence the rest.
     expect(new Set(rows.map((r) => r.entity_id)).size).toBe(3);
+  });
+
+  // --- A3.2: the suggestion becomes an approvable change set -----------------
+
+  it('the suggestion carries its own plan: approving applies it and undo restores it — overdue and stalled', async () => {
+    const user = await a32User();
+    await setProactive(user.token, true).expect(200);
+
+    const overdueTask = await seedTask(user.id, 'کار عقب‌افتادهٔ قابل اعمال', new Date(NOON.getTime() - 7200_000), 'READY');
+    const stalledTask = await seedTask(user.id, 'کار راکد', null, 'IN_PROGRESS');
+    await prisma.tasks.update({
+      where: { id: stalledTask.id },
+      data: { updated_at: new Date(NOON.getTime() - 3 * 3600_000) },
+    });
+
+    // One sweep, one suggestion: the overdue task wins (oldest due first).
+    await proactive.runOnce(NOON);
+    const overduePlanId = await suggestionPlanId(user.id, overdueTask.id);
+    const overduePlan = await readPlanStep(overduePlanId);
+    expect(overduePlan.intent).toBe('PROACTIVE_SUGGEST');
+    expect(overduePlan.status).toBe('PENDING');
+    expect(overduePlan.step.tool).toBe('tasks.update');
+    expect(overduePlan.step.input.task_id).toBe(overdueTask.id);
+    // The plan body stays free of copies of the task's text — the
+    // notification is the place the user reads the name (spec A3.2, D2/D3).
+    expect(overduePlan.step.input).not.toHaveProperty('task_title');
+    expect(overduePlan.step.input).not.toHaveProperty('title');
+    expect(typeof overduePlan.step.input.due_date).toBe('string');
+
+    // Approving executes the write step (AX-3 batched): the due date moves to
+    // the end of the user's local day — exactly what the plan carried.
+    const approved = await request(http)
+      .post(`/api/v1/agent/plans/${overduePlanId}/approve`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({})
+      .expect(201);
+    expect(approved.body.data.status).toBe('COMPLETED');
+    expect(approved.body.data.undo_token).not.toBeNull();
+
+    const moved = await prisma.tasks.findUnique({ where: { id: overdueTask.id } });
+    expect((moved!.due_date as Date).toISOString()).toBe(overduePlan.step.input.due_date);
+
+    // Undo restores the recorded previous values — not a delete.
+    const undone = await request(http)
+      .post(`/api/v1/agent/plans/${overduePlanId}/undo`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({ undo_token: approved.body.data.undo_token })
+      .expect(201);
+    expect(undone.body.data.status).toBe('UNDONE');
+
+    const restored = await prisma.tasks.findUnique({ where: { id: overdueTask.id } });
+    expect((restored!.due_date as Date).toISOString()).toBe(new Date(NOON.getTime() - 7200_000).toISOString());
+
+    // A second sweep: the overdue task is deduped, so the stalled one is
+    // suggested — moving it back to READY is the whole proposal.
+    await proactive.runOnce(new Date(NOON.getTime() + 300_000));
+    const stalledPlanId = await suggestionPlanId(user.id, stalledTask.id);
+    const stalledPlan = await readPlanStep(stalledPlanId);
+    expect(stalledPlan.step.input).toEqual({ task_id: stalledTask.id, status: 'READY' });
+
+    const stalledApproved = await request(http)
+      .post(`/api/v1/agent/plans/${stalledPlanId}/approve`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({})
+      .expect(201);
+    expect(stalledApproved.body.data.status).toBe('COMPLETED');
+
+    const readied = await prisma.tasks.findUnique({ where: { id: stalledTask.id } });
+    expect(readied!.status).toBe('READY');
+
+    const stalledUndone = await request(http)
+      .post(`/api/v1/agent/plans/${stalledPlanId}/undo`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({ undo_token: stalledApproved.body.data.undo_token })
+      .expect(201);
+    expect(stalledUndone.body.data.status).toBe('UNDONE');
+
+    const restoredStalled = await prisma.tasks.findUnique({ where: { id: stalledTask.id } });
+    expect(restoredStalled!.status).toBe('IN_PROGRESS');
+  });
+
+  it('GET /notifications enriches suggestion rows with plan_status; an expired plan refuses approval', async () => {
+    const user = await a32User();
+    await seedTask(user.id, 'کار منقضی‌شونده', new Date(NOON.getTime() - 3600_000), 'READY');
+
+    await proactive.runOnce(NOON);
+
+    const listed = await request(http)
+      .get('/api/v1/notifications')
+      .set({ authorization: `Bearer ${user.token}` })
+      .expect(200);
+    const row = listed.body.data.find((n: { notification_type: string }) => n.notification_type === 'CONTEXT_BASED');
+    expect(row.agent_plan_id).toBeTruthy();
+    expect(row.plan_status).toBe('PENDING');
+
+    // Age the plan past its TTL and run the same retention sweep POST
+    // /agent/plans runs — then the apply button must be dead: the plan reads
+    // EXPIRED, the approval is a conflict, and the notification still exists
+    // (it is history, not a lie).
+    await prisma.$executeRaw`
+      UPDATE agent_plans SET expires_at = ${new Date(NOON.getTime() - 1000)}
+      WHERE user_id = ${user.id}::uuid`;
+    await retention.expirePending();
+
+    const late = await request(http)
+      .post(`/api/v1/agent/plans/${row.agent_plan_id}/approve`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({})
+      .expect(409);
+    expect(JSON.stringify(late.body)).toContain('EXPIRED');
+
+    const after = await request(http)
+      .get('/api/v1/notifications')
+      .set({ authorization: `Bearer ${user.token}` })
+      .expect(200);
+    const expiredRow = after.body.data.find(
+      (n: { agent_plan_id?: string | null }) => n.agent_plan_id === row.agent_plan_id,
+    );
+    expect(expiredRow.plan_status).toBe('EXPIRED');
+  });
+
+  it("a suggestion plan belongs to its owner: a stranger's approve is a 404", async () => {
+    // The owner is created directly (no token needed — the sweep evaluates
+    // every opted-in user); the shared session plays the stranger.
+    const owner = await createUser('proactive-planowner', true);
+    const task = await seedTask(owner.id, 'کار مالک', new Date(NOON.getTime() - 3600_000), 'READY');
+    await proactive.runOnce(NOON);
+    const planId = await suggestionPlanId(owner.id, task.id);
+
+    const stranger = await a32User();
+    await request(http)
+      .post(`/api/v1/agent/plans/${planId}/approve`)
+      .set({ authorization: `Bearer ${stranger.token}` })
+      .send({})
+      .expect(404);
   });
 });

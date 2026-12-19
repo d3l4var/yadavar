@@ -7,6 +7,8 @@
  * AX-2: approve (read → invoke, write → propose), reject
  * AX-3: approve (read → invoke, write → batched: create proposal + auto-approve),
  *        undo (reverse write steps), undo_token generation
+ * A3.2: undo also restores update steps — the action carries the full
+ *        restore payload (undo_input), the service never re-derives it.
  *
  * Kept separate from agent-plans.service.ts (CRUD) so each service stays small.
  */
@@ -167,8 +169,9 @@ export class PlanExecutionService {
    *
    * The user sends the undo_token (from the approve response). The plan
    * must be in COMPLETED or PARTIAL state. Read steps are not undone
-   * (nothing was created). Write steps are reversed by calling the matching
-   * delete tool on the created resource's id.
+   * (nothing was created). Create steps are reversed by calling the matching
+   * delete tool on the created resource's id; update steps are reversed by
+   * re-applying the previous values the tool recorded in its result (A3.2).
    */
   async undo(userId: string, planId: string, undoToken: string): Promise<UndoResult> {
     // --- 1. Load the plan (owner-scoped) -------------------------------------
@@ -208,14 +211,23 @@ export class PlanExecutionService {
     const undoSteps: { index: number; tool: string; status: 'OK' | 'FAILED'; error: string | null }[] = [];
 
     for (const action of undoActions) {
-      if (!action.undo_tool || !action.resource_id) {
-        undoSteps.push({ index: action.index, tool: action.original_tool, status: 'FAILED', error: 'no undo tool or resource id' });
+      if (!action.undo_tool || (!action.undo_input && !action.resource_id)) {
+        undoSteps.push({
+          index: action.index,
+          tool: action.original_tool,
+          status: 'FAILED',
+          error: action.reason ?? 'no undo tool or resource id',
+        });
         continue;
       }
       try {
+        // Update steps restore the recorded previous values; create steps
+        // delete the resource the step created. The action carries the input
+        // either way, so the service never re-derives a tool's contract.
+        const undoInput = action.undo_input ?? buildUndoInput(action.undo_tool, action.resource_id);
         await this.router.invoke(
           action.undo_tool,
-          buildUndoInput(action.undo_tool, action.resource_id),
+          undoInput,
           ctx,
           undefined,
           { proposal_id: `undo-${planId}` }, // synthetic authorization for undo

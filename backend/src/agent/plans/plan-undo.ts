@@ -7,27 +7,32 @@
  * Undo reverses write steps in reverse order:
  *   * a step that created a task → calls tasks.delete with that task's id
  *   * a step that created a calendar entry → calls calendar.delete
+ *   * a step that updated a task → calls tasks.update with the previous
+ *     values the tool recorded in its own result (A3.2)
  *   * read steps are not undoable (nothing was created)
  *   * steps that FAILED or were SKIPPED are not undoable
  *
- * The undo map (tool name → delete tool name) is maintained here so the
- * service doesn't need to know which delete tool matches which create tool.
- * Adding a new write tool means adding one line here.
+ * The undo map (tool name → undo tool name) is maintained here so the
+ * service doesn't need to know which tool reverses which. Adding a new write
+ * tool means adding one line here — or a dedicated builder below, when the
+ * inverse is not a delete.
  */
 import type { StepResult } from './plan-executor';
 
 /**
- * Maps a write tool to its undo (delete) tool.
+ * Maps a write tool to its undo tool.
  *
- * Only create→delete is reversible: an update cannot be undone because the
- * previous values were never recorded in the plan or the step result. The
- * names must match the registered write tools exactly (`events.create`, not
- * `calendar.create`) — a name the registry does not know fails at undo time.
+ * create→delete is reversible by deletion. tasks.update is its own inverse:
+ * the tool records `previous` in its step result, so undo re-applies the old
+ * values instead of deleting the task. The names must match the registered
+ * write tools exactly (`events.create`, not `calendar.create`) — a name the
+ * registry does not know fails at undo time.
  */
 const UNDO_MAP: Record<string, string> = {
   'tasks.create': 'tasks.delete',
   'notes.create': 'notes.delete',
   'events.create': 'events.delete',
+  'tasks.update': 'tasks.update',
 };
 
 /**
@@ -50,9 +55,52 @@ export function buildUndoInput(undoTool: string, resourceId: string): Record<str
 }
 
 /**
+ * Build the input for undoing a tasks.update step, from the `previous`
+ * payload the tool recorded in its own result.
+ *
+ * The tool only writes `previous` for the fields the step actually changed,
+ * so the undo input is exactly the set of fields to put back. Two honesty
+ * rules:
+ *   * a previous value the tool cannot express (an empty due_date or
+ *     priority) makes the step un-undoable — a partial restore that claims
+ *     success would be worse than a failed one the user can see;
+ *   * status restoration is limited to the two transitions the tool accepts
+ *     (READY / IN_PROGRESS) — undo cannot invent a third state.
+ */
+export function buildUpdateUndoInput(step: StepResult): Record<string, unknown> | null {
+  if (step.result == null || typeof step.result !== 'object') return null;
+  const result = step.result as Record<string, unknown>;
+  const previous = result.previous;
+  if (previous == null || typeof previous !== 'object') return null;
+
+  const taskId = extractResourceId(step.result);
+  if (!taskId) return null;
+
+  const undo: Record<string, unknown> = { task_id: taskId };
+  for (const [field, value] of Object.entries(previous as Record<string, unknown>)) {
+    if (field === 'status') {
+      if (value !== 'READY' && value !== 'IN_PROGRESS') return null;
+      undo.status = value;
+      continue;
+    }
+    if (value === null || value === undefined) return null;
+    if (field === 'due_date') {
+      const iso = value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString();
+      if (Number.isNaN(Date.parse(iso))) return null;
+      undo.due_date = iso;
+      continue;
+    }
+    undo[field] = value;
+  }
+  // A restore that would change nothing must not claim success.
+  return Object.keys(undo).length > 1 ? undo : null;
+}
+
+/**
  * An undo action the service should perform for one step.
- * `input` contains the id of the created resource, extracted from the
- * step's result — the service passes it to the delete tool.
+ * For create steps, `resource_id` names the created resource and the delete
+ * tool's input is built from UNDO_ID_KEY. For tasks.update steps,
+ * `undo_input` carries the full restore payload, and the service prefers it.
  */
 export interface UndoAction {
   index: number;
@@ -60,6 +108,8 @@ export interface UndoAction {
   undo_tool: string | null;
   /** The id of the created resource, extracted from the step result. */
   resource_id: string | null;
+  /** Full input for tools that restore values (tasks.update). */
+  undo_input: Record<string, unknown> | null;
   reason: string;
 }
 
@@ -72,7 +122,7 @@ export interface UndoAction {
  *   * steps that FAILED (nothing was created)
  *   * steps that were SKIPPED
  *   * steps whose tool is not in UNDO_MAP (unknown undo tool)
- *   * steps whose result does not contain a resource id
+ *   * update steps whose recorded previous values are not restorable
  */
 export function computeUndoActions(steps: StepResult[]): UndoAction[] {
   const undoable = steps
@@ -86,11 +136,26 @@ export function computeUndoActions(steps: StepResult[]): UndoAction[] {
     const undoTool = UNDO_MAP[step.tool] ?? null;
     const resourceId = extractResourceId(step.result);
 
+    if (step.tool === 'tasks.update') {
+      const undoInput = buildUpdateUndoInput(step);
+      return {
+        index: step.index,
+        original_tool: step.tool,
+        undo_tool: undoInput ? 'tasks.update' : null,
+        resource_id: resourceId,
+        undo_input: undoInput,
+        reason: undoInput
+          ? `undo ${step.tool} → tasks.update(restored values)`
+          : `undo ${step.tool}: previous values were not recorded, or are not restorable`,
+      };
+    }
+
     return {
       index: step.index,
       original_tool: step.tool,
       undo_tool: undoTool,
       resource_id: resourceId,
+      undo_input: null,
       reason: resourceId
         ? `undo ${step.tool} → ${undoTool}(${resourceId})`
         : `undo ${step.tool}: no resource id found in result`,

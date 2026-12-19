@@ -61,10 +61,16 @@ async function register(prefix) {
 // --- direct DB seeding (lifecycle probes do not depend on the provider) -----
 
 function dbTarget() {
-  const env = readFileSync(new URL('../backend/.env', import.meta.url), 'utf8');
-  const line = env.split('\n').find((l) => l.startsWith('DATABASE_URL='));
-  if (!line) throw new Error('DATABASE_URL not found in backend/.env');
-  const raw = line.slice('DATABASE_URL='.length).replace(/^["']|["']$/g, '').split('?')[0];
+  // In CI the connection string comes from the job env; locally the probe
+  // still reads backend/.env so it runs inside the container unchanged.
+  let raw = process.env.DATABASE_URL?.trim();
+  if (!raw) {
+    const env = readFileSync(new URL('../backend/.env', import.meta.url), 'utf8');
+    const line = env.split('\n').find((l) => l.startsWith('DATABASE_URL='));
+    if (!line) throw new Error('DATABASE_URL not found in backend/.env');
+    raw = line.slice('DATABASE_URL='.length).replace(/^["']|["']$/g, '');
+  }
+  raw = raw.split('?')[0];
   const url = new URL(raw);
   return { dbname: raw, password: decodeURIComponent(url.password) };
 }

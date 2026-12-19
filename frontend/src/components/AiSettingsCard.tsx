@@ -7,7 +7,8 @@ import { errorMessage, get, patch } from '../lib/api';
 import { useToast } from './ui';
 
 /**
- * P2.6 consent, and P3.3 the switches underneath it.
+ * P2.6 consent, P3.3 the switches underneath it, and A3.1 the proactive
+ * suggestions switch beside them.
  *
  * Off by default, and the text says plainly where the analysis happens: on the
  * server, by a local extractive method, with no text leaving the machine. A
@@ -21,6 +22,13 @@ import { useToast } from './ui';
  * but blunt: wanting note summaries is not the same as wanting an AI to decide
  * the week. The dashboard beneath them reports what the AI actually did — counted
  * from the audit log by the server, not remembered here.
+ *
+ * The proactive switch is deliberately NOT gated on the master consent: "may the
+ * app nudge me without being asked?" is a different question from "may AI read my
+ * notes?" — the server's sweep reads only preferences.ai.proactive, and a switch
+ * the server ignores would be a lie with a handle. Its text carries the whole
+ * contract the sweep enforces: the two rules, quiet hours, the 24h cap, and the
+ * promise that nothing is changed on the user's behalf.
  */
 
 type AiModule = 'NOTES_ANALYSIS' | 'TASK_PLANNING' | 'DAILY_REVIEW' | 'DISCOVERY_MATCH' | 'EVENT_PREP';
@@ -29,6 +37,8 @@ const MODULES: AiModule[] = ['NOTES_ANALYSIS', 'TASK_PLANNING', 'DAILY_REVIEW', 
 
 interface AiSettings {
   enabled: boolean;
+  /** A3.1 — independent of `enabled`; the sweep reads this key only. */
+  proactive: boolean;
   modules: Record<AiModule, boolean>;
   provider: string;
   updated_at: string | null;
@@ -53,6 +63,7 @@ export default function AiSettingsCard() {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [pending, setPending] = useState<boolean | null>(null);
+  const [proactivePending, setProactivePending] = useState<boolean | null>(null);
 
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<AiSettings>('/ai/settings') });
   const capabilities = useQuery({
@@ -87,7 +98,23 @@ export default function AiSettingsCard() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  const toggleProactive = useMutation({
+    // Its own key on the same settings resource: the server refuses a body with
+    // neither field, so this cannot silently reset the master consent.
+    mutationFn: (proactive: boolean) => patch<AiSettings>('/ai/settings', { proactive }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['ai-settings'], result);
+      setProactivePending(null);
+      notify(result.proactive ? t('ai.proactiveOnToast') : t('ai.proactiveOffToast'), 'success');
+    },
+    onError: (error) => {
+      setProactivePending(null);
+      notify(errorMessage(error), 'error');
+    },
+  });
+
   const enabled = pending ?? settings.data?.enabled ?? false;
+  const proactive = proactivePending ?? settings.data?.proactive ?? false;
   const modules = settings.data?.modules;
   const stats = dashboard.data;
 
@@ -164,6 +191,43 @@ export default function AiSettingsCard() {
           })}
         </ul>
         {!enabled && <p className="mt-2 text-[10px] text-ink-500">{t('ai.modulesNeedConsent')}</p>}
+      </fieldset>
+
+      <fieldset className="mt-4" data-testid="ai-proactive">
+        <legend className="mb-1 text-xs text-ink-600">{t('ai.proactiveTitle')}</legend>
+        <p className="mb-2 text-[10px] leading-4 text-ink-500">{t('ai.proactiveHint')}</p>
+        <label className="flex items-center gap-2 text-xs text-ink-700">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={proactive}
+            aria-label={t('ai.proactiveTitle')}
+            data-testid="ai-proactive-switch"
+            disabled={settings.isLoading || toggleProactive.isPending}
+            onClick={() => {
+              // Same contract as the consent checkbox: state first, request second.
+              setProactivePending(!proactive);
+              toggleProactive.mutate(!proactive);
+            }}
+            className={clsx(
+              'relative h-5 w-9 shrink-0 rounded-full transition',
+              proactive ? 'bg-primary-600' : 'bg-ink-300',
+            )}
+          >
+            <span
+              className={clsx(
+                'absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all',
+                proactive ? 'start-4.5' : 'start-0.5',
+              )}
+            />
+          </button>
+          {t('ai.proactiveConsent')}
+        </label>
+        <p className="mt-2 text-[10px] leading-4 text-ink-500">{t('ai.proactiveRules')}</p>
+        <p className="mt-1 text-[10px] leading-4 text-ink-500">{t('ai.proactiveLimits')}</p>
+        <p className="mt-1 text-[10px] leading-4 text-ink-500" data-testid="ai-proactive-promise">
+          {t('ai.proactiveNothingChanged')}
+        </p>
       </fieldset>
 
       {stats && (

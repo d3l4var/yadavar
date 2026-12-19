@@ -1,0 +1,25 @@
+name: Start API
+description: >-
+  Boot the built API on 127.0.0.1:3000 and wait for /health. On failure the last
+  100 log lines are printed and the step fails — a silent timeout would let the
+  next step fail with a misleading error.
+
+runs:
+  using: composite
+  steps:
+    - name: Boot and wait for health
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE/backend"
+        node dist/main.js > /tmp/api.log 2>&1 &
+        for i in $(seq 1 40); do
+          if curl -fsS -m 2 http://127.0.0.1:3000/health >/dev/null 2>&1; then
+            echo "API is up after ${i}s"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "API did not answer /health within 40s; last 100 log lines:" >&2
+        tail -n 100 /tmp/api.log >&2 || true
+        exit 1

@@ -93,10 +93,16 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
    *  through UPDATE is impossible — `set_updated_at()` (and Prisma's
    *  @updatedAt) overwrite it with now() on every update — but an INSERT
    *  keeps the value it is given. */
-  async function seedStalledTask(userId: string, title: string, staleSince: Date): Promise<{ id: string }> {
+  async function seedStalledTask(
+    userId: string,
+    title: string,
+    staleSince: Date,
+    extra: { estimated?: number; parentTaskId?: string } = {},
+  ): Promise<{ id: string }> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO tasks (user_id, title, status, updated_at)
-      VALUES (${userId}::uuid, ${title}, 'IN_PROGRESS', ${staleSince})
+      INSERT INTO tasks (user_id, title, status, updated_at, estimated_duration_minutes, parent_task_id)
+      VALUES (${userId}::uuid, ${title}, 'IN_PROGRESS', ${staleSince},
+              ${extra.estimated ?? null}, ${extra.parentTaskId ?? null}::uuid)
       RETURNING id`;
     return { id: rows[0].id };
   }
@@ -137,6 +143,22 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       SELECT intent, status::text as status, plan FROM agent_plans WHERE id = ${planId}::uuid`;
     expect(rows).toHaveLength(1);
     return { intent: rows[0].intent, status: rows[0].status, step: rows[0].plan.steps[0] };
+  }
+
+  /** A3.3 — the whole step list of a plan, for the multi-step SPLIT plan. */
+  async function readPlanSteps(planId: string): Promise<{
+    intent: string;
+    status: string;
+    steps: Array<{ tool: string; input: Record<string, unknown> }>;
+  }> {
+    const rows = await prisma.$queryRaw<{
+      intent: string;
+      status: string;
+      plan: { steps: Array<{ tool: string; input: Record<string, unknown> }> };
+    }[]>`
+      SELECT intent, status::text as status, plan FROM agent_plans WHERE id = ${planId}::uuid`;
+    expect(rows).toHaveLength(1);
+    return { intent: rows[0].intent, status: rows[0].status, steps: rows[0].plan.steps };
   }
 
   beforeAll(async () => {
@@ -393,5 +415,136 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
       .set({ authorization: `Bearer ${stranger.token}` })
       .send({})
       .expect(404);
+  });
+
+  // --- A3.3: SPLIT — a stalled task with no sub-tasks becomes a multi-step plan ---
+
+  let splitUser: { token: string; id: string } | null = null;
+  async function splitAccount(): Promise<{ token: string; id: string }> {
+    if (!splitUser) {
+      splitUser = await registerUser('proactive-split');
+      await setProactive(splitUser.token, true).expect(200);
+    }
+    return splitUser;
+  }
+
+  it('A3.3 — a stalled task with no sub-tasks and an estimate becomes a multi-step plan; approve creates the sub-tasks, undo removes them and keeps the parent', async () => {
+    const user = await splitAccount();
+    const parent = await seedStalledTask(user.id, 'نوشتن گزارش فصلی', new Date(NOON.getTime() - 3 * 3600_000), {
+      estimated: 120,
+    });
+
+    await proactive.runOnce(NOON);
+    const planId = await suggestionPlanId(user.id, parent.id);
+    const plan = await readPlanSteps(planId);
+
+    expect(plan.intent).toBe('PROACTIVE_SUGGEST');
+    expect(plan.status).toBe('PENDING');
+    expect(plan.steps.length).toBeGreaterThanOrEqual(3);
+    expect(plan.steps.length).toBeLessThanOrEqual(5);
+    for (const step of plan.steps) {
+      expect(step.tool).toBe('tasks.create');
+      expect(step.input.parent_task_id).toBe(parent.id);
+      expect(step.input.parent_task_title).toBe('نوشتن گزارش فصلی');
+      expect(typeof step.input.title).toBe('string');
+      expect(typeof step.input.estimated_duration_minutes).toBe('number');
+      // Sub-tasks are a skeleton; no due date is invented for them.
+      expect(step.input).not.toHaveProperty('due_date');
+    }
+    // The first physical step stays under 15 minutes (spec D3).
+    expect(plan.steps[0].input.estimated_duration_minutes as number).toBeLessThan(15);
+
+    // The notification names the step count so the user approves a number.
+    const bell = await prisma.notifications.findMany({ where: { user_id: user.id, entity_id: parent.id } });
+    expect(bell).toHaveLength(1);
+    expect(bell[0].title).toContain(`تقسیم به ${plan.steps.length} گام کوچک`);
+
+    await keepAlive(planId);
+    const approved = await request(http)
+      .post(`/api/v1/agent/plans/${planId}/approve`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({})
+      .expect(201);
+    expect(approved.body.data.status).toBe('COMPLETED');
+    expect(approved.body.data.undo_token).not.toBeNull();
+
+    const created = await prisma.tasks.findMany({
+      where: { user_id: user.id, parent_task_id: parent.id, deleted_at: null },
+      orderBy: { created_at: 'asc' },
+    });
+    expect(created).toHaveLength(plan.steps.length);
+    for (const child of created) {
+      expect(child.due_date).toBeNull();
+      expect(child.estimated_duration_minutes).not.toBeNull();
+      expect(child.title.length).toBeLessThanOrEqual(200);
+    }
+    // The parent is never written to by a split step.
+    const parentAfter = await prisma.tasks.findUnique({ where: { id: parent.id } });
+    expect(parentAfter!.status).toBe('IN_PROGRESS');
+    expect(parentAfter!.deleted_at).toBeNull();
+
+    const undone = await request(http)
+      .post(`/api/v1/agent/plans/${planId}/undo`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({ undo_token: approved.body.data.undo_token })
+      .expect(201);
+    expect(undone.body.data.status).toBe('UNDONE');
+
+    const afterUndo = await prisma.tasks.findMany({
+      where: { user_id: user.id, parent_task_id: parent.id },
+    });
+    expect(afterUndo).toHaveLength(plan.steps.length);
+    for (const child of afterUndo) expect(child.deleted_at).not.toBeNull();
+    const parentFinal = await prisma.tasks.findUnique({ where: { id: parent.id } });
+    expect(parentFinal!.deleted_at).toBeNull();
+    expect(parentFinal!.status).toBe('IN_PROGRESS');
+  });
+
+  it('A3.3 — a stalled task that already has a sub-task keeps the one-step READY plan', async () => {
+    const user = await createUser('proactive-split-hassub', true);
+    const parent = await seedStalledTask(user.id, 'کار دارای زیرکار', new Date(NOON.getTime() - 3 * 3600_000), {
+      estimated: 120,
+    });
+    // One live sub-task is enough to disqualify SPLIT.
+    await seedStalledTask(user.id, 'زیرکار موجود', new Date(NOON.getTime() - 3 * 3600_000), {
+      parentTaskId: parent.id,
+    });
+
+    await proactive.runOnce(NOON);
+    const planId = await suggestionPlanId(user.id, parent.id);
+    const plan = await readPlanStep(planId);
+    expect(plan.step.tool).toBe('tasks.update');
+    expect(plan.step.input).toEqual({ task_id: parent.id, status: 'READY' });
+  });
+
+  it('A3.3 — a parent deleted between proposal and approval makes every step FAIL honestly', async () => {
+    const user = await splitAccount();
+    const parent = await seedStalledTask(user.id, 'کار حذف‌شونده', new Date(NOON.getTime() - 4 * 3600_000), {
+      estimated: 120,
+    });
+
+    // A later sweep: the first parent is deduped, so this one is suggested.
+    await proactive.runOnce(new Date(NOON.getTime() + 600_000));
+    const planId = await suggestionPlanId(user.id, parent.id);
+    const plan = await readPlanSteps(planId);
+    expect(plan.steps.length).toBeGreaterThanOrEqual(3);
+
+    // The user deletes the parent before clicking apply.
+    await prisma.tasks.update({ where: { id: parent.id }, data: { deleted_at: new Date() } });
+
+    await keepAlive(planId);
+    const approved = await request(http)
+      .post(`/api/v1/agent/plans/${planId}/approve`)
+      .set({ authorization: `Bearer ${user.token}` })
+      .send({})
+      .expect(201);
+    expect(approved.body.data.status).toBe('FAILED');
+    // Nothing succeeded, so there is nothing to undo.
+    expect(approved.body.data.undo_token).toBeNull();
+
+    const orphans = await prisma.tasks.findMany({
+      where: { user_id: user.id, parent_task_id: parent.id, deleted_at: null },
+    });
+    expect(orphans).toHaveLength(0);
   });
 });

@@ -23,9 +23,10 @@
  * (spec A3.2, D2/D3), and the notification — which already carries the
  * title — stays the place the user reads the task's name.
  */
-import { PlanBodySchema, type PlanBody } from '../agent/plans/plan-contract';
+import { PlanBodySchema, MAX_STEPS_PER_PLAN, type PlanBody } from '../agent/plans/plan-contract';
 import { safeTimezone } from '../ranking/capacity';
-import type { ProactiveCandidate } from './proactive-rules';
+import { proposeSubtasks } from '../tasks/task-scoring';
+import { isSplittable, type ProactiveCandidate, type ProactiveTask } from './proactive-rules';
 
 /** The intent recorded on agent_plans rows the sweep builds. */
 export const PROACTIVE_INTENT = 'PROACTIVE_SUGGEST';
@@ -77,9 +78,38 @@ function localOffsetMinutes(now: Date, tz: string): number {
 }
 
 /**
- * Build the one-step plan body for a candidate. The body is validated against
+ * A3.3 — the steps a SPLIT plan would create, or null when the task is not
+ * eligible (spec D2). `proposeSubtasks` is the deterministic breakdown the
+ * manual breakdown button already uses: first step under 15 minutes, every
+ * step under 90, 3–7 steps — capped here at the plan contract's 5 steps
+ * (spec D3), keeping the first physical step in place.
+ *
+ * No LLM anywhere: the titles come from the user's own task title and a fixed
+ * template, so nothing leaves the server (ADR-A01 §5.2, D1).
+ */
+export function splitSteps(
+  task: ProactiveTask,
+  now: Date,
+): Array<{ title: string; estimated_duration_minutes: number }> | null {
+  if (!isSplittable(task, now)) return null;
+  return proposeSubtasks(task.title, task.estimated_duration_minutes as number)
+    .slice(0, MAX_STEPS_PER_PLAN)
+    // `tasks.create` accepts titles up to 200 characters; a long parent title
+    // plus the template prefix would otherwise fail input validation at
+    // execution time and turn a step into a FAILED row.
+    .map((step) => ({ ...step, title: step.title.slice(0, 200) }));
+}
+
+/**
+ * Build the plan body for a candidate. The body is validated against
  * the plan contract here, at construction time — a template that could emit a
  * row the executor would refuse is a bug this file refuses to ship.
+ *
+ * A3.3 adds the second STALLED template: a stalled task with no sub-tasks and
+ * an estimate of at least 30 minutes is split into up to five `tasks.create`
+ * steps under the parent, instead of being pushed back to READY unsplit. Every
+ * step carries its real input (spec D4); the parent is never written to, so the
+ * steps are independent and a partial failure is safe.
  */
 export function buildProactivePlanBody(
   candidate: ProactiveCandidate,
@@ -87,6 +117,29 @@ export function buildProactivePlanBody(
   timezone: string | null | undefined,
   persian = true,
 ): PlanBody {
+  if (candidate.rule === 'STALLED_TASK') {
+    const steps = splitSteps(candidate.task, now);
+    if (steps && steps.length > 0) {
+      const parent = candidate.task;
+      const splitStepsBody = steps.map((step) => ({
+        tool: 'tasks.create',
+        input_shape: { title: 'string', parent_task_id: 'string', estimated_duration_minutes: 'number' },
+        input: {
+          title: step.title,
+          parent_task_id: parent.id,
+          estimated_duration_minutes: step.estimated_duration_minutes,
+          parent_task_title: parent.title,
+        },
+        why: persian
+          ? `ساخت گام «${step.title}» (${step.estimated_duration_minutes} دقیقه)`
+          : `Creates the step "${step.title}" (${step.estimated_duration_minutes} min)`,
+        kind: 'write' as const,
+        needs_data: true,
+      }));
+      return PlanBodySchema.parse({ steps: splitStepsBody });
+    }
+  }
+
   const step =
     candidate.rule === 'OVERDUE_TASK'
       ? {

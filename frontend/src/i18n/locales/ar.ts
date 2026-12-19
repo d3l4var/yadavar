@@ -1000,6 +1000,10 @@ const ar = {
     appliedToast: 'تم التطبيق — التراجع متاح إن غيرت رأيك.',
     undoneToast: 'تم التراجع — لم يتغير شيء.',
     planExpiredToast: 'انتهت مهلة هذا الاقتراح؛ سيأتي اقتراح جديد.',
+    planSteps: 'خطوات هذا الاقتراح ({{count}})',
+    stepMinutes: '{{count}} دقيقة',
+    splitAppliedToast: 'أُنشئت الخطوات — يمكنك التراجع الآن.',
+    splitUndoneToast: 'أُزيلت الخطوات — المهمة الأصلية لم تتغير.',
     hint: 'التجاهل يعني «رأيته ولا حاجة له» — يبقى السجل.',
   },
   agentHistory: {

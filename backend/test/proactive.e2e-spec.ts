@@ -82,6 +82,18 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     });
   }
 
+  /** Seed a task whose `updated_at` is genuinely in the past. Backdating
+   *  through UPDATE is impossible — `set_updated_at()` (and Prisma's
+   *  @updatedAt) overwrite it with now() on every update — but an INSERT
+   *  keeps the value it is given. */
+  async function seedStalledTask(userId: string, title: string, staleSince: Date): Promise<{ id: string }> {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO tasks (user_id, title, status, updated_at)
+      VALUES (${userId}::uuid, ${title}, 'IN_PROGRESS', ${staleSince})
+      RETURNING id`;
+    return { id: rows[0].id };
+  }
+
   /** The plan id a suggestion notification links to. Raw SQL — schema.prisma
    *  does not declare agent_plan_id yet; the service talks raw SQL (AX-1
    *  pattern), so the Prisma client does not need the column. */
@@ -234,11 +246,7 @@ describe('A3.1 — proactive suggestions (e2e)', () => {
     await setProactive(user.token, true).expect(200);
 
     const overdueTask = await seedTask(user.id, 'کار عقب‌افتادهٔ قابل اعمال', new Date(NOON.getTime() - 7200_000), 'READY');
-    const stalledTask = await seedTask(user.id, 'کار راکد', null, 'IN_PROGRESS');
-    await prisma.tasks.update({
-      where: { id: stalledTask.id },
-      data: { updated_at: new Date(NOON.getTime() - 3 * 3600_000) },
-    });
+    const stalledTask = await seedStalledTask(user.id, 'کار راکد', new Date(NOON.getTime() - 3 * 3600_000));
 
     // One sweep, one suggestion: the overdue task wins (oldest due first).
     await proactive.runOnce(NOON);

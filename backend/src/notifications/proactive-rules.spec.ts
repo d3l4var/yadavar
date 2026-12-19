@@ -8,6 +8,7 @@ import {
   isOverdue,
   isQuietHour,
   isStalled,
+  isSplittable,
   localHour,
   pickCandidate,
   PROACTIVE_DAILY_CAP,
@@ -134,5 +135,52 @@ describe('buildProactiveNotification', () => {
 
   it('has an English variant', () => {
     expect(buildProactiveNotification('OVERDUE_TASK', task(), false).title).toContain('خرید نان');
+  });
+
+  it('a split suggestion says how many steps the plan carries (A3.3)', () => {
+    const split = buildProactiveNotification('STALLED_TASK', task({ status: 'IN_PROGRESS' }), true, 4);
+    expect(split.title).toContain('تقسیم به 4 گام کوچک');
+    expect(split.body).toContain('گام‌های کوچک');
+    const english = buildProactiveNotification('STALLED_TASK', task({ status: 'IN_PROGRESS' }), false, 4);
+    expect(english.title).toContain('split into 4 small steps');
+  });
+
+  it('the READY variant stays the default when no step count is given', () => {
+    const plain = buildProactiveNotification('STALLED_TASK', task({ status: 'IN_PROGRESS' }), true, null);
+    expect(plain.title).not.toContain('تقسیم');
+  });
+});
+
+describe('isSplittable (A3.3)', () => {
+  const stalled = (overrides: Partial<ProactiveTask> = {}) =>
+    task({
+      status: 'IN_PROGRESS',
+      updated_at: new Date(now.getTime() - 3 * 3600_000),
+      estimated_duration_minutes: 120,
+      subtask_count: 0,
+      ...overrides,
+    });
+
+  it('a stalled task with no sub-tasks and an estimate of 30+ minutes is splittable', () => {
+    expect(isSplittable(stalled(), now)).toBe(true);
+    expect(isSplittable(stalled({ estimated_duration_minutes: 30 }), now)).toBe(true);
+  });
+
+  it('condition 1 — a task that is not stalled is not splittable', () => {
+    expect(isSplittable(stalled({ updated_at: now }), now)).toBe(false);
+    expect(isSplittable(stalled({ status: 'READY' }), now)).toBe(false);
+  });
+
+  it('condition 2 — a task that already has a live sub-task is not splittable', () => {
+    expect(isSplittable(stalled({ subtask_count: 1 }), now)).toBe(false);
+  });
+
+  it('condition 3 — a task without an estimate is not splittable', () => {
+    expect(isSplittable(stalled({ estimated_duration_minutes: null }), now)).toBe(false);
+    expect(isSplittable(stalled({ estimated_duration_minutes: undefined }), now)).toBe(false);
+  });
+
+  it('condition 4 — an estimate under 30 minutes is not splittable', () => {
+    expect(isSplittable(stalled({ estimated_duration_minutes: 29 }), now)).toBe(false);
   });
 });

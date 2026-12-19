@@ -27,6 +27,7 @@ import { PLAN_TTL_MINUTES, messageDigest } from '../agent/plans/plan-contract';
 import {
   buildProactivePlanBody,
   proactivePlanDigest,
+  splitSteps,
   PROACTIVE_INTENT,
 } from './proactive-plan-templates';
 import {
@@ -116,10 +117,30 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: [{ due_date: 'asc' }, { updated_at: 'asc' }],
       take: 20,
-      select: { id: true, title: true, status: true, due_date: true, updated_at: true },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        due_date: true,
+        updated_at: true,
+        // A3.3 — SPLIT eligibility is decided in the same query (spec risk:
+        // filtering in memory would let a big task fall back to READY).
+        estimated_duration_minutes: true,
+        _count: { select: { other_tasks: { where: { deleted_at: null } } } },
+      },
     });
 
-    const candidates = rankCandidates(rows as ProactiveTask[], now);
+    const tasks: ProactiveTask[] = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      due_date: row.due_date,
+      updated_at: row.updated_at,
+      estimated_duration_minutes: row.estimated_duration_minutes,
+      subtask_count: row._count.other_tasks,
+    }));
+
+    const candidates = rankCandidates(tasks, now);
     if (candidates.length === 0) return false;
 
     for (const candidate of candidates) {
@@ -151,7 +172,9 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
-      const message = buildProactiveNotification(candidate.rule, candidate.task);
+      // A3.3 — a splittable stalled task says how many steps its plan carries.
+      const steps = candidate.rule === 'STALLED_TASK' ? splitSteps(candidate.task, now) : null;
+      const message = buildProactiveNotification(candidate.rule, candidate.task, true, steps?.length ?? null);
 
       // A3.2 — the suggestion carries its own plan (spec D5): built here,
       // before the notification exists, so the two land in one transaction.

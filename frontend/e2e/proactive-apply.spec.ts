@@ -122,6 +122,11 @@ test.describe('A3.2 — the bell applies a suggestion', () => {
     }
     expect(sawApply, 'the sweep should produce a suggestion within ~30s').toBe(true);
 
+    // A3.3 — the bell shows the plan's steps before the click, so the user
+    // approves what the plan will do, not only a title.
+    await expect(page.getByTestId('notification-plan')).toBeVisible();
+    await expect(page.getByTestId('notification-plan-step').first()).toBeVisible();
+
     await page.getByTestId('notification-apply').click();
     // The undo button appears as soon as the refetched row reports COMPLETED —
     // then the API, not the panel, is the contract.
@@ -142,12 +147,22 @@ test.describe('A3.2 — the bell applies a suggestion', () => {
     await expect(page.getByTestId('notification-undo')).toBeVisible();
     await page.getByTestId('notification-undo').click();
 
-    const afterUndo = await request.get(`${API}/tasks/${task.id}`, {
-      headers: { authorization: `Bearer ${current.token}` },
-    });
-    const restoredBody: unknown = await afterUndo.json();
-    const restored = ((restoredBody as { data?: { due_date: string } }).data ?? restoredBody) as { due_date: string };
-    expect(restored.due_date).toBe(task.due_date);
+    // The click starts the undo request; poll the API until it lands instead of
+    // reading once and racing the request (the panel's own refetch is the signal
+    // the user sees, not something this test can await directly).
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`${API}/tasks/${task.id}`, {
+            headers: { authorization: `Bearer ${current.token}` },
+          });
+          const body: unknown = await res.json();
+          const parsed = ((body as { data?: { due_date: string } }).data ?? body) as { due_date: string };
+          return parsed.due_date;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(task.due_date);
 
     // Decided means decided: the suggestion never re-offers.
     await expect(page.getByTestId('notification-apply')).toHaveCount(0);

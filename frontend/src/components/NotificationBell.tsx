@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Bell, Check, Undo2, X, Zap } from 'lucide-react';
 import clsx from 'clsx';
@@ -75,6 +75,29 @@ interface UndoResult {
   status: string;
 }
 
+/** A3.3 — GET /agent/plans/:id, only the steps the card renders. */
+interface PlanStep {
+  tool: string;
+  input?: Record<string, unknown>;
+  why?: string;
+}
+interface PlanDetail {
+  id: string;
+  status: string;
+  plan: { steps: PlanStep[] };
+}
+
+/** The human line for one plan step: its title when it has one, else its why. */
+function stepLine(step: PlanStep): { title: string; minutes: number | null } {
+  const input = step.input ?? {};
+  const rawTitle = input.title;
+  const rawMinutes = input.estimated_duration_minutes;
+  return {
+    title: typeof rawTitle === 'string' ? rawTitle : (step.why ?? step.tool),
+    minutes: typeof rawMinutes === 'number' ? rawMinutes : null,
+  };
+}
+
 interface Notification {
   id: string;
   notification_type: 'TIME_BASED' | 'PREPARATION_BASED' | 'CONTEXT_BASED' | 'RECOVERY_BASED';
@@ -104,8 +127,33 @@ export function NotificationBell() {
 
   const items = delivered.data ?? [];
 
+  // A3.3 — a suggestion's plan may carry several steps (SPLIT). The bell asks
+  // the plan endpoint for the steps of PENDING suggestions so the user sees
+  // what they are approving, not only a count in the title.
+  const pendingPlanIds = items
+    .filter((item) => item.agent_plan_id && item.plan_status === 'PENDING')
+    .map((item) => item.agent_plan_id as string);
+  const planQueries = useQueries({
+    queries: pendingPlanIds.map((planId) => ({
+      queryKey: ['agent-plan', planId],
+      queryFn: () => get<PlanDetail>(`/agent/plans/${planId}`),
+      enabled: open,
+    })),
+  });
+  const plansById: Record<string, PlanDetail | undefined> = {};
+  pendingPlanIds.forEach((planId, index) => {
+    plansById[planId] = planQueries[index]?.data;
+  });
+  // The toast after apply/undo needs the step count of the plan that was acted
+  // on; a ref keeps the mutation callback reading the latest fetched value.
+  const stepCountsRef = useRef<Record<string, number>>({});
+  stepCountsRef.current = Object.fromEntries(
+    Object.entries(plansById).map(([planId, detail]) => [planId, detail?.plan.steps.length ?? 0]),
+  );
+
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['agent-plan'] });
   };
 
   const markRead = useMutation({
@@ -133,7 +181,10 @@ export function NotificationBell() {
           return next;
         });
       }
-      notify(t('notifications.appliedToast'), 'success');
+      notify(
+        (stepCountsRef.current[planId] ?? 0) > 1 ? t('notifications.splitAppliedToast') : t('notifications.appliedToast'),
+        'success',
+      );
       invalidate();
     },
     onError: (error) => {
@@ -158,7 +209,10 @@ export function NotificationBell() {
         writeUndoTokens(next);
         return next;
       });
-      notify(t('notifications.undoneToast'), 'success');
+      notify(
+        (stepCountsRef.current[input.planId] ?? 0) > 1 ? t('notifications.splitUndoneToast') : t('notifications.undoneToast'),
+        'success',
+      );
       invalidate();
     },
     onError: (error) => notify(errorMessage(error), 'error'),
@@ -204,6 +258,42 @@ export function NotificationBell() {
                 <li key={item.id} className="rounded-xl p-2 hover:bg-ink-50" data-testid="notification-item">
                   <p className="text-xs font-medium text-ink-800">{item.title}</p>
                   <p className="mt-0.5 text-[11px] leading-5 text-ink-500">{item.body}</p>
+                  {item.agent_plan_id &&
+                    item.plan_status === 'PENDING' &&
+                    (() => {
+                      const detail = plansById[item.agent_plan_id as string];
+                      const steps = detail?.plan.steps ?? [];
+                      if (steps.length === 0) return null;
+                      return (
+                        <div
+                          className="mt-1 rounded-lg border border-ink-200 bg-ink-50 p-1.5"
+                          data-testid="notification-plan"
+                        >
+                          <p className="text-[10px] font-semibold text-ink-600">
+                            {t('notifications.planSteps', { count: steps.length })}
+                          </p>
+                          <ul className="mt-0.5 space-y-0.5">
+                            {steps.map((step, index) => {
+                              const line = stepLine(step);
+                              return (
+                                <li
+                                  key={index}
+                                  className="flex items-start gap-1 text-[10px] leading-4 text-ink-600"
+                                  data-testid="notification-plan-step"
+                                >
+                                  <span className="min-w-0 flex-1">{line.title}</span>
+                                  {line.minutes != null && (
+                                    <span className="shrink-0 text-ink-400" dir="ltr">
+                                      {t('notifications.stepMinutes', { count: line.minutes })}
+                                    </span>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      );
+                    })()}
                   <div className="mt-1 flex items-center gap-1">
                     {item.agent_plan_id && item.plan_status === 'PENDING' && (
                       <button

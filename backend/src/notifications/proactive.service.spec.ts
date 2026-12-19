@@ -24,7 +24,11 @@ class FakePrisma {
     this.userQuery = args;
     return this.userRows;
   });
-  tasksFindMany = jest.fn(async () => this.taskRows);
+  // A3.3 — the service reads `_count.other_tasks` (live sub-tasks) from the
+  // same query; a row seeded without it means "no sub-tasks".
+  tasksFindMany = jest.fn(async () =>
+    this.taskRows.map((row) => ({ ...row, _count: (row._count as unknown) ?? { other_tasks: 0 } })),
+  );
   notificationsCount = jest.fn(async (args: { where: Record<string, unknown> }) => {
     const where = args.where;
     return this.notificationRows.filter((n) => {
@@ -156,6 +160,59 @@ describe('ProactiveService', () => {
         metadata: expect.objectContaining({ plan_id: plan.id }),
       }),
     );
+  });
+
+  it('A3.3 — a stalled task with no sub-tasks and an estimate becomes a multi-step split plan', async () => {
+    prisma.taskRows = [
+      {
+        id: 'task-split',
+        title: 'نوشتن گزارش',
+        status: 'IN_PROGRESS',
+        due_date: null,
+        updated_at: new Date(now.getTime() - 3 * 3600_000),
+        estimated_duration_minutes: 120,
+        _count: { other_tasks: 0 },
+      },
+    ];
+
+    const result = await service.runOnce(now);
+    expect(result.emitted).toBe(1);
+
+    const plan = prisma.planRows[0] as {
+      plan: { steps: Array<{ tool: string; input: Record<string, unknown> }> };
+    };
+    expect(plan.plan.steps.length).toBeGreaterThanOrEqual(3);
+    expect(plan.plan.steps.length).toBeLessThanOrEqual(5);
+    for (const step of plan.plan.steps) {
+      expect(step.tool).toBe('tasks.create');
+      expect(step.input.parent_task_id).toBe('task-split');
+      expect(step.input).not.toHaveProperty('due_date');
+    }
+    // The notification says how many steps the plan carries.
+    expect(prisma.notificationRows[0].title).toContain(`تقسیم به ${plan.plan.steps.length} گام کوچک`);
+  });
+
+  it('A3.3 — a stalled task that already has a sub-task keeps the one-step READY plan', async () => {
+    prisma.taskRows = [
+      {
+        id: 'task-has-sub',
+        title: 'نوشتن گزارش',
+        status: 'IN_PROGRESS',
+        due_date: null,
+        updated_at: new Date(now.getTime() - 3 * 3600_000),
+        estimated_duration_minutes: 120,
+        _count: { other_tasks: 1 },
+      },
+    ];
+
+    const result = await service.runOnce(now);
+    expect(result.emitted).toBe(1);
+    const plan = prisma.planRows[0] as {
+      plan: { steps: Array<{ tool: string; input: Record<string, unknown> }> };
+    };
+    expect(plan.plan.steps).toHaveLength(1);
+    expect(plan.plan.steps[0].input).toEqual({ task_id: 'task-has-sub', status: 'READY' });
+    expect(prisma.notificationRows[0].title).not.toContain('تقسیم');
   });
 
   it('does not emit twice for the same task inside the dedupe window', async () => {

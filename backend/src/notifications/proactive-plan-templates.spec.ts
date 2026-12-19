@@ -2,9 +2,10 @@ import {
   buildProactivePlanBody,
   endOfLocalDay,
   proactivePlanDigest,
+  splitSteps,
   PROACTIVE_INTENT,
 } from './proactive-plan-templates';
-import type { ProactiveCandidate } from './proactive-rules';
+import type { ProactiveCandidate, ProactiveTask } from './proactive-rules';
 
 const NOON = new Date('2026-12-19T08:30:00Z'); // 12:00 in Asia/Tehran
 
@@ -89,6 +90,90 @@ describe('A3.2 — proactive plan templates', () => {
       expect(proactivePlanDigest('OVERDUE_TASK', 't1')).not.toBe(proactivePlanDigest('STALLED_TASK', 't1'));
       expect(proactivePlanDigest('OVERDUE_TASK', 't1')).not.toBe(proactivePlanDigest('OVERDUE_TASK', 't2'));
       expect(PROACTIVE_INTENT).toBe('PROACTIVE_SUGGEST');
+    });
+  });
+
+  describe('A3.3 — the SPLIT template', () => {
+    const stalledTask = (overrides: Partial<ProactiveTask> = {}): ProactiveTask => ({
+      id: '3f2a1b9c-3333-4333-8333-333333333333',
+      title: 'نوشتن گزارش',
+      status: 'IN_PROGRESS',
+      due_date: null,
+      updated_at: new Date(NOON.getTime() - 3 * 3600_000),
+      estimated_duration_minutes: 120,
+      subtask_count: 0,
+      ...overrides,
+    });
+    const splitCandidate = (overrides: Partial<ProactiveTask> = {}): ProactiveCandidate => ({
+      rule: 'STALLED_TASK',
+      task: stalledTask(overrides),
+    });
+
+    it('splitSteps returns null unless all four eligibility conditions hold', () => {
+      expect(splitSteps(stalledTask(), NOON)).not.toBeNull();
+      expect(splitSteps(stalledTask({ updated_at: NOON }), NOON)).toBeNull();
+      expect(splitSteps(stalledTask({ subtask_count: 2 }), NOON)).toBeNull();
+      expect(splitSteps(stalledTask({ estimated_duration_minutes: null }), NOON)).toBeNull();
+      expect(splitSteps(stalledTask({ estimated_duration_minutes: 20 }), NOON)).toBeNull();
+    });
+
+    it('caps the plan at five steps and keeps the first physical step under 15 minutes', () => {
+      const steps = splitSteps(stalledTask({ estimated_duration_minutes: 240 }), NOON)!;
+      expect(steps).toHaveLength(5);
+      expect(steps[0].title).toContain('گام اول');
+      expect(steps[0].estimated_duration_minutes).toBeLessThan(15);
+      for (const step of steps) expect(step.estimated_duration_minutes).toBeLessThanOrEqual(90);
+    });
+
+    it('a splittable stalled task becomes a multi-step tasks.create plan with real input', () => {
+      const body = buildProactivePlanBody(splitCandidate(), NOON, 'Asia/Tehran');
+      expect(body.steps.length).toBeGreaterThanOrEqual(3);
+      expect(body.steps.length).toBeLessThanOrEqual(5);
+      for (const step of body.steps) {
+        expect(step.tool).toBe('tasks.create');
+        expect(step.kind).toBe('write');
+        expect(step.needs_data).toBe(true);
+        expect(step.input).toMatchObject({
+          parent_task_id: '3f2a1b9c-3333-4333-8333-333333333333',
+          parent_task_title: 'نوشتن گزارش',
+        });
+        expect(typeof step.input!.title).toBe('string');
+        expect(typeof step.input!.estimated_duration_minutes).toBe('number');
+        // Sub-tasks are a skeleton; the due date is the user's own decision.
+        expect(step.input).not.toHaveProperty('due_date');
+        expect(step.why.length).toBeGreaterThan(2);
+        expect(step.why.length).toBeLessThanOrEqual(300);
+      }
+    });
+
+    it('a stalled task that fails eligibility keeps the READY template', () => {
+      const body = buildProactivePlanBody(splitCandidate({ subtask_count: 1 }), NOON, 'Asia/Tehran');
+      expect(body.steps).toHaveLength(1);
+      expect(body.steps[0].tool).toBe('tasks.update');
+      expect(body.steps[0].input).toEqual({
+        task_id: '3f2a1b9c-3333-4333-8333-333333333333',
+        status: 'READY',
+      });
+    });
+
+    it('a long parent title cannot produce a step the tool would refuse', () => {
+      const longTitle = 'ب'.repeat(200);
+      const body = buildProactivePlanBody(splitCandidate({ title: longTitle }), NOON, 'Asia/Tehran');
+      for (const step of body.steps) {
+        expect((step.input!.title as string).length).toBeLessThanOrEqual(200);
+        expect(step.why.length).toBeLessThanOrEqual(300);
+      }
+    });
+
+    it('the overdue template is untouched by the split branch', () => {
+      const overdueSplitLike: ProactiveCandidate = {
+        rule: 'OVERDUE_TASK',
+        task: stalledTask({ due_date: new Date(NOON.getTime() - 3600_000), status: 'READY' }),
+      };
+      const body = buildProactivePlanBody(overdueSplitLike, NOON, 'Asia/Tehran');
+      expect(body.steps).toHaveLength(1);
+      expect(body.steps[0].tool).toBe('tasks.update');
+      expect(body.steps[0].input).toHaveProperty('due_date');
     });
   });
 });

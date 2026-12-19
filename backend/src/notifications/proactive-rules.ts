@@ -29,6 +29,10 @@ export interface ProactiveTask {
   status: string;
   due_date: Date | null;
   updated_at: Date;
+  /** A3.3 — needed to decide whether a stalled task is worth splitting. */
+  estimated_duration_minutes?: number | null;
+  /** A3.3 — live (not soft-deleted) sub-tasks already under this task. */
+  subtask_count?: number;
 }
 
 export interface ProactiveCandidate {
@@ -68,6 +72,22 @@ export function isOverdue(task: ProactiveTask, now: Date): boolean {
     task.due_date.getTime() < now.getTime() &&
     !CLOSED_STATUSES.has(task.status)
   );
+}
+
+/** A3.3 — a stalled task is only worth splitting when it is a real chunk. */
+export const SPLIT_MIN_ESTIMATE_MINUTES = 30;
+
+/**
+ * A3.3 — the SPLIT eligibility (spec D2), four conditions that must all hold:
+ * the task is stalled (IN_PROGRESS for over 90 minutes), it has no live
+ * sub-tasks yet, it has an estimate, and that estimate is at least 30 minutes.
+ * Anything else keeps the READY template — SPLIT is the conservative branch.
+ */
+export function isSplittable(task: ProactiveTask, now: Date): boolean {
+  if (!isStalled(task, now)) return false;
+  if ((task.subtask_count ?? 0) > 0) return false;
+  const estimate = task.estimated_duration_minutes;
+  return typeof estimate === 'number' && estimate >= SPLIT_MIN_ESTIMATE_MINUTES;
 }
 
 export function isStalled(task: ProactiveTask, now: Date): boolean {
@@ -118,7 +138,22 @@ export function buildProactiveNotification(
   rule: ProactiveRule,
   task: ProactiveTask,
   persian = true,
+  splitSteps?: number | null,
 ): { title: string; body: string } {
+  // A3.3 — the split variant of STALLED says how many steps the plan carries;
+  // the user approves a number they can see, not a vague "break it down".
+  if (rule === 'STALLED_TASK' && splitSteps && splitSteps > 0) {
+    if (persian) {
+      return {
+        title: `کار «${task.title}» نیمه‌کاره مانده — تقسیم به ${splitSteps} گام کوچک`,
+        body: 'بیش از ۹۰ دقیقه است که این کار در حال انجام است. با یک کلیک به گام‌های کوچک تقسیمش کن.',
+      };
+    }
+    return {
+      title: `Task "${task.title}" has been in progress for a while — split into ${splitSteps} small steps`,
+      body: 'It has been in progress for over 90 minutes. Split it into small steps with one click.',
+    };
+  }
   if (persian) {
     if (rule === 'OVERDUE_TASK') {
       return {

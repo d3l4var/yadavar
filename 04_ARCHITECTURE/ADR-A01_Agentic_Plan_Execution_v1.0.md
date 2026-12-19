@@ -166,6 +166,32 @@ step را با `{}` صدا می‌زد؛ در نتیجه هر write step با ا
 می‌ماند؛ `input` فقط در ردیف plan خودِ کاربر ذخیره می‌شود و اگر نباشد step با `{}`
 اجرا می‌شود و صادقانه FAILED می‌خورد (هیچ مقداری حدس زده نمی‌شود).
 
+### ۳.۲.۲ اصلاح — ابزار `tasks.create` نسخهٔ ۲ (A3.3)
+
+قالب SPLIT قاعدهٔ STALLED (مشخصات `12_IMPLEMENTATION/A3.3_Split_Rule_Specification_v1.0.md`)
+گام‌های تقسیم را با همان ابزار `tasks.create` می‌سازد، پس این ابزار دو فیلد اختیاری
+گرفت و نسخه‌اش `2` شد. `onModuleInit` هر دو نسخه را ثبت می‌کند (v1 کنار v2) تا
+پیشنهاد تعاملیِ pinned به نسخهٔ ۱ که پیش از deploy ساخته شده و در TTL ۱۵ دقیقه‌ای
+خود تأیید می‌شود، با `TOOL_VERSION_MISMATCH` نشکند؛ `resolve` بدون نسخه همیشه
+جدیدترین (v2) را می‌دهد.
+
+```ts
+{
+  title: string,                          // لازم
+  due_date?: string,                      // ISO
+  user_priority?: 'LOW'|'MEDIUM'|'HIGH',
+  parent_task_id?: uuid,                  // A3.3 — گام زیر یک کار والد
+  estimated_duration_minutes?: number,    // A3.3 — ۵ تا ۴۸۰ دقیقه
+  parent_task_title?: string              // نمایشی؛ handler نادیده می‌گیرد (الگوی task_title)
+}
+```
+
+- `summarize` برای گام: «ساخت گام «{{title}}» ({{minutes}} دقیقه) زیر کار {{parent}}» —
+  جملهٔ تأیید باید والد و طول گام را با هم نام ببرد.
+- گام‌های SPLIT `due_date` ندارند؛ اسکلت‌اند و سررسیدشان تصمیم خود کاربر است.
+- undo معکوسِ create همان delete است (`tasks.create → tasks.delete` در `plan-undo.ts`)،
+  پس حذف نرم گام‌ها به ترتیب معکوس انجام می‌شود و والد هرگز نوشته یا حذف نمی‌شود.
+
 ### ۳.۳ رمزنگاری
 
 اگر retention پیام کاربر لازم باشد (مثلاً برای ۳۰ دقیقه)، `message` با `NOTES_ENCRYPTION_KEY` (همان کلید note‌ها) رمزنگاری می‌شود. ولی ترجیح ما: **عدم ذخیرهٔ پیام کاربر**، فقط digest (SHA-256) برای dedup.

@@ -32,7 +32,9 @@ export function executionReadiness(t: ScoringInput, now: Date = new Date()): num
 
 /**
  * Smart Breakdown proposal (F03, rule-based):
- * first step < 15 minutes, each step < 90 minutes, 3-7 steps total.
+ * first step < 15 minutes, each step < 90 minutes; the function returns 4-7
+ * steps (1 first step + 2-5 parts + 1 review) and the A3.3 plan contract
+ * slices the list to 5.
  */
 export function proposeSubtasks(title: string, totalMinutes: number): Array<{ title: string; estimated_duration_minutes: number }> {
   const first = Math.max(5, Math.min(14, Math.round(totalMinutes * 0.15)));

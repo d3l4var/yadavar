@@ -125,14 +125,42 @@ const noteLabel = (input: { note_id: string; note_title?: string }): string =>
  * inside the factory forces the return type to fall back to `z.ZodTypeAny`, which
  * erases the handler's `input` to `unknown`.
  */
-const CREATE_INPUT = z
+/**
+ * tasks.create v1 — the shape shipped before A3.3. Kept registered so a
+ * proposal pinned to version 1 (an interactive proposal approved within its
+ * 15-minute TTL across a deploy) still resolves instead of failing with
+ * TOOL_VERSION_MISMATCH. New callers always get v2 (the registry resolves the
+ * newest version by default).
+ */
+const CREATE_INPUT_V1 = z
   .object({
     title: z.string().trim().min(1).max(200),
     due_date: z.string().datetime().optional(),
     user_priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
   })
   .strict();
-const CREATE_OUTPUT = z.object({ id: z.string(), title: z.string(), status: z.string() });
+const CREATE_OUTPUT_V1 = z.object({ id: z.string(), title: z.string(), status: z.string() });
+
+const CREATE_INPUT = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    due_date: z.string().datetime().optional(),
+    user_priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+    // A3.3 — a sub-task is a task with a parent; the SPLIT template creates
+    // its steps through this same tool, so the fields are first-class here
+    // instead of a second create tool.
+    parent_task_id: z.string().uuid().optional(),
+    estimated_duration_minutes: z.number().int().min(5).max(480).optional(),
+    /** Display-only: names the parent in the approval sentence; handler ignores it. */
+    parent_task_title: z.string().max(200).optional(),
+  })
+  .strict();
+const CREATE_OUTPUT = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.string(),
+  parent_task_id: z.string().nullable().optional(),
+});
 const COMPLETE_INPUT = z.object({ task_id: z.string().uuid(), task_title: z.string().max(200).optional() }).strict();
 const COMPLETE_OUTPUT = z.object({
   id: z.string(),
@@ -199,6 +227,9 @@ export class AgentWriteToolsService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    // A3.3 — tasks.create v1 stays registered beside v2: a proposal pinned to
+    // version 1 before the deploy must still resolve when the user approves it.
+    this.registry.register(this.tasksCreateV1() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.tasksCreate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.tasksComplete() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
     this.registry.register(this.tasksUpdate() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
@@ -216,18 +247,58 @@ export class AgentWriteToolsService implements OnModuleInit {
     this.registry.register(this.planningRecovery() as unknown as ToolDefinition<z.ZodTypeAny, z.ZodTypeAny>);
   }
 
-  private tasksCreate(): WriteToolDefinition<typeof CREATE_INPUT, typeof CREATE_OUTPUT> {
+  /**
+   * tasks.create v1 — retired shape, kept so pinned proposals still resolve.
+   * It accepts exactly the pre-A3.3 fields; a v1 proposal never carries a
+   * parent, and a caller that tries gets a validation error, not a silent
+   * drop (the schema is `.strict()`).
+   */
+  private tasksCreateV1(): WriteToolDefinition<typeof CREATE_INPUT_V1, typeof CREATE_OUTPUT_V1> {
     return {
       name: 'tasks.create',
       version: 1,
       kind: 'write',
       description: 'Propose a new task. The user approves before it is created.',
       scopes: ['tasks.write'],
+      input: CREATE_INPUT_V1,
+      output: CREATE_OUTPUT_V1,
+      summarize: (input) => {
+        const due = formatDate(input.due_date);
+        const priority = input.user_priority ? ` (${input.user_priority})` : '';
+        return due ? `ساخت کار «${input.title}»${priority} با سررسید ${due}` : `ساخت کار «${input.title}»${priority}`;
+      },
+      handler: async (input, ctx) => {
+        const created = await this.tasks.create(ctx.userId, {
+          title: input.title,
+          ...(input.due_date ? { due_date: new Date(input.due_date) } : {}),
+          ...(input.user_priority ? { user_priority: input.user_priority } : {}),
+        });
+        const task = created as { id: string; title: string; status: string };
+        return { id: task.id, title: task.title, status: task.status };
+      },
+    };
+  }
+
+  private tasksCreate(): WriteToolDefinition<typeof CREATE_INPUT, typeof CREATE_OUTPUT> {
+    return {
+      name: 'tasks.create',
+      version: 2,
+      kind: 'write',
+      description:
+        'Propose a new task, or a sub-task under an existing parent. The user approves before it is created.',
+      scopes: ['tasks.write'],
       input: CREATE_INPUT,
       output: CREATE_OUTPUT,
       summarize: (input) => {
         const due = formatDate(input.due_date);
         const priority = input.user_priority ? ` (${input.user_priority})` : '';
+        // A3.3 — a split step must name its parent and its length, or a
+        // five-step approval is a list of sentences nobody can judge.
+        if (input.parent_task_id) {
+          const parent = input.parent_task_title ?? input.parent_task_id;
+          const minutes = input.estimated_duration_minutes ? `${input.estimated_duration_minutes} دقیقه` : 'بدون مدت';
+          return `ساخت گام «${input.title}» (${minutes}) زیر کار ${parent}`;
+        }
         return due ? `ساخت کار «${input.title}»${priority} با سررسید ${due}` : `ساخت کار «${input.title}»${priority}`;
       },
       handler: async (input, ctx) => {
@@ -237,9 +308,18 @@ export class AgentWriteToolsService implements OnModuleInit {
           // speaks Date. Converting here keeps that difference in one place.
           ...(input.due_date ? { due_date: new Date(input.due_date) } : {}),
           ...(input.user_priority ? { user_priority: input.user_priority } : {}),
+          ...(input.parent_task_id ? { parent_task_id: input.parent_task_id } : {}),
+          ...(input.estimated_duration_minutes
+            ? { estimated_duration_minutes: input.estimated_duration_minutes }
+            : {}),
         });
-        const task = created as { id: string; title: string; status: string };
-        return { id: task.id, title: task.title, status: task.status };
+        const task = created as { id: string; title: string; status: string; parent_task_id?: string | null };
+        return {
+          id: task.id,
+          title: task.title,
+          status: task.status,
+          parent_task_id: task.parent_task_id ?? null,
+        };
       },
     };
   }

@@ -1000,6 +1000,10 @@ const en = {
     appliedToast: 'Applied — undo is right here if you change your mind.',
     undoneToast: 'Undone — nothing changed.',
     planExpiredToast: 'That offer had expired; a fresh suggestion will come.',
+    planSteps: 'Steps in this offer ({{count}})',
+    stepMinutes: '{{count}} min',
+    splitAppliedToast: 'Steps created — undo is right here if you change your mind.',
+    splitUndoneToast: 'Steps removed — the original task is untouched.',
     hint: 'Dismissing means "seen, not needed" — the row stays.',
   },
   agentHistory: {

@@ -19,7 +19,7 @@ export interface AiEvent {
   type: AiEventType;
   user_id: string;
   actor_type: 'DISCOVERY' | 'PLANNING' | 'AI_ENHANCEMENT' | 'EXTERNAL';
-  action: 'READ' | 'WRITE' | 'DENIED';
+  action: 'READ' | 'WRITE' | 'DENIED' | 'SUGGEST';
   target_entity: string;
   target_id?: string | null;
   reason?: string | null;

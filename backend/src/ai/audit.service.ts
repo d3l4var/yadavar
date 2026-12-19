@@ -18,7 +18,7 @@ import { AuditOutboxService } from './audit-outbox.service';
  *    a promise in a document.
  */
 
-export type AuditAction = 'READ' | 'WRITE' | 'DENIED';
+export type AuditAction = 'READ' | 'WRITE' | 'DENIED' | 'SUGGEST';
 export type AuditActor = 'DISCOVERY' | 'PLANNING' | 'AI_ENHANCEMENT' | 'EXTERNAL';
 
 export interface AuditEntry {

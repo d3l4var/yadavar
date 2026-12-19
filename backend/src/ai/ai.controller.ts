@@ -7,7 +7,11 @@ import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { scaled } from '../common/http/throttle';
 
-const SettingsSchema = z.object({ enabled: z.boolean() });
+const SettingsSchema = z
+  .object({ enabled: z.boolean().optional(), proactive: z.boolean().optional() })
+  .refine((value) => value.enabled !== undefined || value.proactive !== undefined, {
+    message: 'at least one of enabled or proactive is required',
+  });
 
 // P3.3 — one module per request: a partial map invites "which keys did I send?"
 const ModuleSchema = z.object({
@@ -34,8 +38,13 @@ export class AiController {
   }
 
   @Patch('ai/settings')
-  updateSettings(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(SettingsSchema)) body: { enabled: boolean }) {
-    return this.ai.setSettings(user.userId, body.enabled);
+  async updateSettings(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(SettingsSchema)) body: { enabled?: boolean; proactive?: boolean },
+  ) {
+    if (body.enabled !== undefined) await this.ai.setSettings(user.userId, body.enabled);
+    if (body.proactive !== undefined) await this.ai.setProactive(user.userId, body.proactive);
+    return this.ai.settings(user.userId);
   }
 
   /** P3.3 — per-module switches. */

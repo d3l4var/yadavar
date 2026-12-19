@@ -2242,9 +2242,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [enabled]
+              description: |
+                دست‌کم یکی از `enabled` یا `proactive`. `proactive` رضایت مستقل
+                پیشنهادهای بدون درخواست است (A3.1) و پیش‌فرضش خاموش است.
               properties:
                 enabled:
+                  type: boolean
+                proactive:
                   type: boolean
       responses:
         '200':
@@ -2253,6 +2257,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AiSettings'
+        '400':
+          description: بدنهٔ نامعتبر
   /notes/{id}/analyze:
     parameters:
       - $ref: '#/components/parameters/noteId'
@@ -5124,6 +5130,9 @@ components:
       properties:
         enabled:
           type: boolean
+        proactive:
+          type: boolean
+          description: A3.1 — رضایت پیشنهادهای بدون درخواست (پیش‌فرض خاموش)
         provider:
           type: string
           example: local-extractive

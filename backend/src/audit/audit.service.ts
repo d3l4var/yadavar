@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AiAuditService } from '../ai/audit.service';
 
 export type AiActorType = 'DISCOVERY' | 'PLANNING' | 'AI_ENHANCEMENT' | 'EXTERNAL';
-export type AiAuditAction = 'READ' | 'WRITE' | 'DENIED';
+export type AiAuditAction = 'READ' | 'WRITE' | 'DENIED' | 'SUGGEST';
 
 export interface AuditEntry {
   actorType: AiActorType;

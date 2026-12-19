@@ -35,13 +35,20 @@ export class AiService {
   async settings(userId: string) {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { preferences: true } });
     if (!user) throw AppError.notFound('User', userId);
-    const ai = ((user.preferences as Record<string, unknown> | null)?.ai ?? {}) as { enabled?: boolean; updated_at?: string };
+    const ai = ((user.preferences as Record<string, unknown> | null)?.ai ?? {}) as {
+      enabled?: boolean;
+      proactive?: boolean;
+      updated_at?: string;
+    };
     // PS1 — the settings view reports what the registry would actually pick, so
     // "which model sees my notes?" is answered by the catalogue and not by a
     // constant in this file. An empty catalogue falls back to the built-in name.
     const selected = await this.describeSelection();
     return {
       enabled: ai.enabled === true,
+      // A3.1 — its own switch: "may the app nudge me without being asked?" is
+      // a different question from "may AI read my notes?". Default off.
+      proactive: ai.proactive === true,
       // P3.3 — one switch per module, resolved over the defaults so the client
       // never has to know which keys exist.
       modules: resolveModules(ai),
@@ -56,10 +63,38 @@ export class AiService {
    * resurrect an old consent value.
    */
   async setSettings(userId: string, enabled: boolean) {
-    const value = { enabled, updated_at: new Date().toISOString() };
+    const now = new Date().toISOString();
+    // Merge into the existing `ai` object instead of replacing it: replacing
+    // wiped `modules` (P3.3) and `proactive` (A3.1) whenever the master switch
+    // was saved.
     await this.prisma.$executeRaw`
       UPDATE users
-         SET preferences = jsonb_set(coalesce(preferences, '{}'::jsonb), '{ai}', ${JSON.stringify(value)}::jsonb, true),
+         SET preferences = jsonb_set(
+               coalesce(preferences, '{}'::jsonb),
+               '{ai}',
+               coalesce(preferences -> 'ai', '{}'::jsonb) || jsonb_build_object('enabled', ${enabled}::boolean, 'updated_at', ${now}::text),
+               true
+             ),
+             updated_at = now()
+       WHERE id = ${userId}::uuid`;
+    return this.settings(userId);
+  }
+
+  /**
+   * A3.1 — proactive suggestions consent. `jsonb_set` on the single key so it
+   * cannot clobber `enabled`/`modules` written by a concurrent save.
+   */
+  async setProactive(userId: string, proactive: boolean) {
+    // `ai` may not exist yet; jsonb_set cannot create intermediate keys, so
+    // merge into coalesce(preferences -> 'ai', '{}') as setSettings does.
+    await this.prisma.$executeRaw`
+      UPDATE users
+         SET preferences = jsonb_set(
+               coalesce(preferences, '{}'::jsonb),
+               '{ai}',
+               coalesce(preferences -> 'ai', '{}'::jsonb) || jsonb_build_object('proactive', ${proactive}::boolean),
+               true
+             ),
              updated_at = now()
        WHERE id = ${userId}::uuid`;
     return this.settings(userId);

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Bell, Check, X } from 'lucide-react';
+import { Bell, Check, Undo2, X, Zap } from 'lucide-react';
 import clsx from 'clsx';
-import { errorMessage, get, patch, post } from '../lib/api';
+import { ApiError, errorMessage, get, patch, post } from '../lib/api';
 import { useToast } from './ui';
 
 /**
@@ -17,7 +17,63 @@ import { useToast } from './ui';
  * because showing a reminder before its time teaches the user to ignore the bell.
  * Dismissing is not deleting: the row stays with status DISMISSED, so "I saw it and said
  * no" remains distinguishable from "it never arrived".
+ *
+ * A3.2 — a suggestion is no longer only a sentence. Rows the sweep created carry
+ * `agent_plan_id`, and `plan_status` (D7) is the server's own word on what that plan is
+ * doing right now, so the bell never offers a dead button: PENDING gets one click —
+ * «اعمال» — through the same atomic approve endpoint the assistant's cards use (AX-2);
+ * COMPLETED with a token gets «بازگردانی» (AX-3 undo); EXPIRED gets the truth instead of
+ * a button. Nothing runs on the user's behalf: the click IS the approval, and undo is
+ * one click away. The undo token lives in localStorage keyed by plan id, so "take it
+ * back" survives a reload; once a plan is decided, the suggestion never re-offers.
  */
+
+const UNDO_TOKENS_KEY = 'yadavar-undo-tokens';
+
+function readUndoTokens(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(UNDO_TOKENS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const entries = Object.entries(parsed as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    );
+    return Object.fromEntries(entries);
+  } catch {
+    return {};
+  }
+}
+
+function writeUndoTokens(tokens: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(UNDO_TOKENS_KEY, JSON.stringify(tokens));
+  } catch {
+    // Storage blocked or full: undo stays alive for this session only.
+  }
+}
+
+/** The claim the approve endpoint judges a plan against is the real clock; an
+ *  expired plan comes back as a conflict carrying its true state (spec D8). */
+function isExpiredConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.details as { status?: string } | null | undefined)?.status === 'EXPIRED'
+  );
+}
+
+/** What POST /agent/plans/:id/approve returns (AX-2/AX-3). */
+interface ApproveResult {
+  plan_id: string;
+  status: string;
+  undo_token: string | null;
+}
+
+/** What POST /agent/plans/:id/undo returns (AX-3). */
+interface UndoResult {
+  plan_id: string;
+  status: string;
+}
 
 interface Notification {
   id: string;
@@ -26,6 +82,10 @@ interface Notification {
   body: string;
   status: 'PENDING' | 'SENT' | 'READ' | 'DISMISSED';
   scheduled_at: string;
+  /** A3.2 — present only on rows the sweep created with a plan. */
+  agent_plan_id?: string | null;
+  /** D7 — the live state of the linked plan; null on plain rows. */
+  plan_status?: 'PENDING' | 'EXECUTING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'EXPIRED' | 'UNDONE' | null;
 }
 
 export function NotificationBell() {
@@ -33,6 +93,7 @@ export function NotificationBell() {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [open, setOpen] = useState(false);
+  const [undoTokens, setUndoTokens] = useState<Record<string, string>>(readUndoTokens);
 
   const delivered = useQuery({
     queryKey: ['notifications', 'SENT'],
@@ -56,6 +117,50 @@ export function NotificationBell() {
   const dismiss = useMutation({
     mutationFn: (id: string) => post<Notification>(`/notifications/${id}/dismiss`, {}),
     onSuccess: invalidate,
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // A3.2 — one click applies the suggestion through the plan it carries. The
+  // approval is the user's own; nothing was executed without it (ADR-A01 §13).
+  const applyPlan = useMutation({
+    mutationFn: (planId: string) => post<ApproveResult>(`/agent/plans/${planId}/approve`, {}),
+    onSuccess: (result, planId) => {
+      const token = result.undo_token;
+      if (token) {
+        setUndoTokens((prev) => {
+          const next = { ...prev, [planId]: token };
+          writeUndoTokens(next);
+          return next;
+        });
+      }
+      notify(t('notifications.appliedToast'), 'success');
+      invalidate();
+    },
+    onError: (error) => {
+      // The plan expired while the panel was open: say so plainly and let the
+      // refetch turn the dead button into the truth it now is.
+      if (isExpiredConflict(error)) {
+        notify(t('notifications.planExpiredToast'), 'error');
+        invalidate();
+      } else {
+        notify(errorMessage(error), 'error');
+      }
+    },
+  });
+
+  const undoPlan = useMutation({
+    mutationFn: (input: { planId: string; token: string }) =>
+      post<UndoResult>(`/agent/plans/${input.planId}/undo`, { undo_token: input.token }),
+    onSuccess: (_result, input) => {
+      setUndoTokens((prev) => {
+        const next = { ...prev };
+        delete next[input.planId];
+        writeUndoTokens(next);
+        return next;
+      });
+      notify(t('notifications.undoneToast'), 'success');
+      invalidate();
+    },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
@@ -100,6 +205,41 @@ export function NotificationBell() {
                   <p className="text-xs font-medium text-ink-800">{item.title}</p>
                   <p className="mt-0.5 text-[11px] leading-5 text-ink-500">{item.body}</p>
                   <div className="mt-1 flex items-center gap-1">
+                    {item.agent_plan_id && item.plan_status === 'PENDING' && (
+                      <button
+                        type="button"
+                        className="btn-soft px-2 py-0.5 text-[10px]"
+                        onClick={() => applyPlan.mutate(item.agent_plan_id as string)}
+                        disabled={applyPlan.isPending}
+                        data-testid="notification-apply"
+                      >
+                        <Zap size={11} /> {t('notifications.apply')}
+                      </button>
+                    )}
+                    {item.agent_plan_id && item.plan_status === 'EXPIRED' && (
+                      <span
+                        className="chip bg-ink-100 text-ink-500"
+                        data-testid="notification-plan-expired"
+                      >
+                        {t('notifications.planExpired')}
+                      </span>
+                    )}
+                    {item.agent_plan_id && undoTokens[item.agent_plan_id] && (
+                      <button
+                        type="button"
+                        className="btn-ghost px-1.5 py-0.5 text-[10px]"
+                        onClick={() =>
+                          undoPlan.mutate({
+                            planId: item.agent_plan_id as string,
+                            token: undoTokens[item.agent_plan_id as string],
+                          })
+                        }
+                        disabled={undoPlan.isPending}
+                        data-testid="notification-undo"
+                      >
+                        <Undo2 size={11} /> {t('notifications.undo')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-ghost px-1.5 py-0.5 text-[10px]"

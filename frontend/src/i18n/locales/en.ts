@@ -994,6 +994,12 @@ const en = {
     empty: 'Nothing due right now.',
     markRead: 'Read',
     dismiss: 'Dismiss',
+    apply: 'Apply',
+    undo: 'Undo',
+    planExpired: 'Expired',
+    appliedToast: 'Applied — undo is right here if you change your mind.',
+    undoneToast: 'Undone — nothing changed.',
+    planExpiredToast: 'That offer had expired; a fresh suggestion will come.',
     hint: 'Dismissing means "seen, not needed" — the row stays.',
   },
   agentHistory: {

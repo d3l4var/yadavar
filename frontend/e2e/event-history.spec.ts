@@ -109,7 +109,12 @@ test.describe('event history', () => {
   test('an event that was never changed says so', async ({ page, request }) => {
     const auth = { authorization: `Bearer ${current.token}` };
     const calendars = await (await request.get(`${API}/calendar/calendars`, { headers: auth })).json();
-    const start = new Date(Date.now() + 172_800_000);
+    // Same fixed midday anchor as the first test: the day view renders 06:00–23:00
+    // only, so a now+48h fixture run after midnight Tehran never draws its chip.
+    const dayAfter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(
+      new Date(Date.now() + 172_800_000),
+    );
+    const start = new Date(`${dayAfter}T10:00:00+03:30`);
 
     const title = `بدون تغییر ${Date.now()}`;
     const created = await request.post(`${API}/calendar/entries`, {

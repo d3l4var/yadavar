@@ -59,7 +59,13 @@ test.describe('event history', () => {
   test('a moved event shows the change, and who made it', async ({ page, request }) => {
     const auth = { authorization: `Bearer ${current.token}` };
     const calendars = await (await request.get(`${API}/calendar/calendars`, { headers: auth })).json();
-    const start = new Date(Date.now() + 86_400_000);
+    // A fixed local midday, not now+24h: the browser runs in Asia/Tehran, so a
+    // late-evening run plus the +2h move below crossed midnight and the entry
+    // landed on the next day, outside the day view this test opens.
+    const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(
+      new Date(Date.now() + 86_400_000),
+    );
+    const start = new Date(`${tomorrow}T10:00:00+03:30`);
 
     const title = `رویداد تاریخچه ${Date.now()}`;
     const created = await request.post(`${API}/calendar/entries`, {

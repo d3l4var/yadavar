@@ -30,6 +30,7 @@ import {
 import {
   computeUndoActions,
   undoAnswer,
+  buildUndoInput,
 } from './plan-undo';
 import {
   shouldGenerateUndoToken,
@@ -70,7 +71,7 @@ export class PlanExecutionService {
   ): Promise<ExecutionResult & { undo_token: string | null }> {
     // --- 1. Load the plan (owner-scoped) -------------------------------------
     const plan = await this.loadPlan(userId, planId);
-    if (!plan) throw AppError.notFound('Plan not found');
+    if (!plan) throw AppError.notFound('Plan');
 
     // --- 2. Validate step_indices -------------------------------------------
     if (stepIndices !== undefined) {
@@ -92,7 +93,7 @@ export class PlanExecutionService {
 
     if (claimed === 0) {
       const current = await this.loadPlan(userId, planId);
-      if (!current) throw AppError.notFound('Plan not found');
+      if (!current) throw AppError.notFound('Plan');
       if (current.status === 'EXPIRED' || (current.status === 'PENDING' && new Date(current.expires_at) <= now)) {
         throw AppError.conflictTime('Plan expired', { status: 'EXPIRED' });
       }
@@ -118,7 +119,7 @@ export class PlanExecutionService {
 
     await this.prisma.$executeRaw`
       UPDATE agent_plans
-      SET status = ${status},
+      SET status = ${status}::agent_plan_status,
           completed_at = ${completedAt},
           updated_at = ${completedAt},
           undo_token = ${undoToken}::uuid,
@@ -151,7 +152,10 @@ export class PlanExecutionService {
 
     if (claimed === 0) {
       const current = await this.loadPlan(userId, planId);
-      if (!current) throw AppError.notFound('Plan not found');
+      if (!current) throw AppError.notFound('Plan');
+      if (current.status === 'PENDING' && new Date(current.expires_at) <= now) {
+        throw AppError.conflictTime('Plan expired', { status: 'EXPIRED' });
+      }
       throw AppError.conflictTime(`Plan is ${current.status.toLowerCase()}`, { status: current.status });
     }
 
@@ -169,7 +173,7 @@ export class PlanExecutionService {
   async undo(userId: string, planId: string, undoToken: string): Promise<UndoResult> {
     // --- 1. Load the plan (owner-scoped) -------------------------------------
     const plan = await this.loadPlanWithResult(userId, planId);
-    if (!plan) throw AppError.notFound('Plan not found');
+    if (!plan) throw AppError.notFound('Plan');
 
     // --- 2. Validate state: must be COMPLETED or PARTIAL ---------------------
     if (plan.status !== 'COMPLETED' && plan.status !== 'PARTIAL') {
@@ -181,10 +185,25 @@ export class PlanExecutionService {
       throw AppError.validation('Invalid undo token');
     }
 
-    // --- 4. Compute undo actions (reverse order) ---------------------------
+    // --- 4. Atomic claim: one undo per token, before any delete runs ---------
+    // The token is single-use and the claim is conditional, so two concurrent
+    // undo requests cannot both delete the same resources.
+    const now = new Date();
+    const claimed = await this.prisma.$executeRaw`
+      UPDATE agent_plans
+      SET status = 'UNDONE', undo_token = NULL, updated_at = ${now}
+      WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
+        AND status IN ('COMPLETED', 'PARTIAL')
+        AND undo_token = ${undoToken}::uuid
+    `;
+    if (claimed === 0) {
+      throw AppError.conflictTime('Plan undo already claimed or already undone', { status: plan.status });
+    }
+
+    // --- 5. Compute undo actions (reverse order) ---------------------------
     const undoActions = computeUndoActions(plan.executionResult);
 
-    // --- 5. Execute undo steps ----------------------------------------------
+    // --- 6. Execute undo steps ----------------------------------------------
     const ctx = await this.runs.begin(userId, ALL_SCOPES, undefined, `undo plan ${planId}`);
     const undoSteps: { index: number; tool: string; status: 'OK' | 'FAILED'; error: string | null }[] = [];
 
@@ -194,9 +213,9 @@ export class PlanExecutionService {
         continue;
       }
       try {
-        const result = await this.router.invoke(
+        await this.router.invoke(
           action.undo_tool,
-          { id: action.resource_id },
+          buildUndoInput(action.undo_tool, action.resource_id),
           ctx,
           undefined,
           { proposal_id: `undo-${planId}` }, // synthetic authorization for undo
@@ -211,15 +230,25 @@ export class PlanExecutionService {
 
     await this.runs.finish(ctx.runId, undoSteps.some((s) => s.status === 'FAILED') ? 'FAILED' : 'COMPLETED');
 
-    // --- 6. Update plan status to UNDONE ------------------------------------
+    // --- 7. Settle the plan state honestly -----------------------------------
+    // UNDONE only when every undo step succeeded. A partial or failed undo
+    // restores the previous status and token so the user can retry instead of
+    // reading "undone" over resources that still exist.
     const undoStatus = classifyUndo(undoSteps);
-    const completedAt = new Date();
-    await this.prisma.$executeRaw`
-      UPDATE agent_plans
-      SET status = 'UNDONE', completed_at = ${completedAt}, updated_at = ${completedAt},
-          undo_token = NULL
-      WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
-    `;
+    const settledAt = new Date();
+    if (undoStatus !== 'UNDONE') {
+      await this.prisma.$executeRaw`
+        UPDATE agent_plans
+        SET status = ${plan.status}::agent_plan_status, undo_token = ${undoToken}::uuid, updated_at = ${settledAt}
+        WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
+      `;
+    } else {
+      await this.prisma.$executeRaw`
+        UPDATE agent_plans
+        SET completed_at = ${settledAt}, updated_at = ${settledAt}
+        WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid
+      `;
+    }
 
     return {
       plan_id: planId,
@@ -286,8 +315,8 @@ export class PlanExecutionService {
 
     try {
       if (action.action === 'invoke') {
-        // --- Read step: invoke immediately ---
-        const result = await this.router.invoke(step.tool, {}, ctx, undefined);
+        // --- Read step: invoke immediately with the values the plan carries ---
+        const result = await this.router.invoke(step.tool, step.input ?? {}, ctx, undefined);
         return {
           index,
           tool: step.tool,
@@ -302,7 +331,7 @@ export class PlanExecutionService {
         // --- Write step: batched (create proposal → auto-approve) ---
         // AX-3: the plan approval IS the authorization. We create a proposal
         // and immediately approve it, so the tool executes now.
-        const proposal = await this.proposals.propose(userId, ALL_SCOPES, step.tool, {}, undefined);
+        const proposal = await this.proposals.propose(userId, ALL_SCOPES, step.tool, step.input ?? {}, undefined);
         const approved = await this.proposals.approve(userId, proposal.id, ALL_SCOPES);
 
         return {

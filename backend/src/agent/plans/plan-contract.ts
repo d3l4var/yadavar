@@ -25,6 +25,14 @@ export const PlanStepSchema = z.object({
     .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/, 'tool must be dotted lowercase'),
   /** Parameter shape only — {title:'string', duration:'number'}, never values. */
   input_shape: z.record(z.string(), z.string()),
+  /**
+   * Concrete values the user's own sentence supplied (e.g. {title:'خرید'}) —
+   * what the executor actually passes to the tool. Optional: a step whose
+   * values the server cannot know runs with `{}` and fails validation rather
+   * than inventing input. `input_shape` stays the type-only description sent
+   * to the provider; `input` is stored in the user's own plan row.
+   */
+  input: z.record(z.string(), z.unknown()).optional(),
   /** One-sentence Persian/English explanation for the user's approval card. */
   why: z.string().min(2).max(300),
   kind: z.enum(['read', 'write']),
@@ -76,7 +84,7 @@ export const CreatePlanRequestSchema = z.object({
 export type CreatePlanRequest = z.infer<typeof CreatePlanRequestSchema>;
 
 export const ListPlansQuerySchema = z.object({
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'EXECUTING', 'COMPLETED', 'FAILED', 'EXPIRED', 'UNDONE']).optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'EXECUTING', 'PARTIAL', 'COMPLETED', 'FAILED', 'EXPIRED', 'UNDONE']).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 

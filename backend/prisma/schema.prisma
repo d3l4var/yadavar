@@ -1773,6 +1773,7 @@ enum agent_plan_status {
   APPROVED
   REJECTED
   EXECUTING
+  PARTIAL
   COMPLETED
   FAILED
   EXPIRED

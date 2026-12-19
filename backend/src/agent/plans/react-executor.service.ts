@@ -192,10 +192,10 @@ export class ReactExecutorService {
       return { type: 'call', tool: 'tasks.list', input: {}, reason: 'list user tasks' };
     }
     if ((lower.includes('note') || message.includes('یادداشت')) && availableTools.includes('notes.search')) {
-      return { type: 'call', tool: 'notes.search', input: { query: '' }, reason: 'search notes' };
+      return { type: 'call', tool: 'notes.search', input: this.defaultInput('notes.search', message), reason: 'search notes' };
     }
     if ((lower.includes('calendar') || message.includes('تقویم') || message.includes('برنامه')) && availableTools.includes('calendar.entries')) {
-      return { type: 'call', tool: 'calendar.entries', input: {}, reason: 'read calendar entries' };
+      return { type: 'call', tool: 'calendar.entries', input: this.defaultInput('calendar.entries', message), reason: 'read calendar entries' };
     }
 
     // Default: list tasks (most common)
@@ -244,6 +244,30 @@ export class ReactExecutorService {
     }
 
     // Call the next remaining tool
-    return { type: 'call', tool: remaining[0], input: {}, reason: `check ${remaining[0]}` };
+    return { type: 'call', tool: remaining[0], input: this.defaultInput(remaining[0], message), reason: `check ${remaining[0]}` };
+  }
+
+  /**
+   * The minimum valid input for a read tool the local planner picked.
+   *
+   * `calendar.entries` requires a date window and `notes.search` requires a
+   * query of at least two characters — an empty `{}` is a 400 from the strict
+   * schema, which made the loop report "could not find information" for a
+   * perfectly answerable question. Values are derived from the clock and the
+   * user's own sentence; nothing is invented about their data.
+   */
+  private defaultInput(tool: string, message: string): Record<string, unknown> {
+    if (tool === 'calendar.entries') {
+      const now = Date.now();
+      return {
+        start_date: new Date(now - 24 * 3600 * 1000).toISOString(),
+        end_date: new Date(now + 7 * 24 * 3600 * 1000).toISOString(),
+      };
+    }
+    if (tool === 'notes.search') {
+      const query = message.trim().slice(0, 200);
+      return { query: query.length >= 2 ? query : 'یادداشت' };
+    }
+    return {};
   }
 }

@@ -16,16 +16,38 @@
  */
 import type { StepResult } from './plan-executor';
 
-/** Maps a write tool to its undo (delete) tool. */
+/**
+ * Maps a write tool to its undo (delete) tool.
+ *
+ * Only create→delete is reversible: an update cannot be undone because the
+ * previous values were never recorded in the plan or the step result. The
+ * names must match the registered write tools exactly (`events.create`, not
+ * `calendar.create`) — a name the registry does not know fails at undo time.
+ */
 const UNDO_MAP: Record<string, string> = {
   'tasks.create': 'tasks.delete',
-  'tasks.update': 'tasks.update', // undo an update = update back (best-effort)
-  'calendar.create': 'calendar.delete',
-  'calendar.update': 'calendar.update',
   'notes.create': 'notes.delete',
-  'notes.update': 'notes.update',
-  'labels.create': 'labels.delete',
+  'events.create': 'events.delete',
 };
+
+/**
+ * The input key each delete tool expects for the resource id.
+ *
+ * The write tools are `.strict()` and name their id parameter after the
+ * entity (`task_id`, `note_id`, `entry_id`) — passing `{ id }` is a 400.
+ */
+const UNDO_ID_KEY: Record<string, string> = {
+  'tasks.delete': 'task_id',
+  'notes.delete': 'note_id',
+  'events.delete': 'entry_id',
+};
+
+/** Build the input object an undo (delete) tool expects for a resource id. */
+export function buildUndoInput(undoTool: string, resourceId: string): Record<string, string> {
+  const key = UNDO_ID_KEY[undoTool];
+  if (!key) return {};
+  return { [key]: resourceId };
+}
 
 /**
  * An undo action the service should perform for one step.

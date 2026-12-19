@@ -32,6 +32,18 @@ describe('PlanStepSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('keeps optional concrete input values alongside the type-only shape', () => {
+    const result = PlanStepSchema.safeParse({ ...valid, input: { title: 'خرید نان' } });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.input).toEqual({ title: 'خرید نان' });
+  });
+
+  it('accepts a step without input (shape only)', () => {
+    const result = PlanStepSchema.safeParse(valid);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.input).toBeUndefined();
+  });
+
   it('accepts a write step', () => {
     const result = PlanStepSchema.safeParse({ ...valid, kind: 'write' });
     expect(result.success).toBe(true);

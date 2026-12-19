@@ -4244,6 +4244,454 @@ paths:
         '404':
           description: پیدا نشد
 
+  /agent/converse-consent:
+    get:
+      tags: [Agent]
+      summary: وضعیت رضایت گفت‌وگوی عاملی (AX-4)
+      description: |
+        رضایت `agent.converse` جدا از `ai.enabled` است: اجازهٔ «عامل چندمرحله‌ای
+        روی دادهٔ من برنامه بسازد» با اجازهٔ «متن یادداشت من برای تحلیل به مدل
+        بیرونی برود» یکی نیست. پیش‌فرض خاموش است.
+      operationId: getAgentConverseConsent
+      responses:
+        '200':
+          description: وضعیت رضایت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+        '401':
+          description: احراز هویت لازم است
+    post:
+      tags: [Agent]
+      summary: روشن/خاموش کردن رضایت گفت‌وگوی عاملی (AX-4)
+      operationId: setAgentConverseConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '201':
+          description: وضعیت جدید
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+        '400':
+          description: بدنهٔ نامعتبر
+        '401':
+          description: احراز هویت لازم است
+
+  /agent/plans:
+    post:
+      tags: [Agent]
+      summary: تولید plan چندمرحله‌ای بدون اجرا (AX-1)
+      description: |
+        الگوی Plan-then-Execute (ADR-A01): عامل ابتدا یک plan می‌سازد و کاربر
+        آن را می‌بیند و یک‌بار تأیید می‌کند. تنها نام ابزارها و شکل پارامترها
+        (`input_shape`) به provider می‌رود؛ مقادیر مشخصی که خود جملهٔ کاربر داده
+        در `input` ذخیره می‌شود و هرگز حدس زده نمی‌شود. اگر provider خاموش باشد
+        یا پاسخ نامعتبر بدهد، پاسخ template با `intent: TEMPLATE_FALLBACK` و
+        `plan_id: null` برمی‌گردد. حداکثر ۵ plan در هر `conversation_id`.
+      operationId: createAgentPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 2
+                  maxLength: 500
+                conversation_id:
+                  type: string
+                  format: uuid
+                locale:
+                  type: string
+                  enum: [fa, en]
+                context:
+                  type: object
+                  properties:
+                    last_entity:
+                      type: object
+                      required: [type, id]
+                      properties:
+                        type:
+                          type: string
+                          enum: [task, note, event]
+                        id:
+                          type: string
+                          format: uuid
+                        title:
+                          type: string
+      responses:
+        '201':
+          description: plan تولید شد یا template fallback برگشت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      conversation_id:
+                        type: string
+                        format: uuid
+                      intent:
+                        type: string
+                        enum: [MULTI_STEP_PLAN, TEMPLATE_FALLBACK]
+                      plan:
+                        type: object
+                        nullable: true
+                        properties:
+                          steps:
+                            type: array
+                            maxItems: 5
+                            items:
+                              type: object
+                              properties:
+                                tool:
+                                  type: string
+                                input_shape:
+                                  type: object
+                                  additionalProperties:
+                                    type: string
+                                input:
+                                  type: object
+                                  additionalProperties: true
+                                why:
+                                  type: string
+                                kind:
+                                  type: string
+                                  enum: [read, write]
+                                needs_data:
+                                  type: boolean
+                      plan_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      expires_at:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      answer:
+                        type: string
+                      answer_engine:
+                        type: string
+                        enum: [llm, template]
+                      model:
+                        type: string
+                        nullable: true
+        '400':
+          description: ورودی نامعتبر
+        '403':
+          description: رضایت گفت‌وگوی عاملی لازم است (`AGENT_CONVERSE_CONSENT_REQUIRED`)
+        '409':
+          description: سقف ۵ plan در یک گفت‌وگو پر است (`CONVERSATION_FULL`)
+    get:
+      tags: [Agent]
+      summary: فهرست planهای کاربر (AX-1)
+      operationId: listAgentPlans
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, EXECUTING, PARTIAL, COMPLETED, FAILED, EXPIRED, UNDONE]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: planهای کاربر
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AgentPlan'
+        '400':
+          description: پارامتر نامعتبر
+
+  /agent/plans/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Agent]
+      summary: جزئیات یک plan (AX-1)
+      operationId: getAgentPlan
+      responses:
+        '200':
+          description: plan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/AgentPlan'
+        '400':
+          description: شناسهٔ نامعتبر
+        '404':
+          description: پیدا نشد یا متعلق به کاربر دیگری است
+
+  /agent/plans/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: تأیید و اجرای یک‌کلیکی plan (AX-2/AX-3)
+      description: |
+        claim اتمیک `PENDING → EXECUTING` با شرط انقضا؛ stepهای خواندنی فوراً با
+        `input` خود اجرا می‌شوند و stepهای نوشتنی از مسیر proposal→approve عبور
+        می‌کنند (تأیید plan همان مجوز است). اگر حداقل یک write موفق شود،
+        `undo_token` برگردانده می‌شود. plan منقضی 409 می‌دهد.
+      operationId: approveAgentPlan
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                step_indices:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: نتیجهٔ اجرا
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      plan_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [COMPLETED, PARTIAL, FAILED]
+                      steps:
+                        type: array
+                        items:
+                          type: object
+                      final_answer:
+                        type: string
+                      undo_token:
+                        type: string
+                        format: uuid
+                        nullable: true
+        '400':
+          description: بدنه یا ایندکس نامعتبر
+        '404':
+          description: پیدا نشد یا متعلق به کاربر دیگری است
+        '409':
+          description: plan در وضعیت قابل تأیید نیست یا منقضی شده
+
+  /agent/plans/{id}/reject:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: رد یک plan در انتظار (AX-2)
+      operationId: rejectAgentPlan
+      responses:
+        '200':
+          description: رد شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [REJECTED]
+        '404':
+          description: پیدا نشد یا متعلق به کاربر دیگری است
+        '409':
+          description: plan در وضعیت PENDING نیست یا منقضی شده
+
+  /agent/plans/{id}/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: برگرداندن write stepهای یک plan اجراشده (AX-3)
+      description: |
+        فقط planهای COMPLETED/PARTIAL با توکن درست قابل undo هستند. claim اتمیک
+        است و توکن تک‌مصرف؛ stepهای نوشتنی به ترتیب معکوس با ابزار delete
+        متناظر (`tasks.delete` با `task_id`، `notes.delete` با `note_id`،
+        `events.delete` با `entry_id`) برگردانده می‌شوند. اگر همه موفق شوند
+        وضعیت UNDONE می‌شود؛ در غیر این صورت وضعیت و توکن قبلی برمی‌گردد تا
+        تلاش دوباره ممکن باشد.
+      operationId: undoAgentPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [undo_token]
+              properties:
+                undo_token:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: نتیجهٔ undo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      plan_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [UNDONE, PARTIAL_UNDO, NOT_UNDOABLE, FAILED]
+                      undo_steps:
+                        type: array
+                        items:
+                          type: object
+                      answer:
+                        type: string
+        '400':
+          description: توکن نامعتبر
+        '404':
+          description: پیدا نشد یا متعلق به کاربر دیگری است
+        '409':
+          description: plan در وضعیت قابل undo نیست یا قبلاً undo شده
+
+  /agent/react:
+    post:
+      tags: [Agent]
+      summary: حلقهٔ ReAct محلی برای پرسش‌های شرطی (AX-5)
+      description: |
+        فقط ابزارهای خواندنی و با planner قاعده‌محور محلی (بدون LLM بیرونی)
+        اجرا می‌شوند؛ حداکثر ۵ تکرار. رضایت `agent.converse` لازم است.
+      operationId: reactAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 2
+                  maxLength: 500
+                locale:
+                  type: string
+                  enum: [fa, en]
+      responses:
+        '201':
+          description: پاسخ حلقه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      iterations:
+                        type: array
+                        items:
+                          type: object
+                      final_answer:
+                        type: string
+                      status:
+                        type: string
+                      tool_calls:
+                        type: integer
+        '400':
+          description: ورودی نامعتبر
+        '403':
+          description: رضایت گفت‌وگوی عاملی لازم است
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6424,3 +6872,37 @@ components:
           type: number
           minimum: 0
           maximum: 1
+
+    AgentPlan:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        intent:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED, EXECUTING, PARTIAL, COMPLETED, FAILED, EXPIRED, UNDONE]
+        plan:
+          type: object
+          properties:
+            steps:
+              type: array
+              items:
+                type: object
+        expires_at:
+          type: string
+          format: date-time
+        model:
+          type: string
+          nullable: true
+        tokens_used:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time

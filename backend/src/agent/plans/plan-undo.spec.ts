@@ -14,6 +14,7 @@ import {
   extractResourceId,
   isUndoable,
   undoAnswer,
+  buildUndoInput,
 } from './plan-undo';
 import type { StepResult } from './plan-executor';
 
@@ -36,7 +37,7 @@ describe('computeUndoActions', () => {
     const steps: StepResult[] = [
       makeStep({ index: 0, tool: 'tasks.create', result: { id: 't1' } }),
       makeStep({ index: 1, tool: 'tasks.list', kind: 'read', result: {} }),
-      makeStep({ index: 2, tool: 'calendar.create', result: { id: 'c1' } }),
+      makeStep({ index: 2, tool: 'events.create', result: { id: 'c1' } }),
     ];
 
     const undo = computeUndoActions(steps);
@@ -59,7 +60,7 @@ describe('computeUndoActions', () => {
   it('excludes failed steps', () => {
     const steps: StepResult[] = [
       makeStep({ index: 0, tool: 'tasks.create', status: 'FAILED', result: null }),
-      makeStep({ index: 1, tool: 'calendar.create', result: { id: 'c1' } }),
+      makeStep({ index: 1, tool: 'events.create', result: { id: 'c1' } }),
     ];
 
     const undo = computeUndoActions(steps);
@@ -98,11 +99,11 @@ describe('computeUndoActions', () => {
 
   it('maps calendar.create to calendar.delete', () => {
     const steps: StepResult[] = [
-      makeStep({ index: 0, tool: 'calendar.create', result: { id: 'c1' } }),
+      makeStep({ index: 0, tool: 'events.create', result: { id: 'c1' } }),
     ];
 
     const undo = computeUndoActions(steps);
-    expect(undo[0].undo_tool).toBe('calendar.delete');
+    expect(undo[0].undo_tool).toBe('events.delete');
   });
 
   it('maps notes.create to notes.delete', () => {
@@ -176,6 +177,18 @@ describe('extractResourceId', () => {
   });
 });
 
+describe('buildUndoInput', () => {
+  it('names the id parameter the delete tool expects', () => {
+    expect(buildUndoInput('tasks.delete', 't1')).toEqual({ task_id: 't1' });
+    expect(buildUndoInput('notes.delete', 'n1')).toEqual({ note_id: 'n1' });
+    expect(buildUndoInput('events.delete', 'e1')).toEqual({ entry_id: 'e1' });
+  });
+
+  it('returns an empty object for an unknown delete tool', () => {
+    expect(buildUndoInput('labels.delete', 'l1')).toEqual({});
+  });
+});
+
 describe('isUndoable', () => {
   it('returns true when there are undoable write steps', () => {
     const steps: StepResult[] = [
@@ -228,7 +241,7 @@ describe('undoAnswer', () => {
   it('uses plural for multiple steps in English', () => {
     const undoSteps = [
       { status: 'OK', original_tool: 'tasks.create' },
-      { status: 'OK', original_tool: 'calendar.create' },
+      { status: 'OK', original_tool: 'events.create' },
     ];
     expect(undoAnswer(undoSteps, false)).toContain('2 steps undone');
   });

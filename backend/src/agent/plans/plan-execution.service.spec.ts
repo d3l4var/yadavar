@@ -187,6 +187,21 @@ describe('PlanExecutionService', () => {
       expect(router.invoke).toHaveBeenCalledWith('tasks.list', {}, expect.any(Object), undefined);
     });
 
+    it('passes step.input to the tool instead of an empty object', async () => {
+      const plan = makePlan();
+      (plan.plan as { steps: unknown[] }).steps = [
+        { tool: 'tasks.list', input_shape: { query: 'string' }, input: { query: 'خرید' }, why: 'list', kind: 'read', needs_data: true },
+        { tool: 'tasks.create', input_shape: { title: 'string' }, input: { title: 'خرید نان' }, why: 'create', kind: 'write', needs_data: true },
+      ];
+      prisma.plans.set('plan-1', plan);
+      const service = await makeService({ prisma, router, runs, proposals });
+
+      await service.approve('user-1', 'plan-1');
+
+      expect(router.invoke).toHaveBeenCalledWith('tasks.list', { query: 'خرید' }, expect.any(Object), undefined);
+      expect(proposals.propose).toHaveBeenCalledWith('user-1', expect.any(Array), 'tasks.create', { title: 'خرید نان' }, undefined);
+    });
+
     it('batch-approves write steps (proposal created + auto-approved)', async () => {
       prisma.plans.set('plan-1', makePlan());
       const service = await makeService({ prisma, router, runs, proposals });

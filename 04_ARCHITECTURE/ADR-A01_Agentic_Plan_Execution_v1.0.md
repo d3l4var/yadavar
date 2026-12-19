@@ -63,7 +63,7 @@ server:
   2. اگر intent = MULTI_STEP_PLAN:
      - LLM call با tool schemas (نه user data)
        prompt: "User wants: <message>. Available tools: <list with shapes>. Produce a plan."
-       output: { steps: [{tool, input_shape, why, kind: read|write}, ...] }
+       output: { steps: [{tool, input_shape, input?, why, kind: read|write}, ...] }
      - validation با Zod
      - برای هر step:
        * scope check
@@ -126,9 +126,9 @@ CREATE TABLE agent_plans (
   conversation_id UUID NOT NULL,
   intent TEXT NOT NULL,           -- 'MULTI_STEP_PLAN' یا intent قبلی
   message TEXT NOT NULL,          -- پیام اصلی کاربر (رمزنگاری‌شده اگر retention لازم)
-  plan JSONB NOT NULL,            -- { steps: [{tool, input_shape, why, kind}] }
+  plan JSONB NOT NULL,            -- { steps: [{tool, input_shape, input?, why, kind}] }
   status TEXT NOT NULL DEFAULT 'PENDING',
-    -- PENDING | APPROVED | REJECTED | EXECUTING | COMPLETED | FAILED | EXPIRED | UNDONE
+    -- PENDING | APPROVED | REJECTED | EXECUTING | PARTIAL | COMPLETED | FAILED | EXPIRED | UNDONE
   approved_at TIMESTAMPTZ,
   approved_steps INT[],          -- کدام stepها approved شدند (افزودنی)
   expires_at TIMESTAMPTZ NOT NULL,
@@ -155,6 +155,16 @@ CREATE INDEX idx_agent_plans_status ON agent_plans(status) WHERE status IN ('PEN
 - Plan در `COMPLETED` بعد از ۷ روز → hard delete (پاک‌سازی فیزیکی)
 - Plan در `UNDONE` → hard delete بلافاصله
 - **هیچ متن مکالمه‌ای ذخیره نمی‌شود** — فقط `message` اولیه و `plan` JSON
+
+### ۳.۲.۱ اصلاح — ورودی اجرا (`input`)
+
+بازبینی 2026-12-19: plan تنها `input_shape` (نام→نوع) را نگه می‌داشت و executor هر
+step را با `{}` صدا می‌زد؛ در نتیجه هر write step با ابزار `.strict()` (مثل
+`tasks.create` که `title` لازم دارد) در اعتبارسنجی شکست می‌خورد و «تأیید یک‌کلیکی»
+عملاً چیزی نمی‌ساخت. اکنون هر step می‌تواند `input` اختیاری (مقادیر مشخصی که خود
+جملهٔ کاربر داده) داشته باشد. `input_shape` همان توصیف نوع‌محورِ ارسالی به provider
+می‌ماند؛ `input` فقط در ردیف plan خودِ کاربر ذخیره می‌شود و اگر نباشد step با `{}`
+اجرا می‌شود و صادقانه FAILED می‌خورد (هیچ مقداری حدس زده نمی‌شود).
 
 ### ۳.۳ رمزنگاری
 
@@ -194,7 +204,8 @@ CREATE INDEX idx_agent_plans_status ON agent_plans(status) WHERE status IN ('PEN
     id: string,
     steps: [{
       tool: string,          // 'tasks.create'
-      input_shape: object,   // {title: 'string', duration: 'number'}
+      input_shape: object,   // {title: 'string', duration: 'number'} — types only
+      input?: object,        // {title: 'خرید نان'} — concrete values from the user's sentence
       why: string,           // «برای ساخت بلاک برای وظیفهٔ X»
       kind: 'read' | 'write',
       needs_data: boolean    // آیا نیاز به user data دارد؟

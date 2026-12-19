@@ -125,7 +125,7 @@ export class AgentPlansController {
   @Get('plans/:id')
   async getById(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const row = await this.plans.getById(user.userId, id);
-    if (!row) throw AppError.notFound('Plan not found');
+    if (!row) throw AppError.notFound('Plan');
     return row;
   }
 

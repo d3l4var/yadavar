@@ -46,11 +46,14 @@ export function systemPrompt(persian: boolean): string {
     'each calling one tool. You DO NOT execute anything — you only propose.',
     '',
     'Rules:',
-    '1. Return ONLY a JSON object: { "steps": [ { "tool": "...", "input_shape": {...}, "why": "...", "kind": "read"|"write" } ] }',
+    '1. Return ONLY a JSON object: { "steps": [ { "tool": "...", "input_shape": {...}, "input": {...}, "why": "...", "kind": "read"|"write" } ] }',
     '2. Maximum 5 steps. Minimum 1 step.',
-    '3. tool must be a dotted lowercase name like "tasks.list" or "calendar.create".',
+    '3. tool must be a dotted lowercase name like "tasks.list" or "notes.create".',
     '4. input_shape maps parameter names to TYPE strings: { "title": "string", "duration": "number" }.',
     '   NEVER put actual values in input_shape — only the type the parameter expects.',
+    '4b. input carries the concrete VALUES the user\'s request supplied for those parameters',
+    '    (e.g. { "title": "خرید نان" }). Omit a parameter you cannot fill from the request —',
+    '    never invent an id, a date or a title the user did not say.',
     '5. why is a single sentence in ' + whyLang + ' explaining what this step does.',
     '6. kind is "read" for tools that only fetch data, "write" for tools that create/update/delete.',
     '7. needs_data is true if this step will read or modify the user\'s own data.',
@@ -84,7 +87,7 @@ export function userPrompt(message: string, tools: ToolSummary[]): string {
     'Available tools (pick from these):',
     JSON.stringify(catalogue, null, 2),
     '',
-    'Produce a plan as JSON. Remember: input_shape has TYPE strings, not values.',
+    'Produce a plan as JSON. Remember: input_shape has TYPE strings; input has the VALUES from the request.',
   ].join('\n');
 }
 

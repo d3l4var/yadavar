@@ -1,9 +1,10 @@
 /**
- * A3.1 — ProactiveService tests with fakes.
+ * A3.1/A3.2 — ProactiveService tests with fakes.
  *
  * The rules are covered in proactive-rules.spec.ts; here we pin the wiring:
- * only opted-in users are swept, one row is created per sweep, the audit
- * entry is written, and a failure for one user does not abort the sweep.
+ * only opted-in users are swept, one suggestion — a notification WITH its own
+ * approvable plan, in one transaction — is created per sweep, the audit entry
+ * is written, and a failure for one user does not abort the sweep.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { ProactiveService } from './proactive.service';
@@ -16,6 +17,7 @@ class FakePrisma {
   userRows: Array<{ id: string; timezone: string | null }> = [{ id: 'user-1', timezone: 'Asia/Tehran' }];
   taskRows: Array<Record<string, unknown>> = [];
   notificationRows: Array<Record<string, unknown>> = [];
+  planRows: Array<Record<string, unknown>> = [];
   userQuery: unknown = null;
 
   usersFindMany = jest.fn(async (args: unknown) => {
@@ -31,15 +33,53 @@ class FakePrisma {
       return true;
     }).length;
   });
-  notificationsCreate = jest.fn(async (args: { data: Record<string, unknown> }) => {
-    const row = { id: `notif-${this.notificationRows.length + 1}`, ...args.data };
-    this.notificationRows.push(row);
-    return row;
+
+  // A3.2 — the sweep writes raw SQL: the plan and its notification land in one
+  // transaction. The fake reconstructs the rows from the tagged-template
+  // values, so the assertions below stay close to what PostgreSQL would hold.
+  // Literals ('CONTEXT_BASED', 'task', 'SENT', 'PENDING') are part of the SQL
+  // text, not parameters — the fake hardcodes them exactly as written.
+  $executeRaw = jest.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const sql = strings.join(' ');
+    if (sql.includes('INSERT INTO notifications')) {
+      // VALUES: (id, user_id, 'CONTEXT_BASED', title, body, 'task', entity_id,
+      //          scheduled_at, sent_at, 'SENT', agent_plan_id)
+      this.notificationRows.push({
+        id: values[0] as string,
+        user_id: values[1] as string,
+        notification_type: 'CONTEXT_BASED',
+        title: values[2] as string,
+        body: values[3] as string,
+        entity_type: 'task',
+        entity_id: values[4] as string,
+        scheduled_at: values[5],
+        sent_at: values[6],
+        status: 'SENT',
+        agent_plan_id: values[7] as string,
+      });
+      return Promise.resolve(1);
+    }
+    if (sql.includes('INSERT INTO agent_plans')) {
+      // VALUES: (id, user_id, conversation_id, intent, message_digest, plan, 'PENDING', expires_at)
+      this.planRows.push({
+        id: values[0] as string,
+        user_id: values[1] as string,
+        conversation_id: values[2] as string,
+        intent: values[3] as string,
+        message_digest: values[4] as string,
+        plan: JSON.parse(values[5] as string),
+        status: 'PENDING',
+        expires_at: values[6],
+      });
+      return Promise.resolve(1);
+    }
+    return Promise.resolve(0);
   });
+  $transaction = jest.fn(async (promises: Array<Promise<unknown>>) => Promise.all(promises));
 
   users = { findMany: this.usersFindMany };
   tasks = { findMany: this.tasksFindMany };
-  notifications = { count: this.notificationsCount, create: this.notificationsCreate };
+  notifications = { count: this.notificationsCount };
 }
 
 class FakeAudit {
@@ -66,7 +106,7 @@ describe('ProactiveService', () => {
     expect(prisma.userQuery).toMatchObject({ where: { preferences: { path: ['ai', 'proactive'], equals: true } } });
   });
 
-  it('creates one CONTEXT_BASED notification for an overdue task and audits it', async () => {
+  it('creates one CONTEXT_BASED notification with its own plan, and audits it', async () => {
     prisma.taskRows = [
       {
         id: 'task-1',
@@ -80,7 +120,11 @@ describe('ProactiveService', () => {
     const result = await service.runOnce(now);
 
     expect(result.emitted).toBe(1);
-    expect(prisma.notificationsCreate).toHaveBeenCalledTimes(1);
+    // One transaction: the plan and its notification cannot half-land — a
+    // suggestion with a dead plan id would be a broken apply button, and a
+    // plan without a notification would be a suggestion nobody was shown.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.notificationRows[0]).toMatchObject({
       user_id: 'user-1',
       notification_type: 'CONTEXT_BASED',
@@ -88,8 +132,29 @@ describe('ProactiveService', () => {
       entity_id: 'task-1',
       status: 'SENT',
     });
+    expect(prisma.notificationRows[0].agent_plan_id).toBe(prisma.planRows[0].id);
+
+    // A3.2 — the plan is one real-input tasks.update step, no LLM, no title
+    // copy: the notification is the place the user reads the task's name.
+    const plan = prisma.planRows[0] as {
+      id: string;
+      plan: { steps: Array<{ tool: string; input: Record<string, unknown> }> };
+    };
+    expect(plan).toMatchObject({ user_id: 'user-1', intent: 'PROACTIVE_SUGGEST', status: 'PENDING' });
+    expect(plan.plan.steps).toHaveLength(1);
+    expect(plan.plan.steps[0].tool).toBe('tasks.update');
+    expect(plan.plan.steps[0].input.task_id).toBe('task-1');
+    expect(plan.plan.steps[0].input).not.toHaveProperty('task_title');
+    expect(plan.plan.steps[0].input).not.toHaveProperty('title');
+
+    // The audit carries plan_id so SUGGEST → APPROVE/REJECT → undo is one chain.
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'SUGGEST', target_entity: 'notification', reason: 'OVERDUE_TASK' }),
+      expect.objectContaining({
+        action: 'SUGGEST',
+        target_entity: 'notification',
+        reason: 'OVERDUE_TASK',
+        metadata: expect.objectContaining({ plan_id: plan.id }),
+      }),
     );
   });
 
@@ -106,7 +171,7 @@ describe('ProactiveService', () => {
 
     expect((await service.runOnce(now)).emitted).toBe(1);
     expect((await service.runOnce(now)).emitted).toBe(0);
-    expect(prisma.notificationsCreate).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // plan + notification, once
   });
 
   it('stays silent during the user quiet hours', async () => {
@@ -123,7 +188,7 @@ describe('ProactiveService', () => {
 
     const result = await service.runOnce(night);
     expect(result.emitted).toBe(0);
-    expect(prisma.notificationsCreate).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('stops at the daily cap', async () => {
@@ -148,13 +213,13 @@ describe('ProactiveService', () => {
 
     const result = await service.runOnce(now);
     expect(result.emitted).toBe(0);
-    expect(prisma.notificationsCreate).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('emits nothing when no task qualifies', async () => {
     prisma.taskRows = [{ id: 'task-1', title: 'آرام', status: 'READY', due_date: null, updated_at: now }];
     expect((await service.runOnce(now)).emitted).toBe(0);
-    expect(prisma.notificationsCreate).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('a failure for one user does not abort the sweep', async () => {

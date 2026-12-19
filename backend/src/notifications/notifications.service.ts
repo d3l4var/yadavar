@@ -51,19 +51,28 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list(userId: string, q: Record<string, string | undefined>) {
-    return this.prisma.notifications.findMany({
-      where: {
-        user_id: userId,
-        ...(q.status ? { status: q.status as Prisma.notificationsWhereInput['status'] } : {}),
-        ...(q.notification_type
-          ? { notification_type: q.notification_type as Prisma.notificationsWhereInput['notification_type'] }
-          : {}),
-        ...(q.entity_type ? { entity_type: q.entity_type } : {}),
-        ...(q.entity_id ? { entity_id: q.entity_id } : {}),
-      },
-      orderBy: { scheduled_at: 'desc' },
-      take: resolveLimit(q, 100),
-    });
+    // Raw SQL instead of findMany so every suggestion row can carry the state
+    // of the plan it links to (A3.2): plan_status is what keeps the apply
+    // button honest — the bell must never offer to approve a plan that has
+    // already expired, and it must not re-offer one that already ran. The
+    // join is read-only and nullable: notifications the user (or a future
+    // producer) created without a plan come back exactly as before.
+    const limit = resolveLimit(q, 100);
+    return this.prisma.$queryRaw<Record<string, unknown>[]>`
+      SELECT
+        n.*,
+        p.status::text AS plan_status,
+        p.expires_at AS plan_expires_at
+      FROM notifications n
+      LEFT JOIN agent_plans p ON p.id = n.agent_plan_id
+      WHERE n.user_id = ${userId}::uuid
+        ${q.status ? Prisma.sql`AND n.status::text = ${q.status}` : Prisma.empty}
+        ${q.notification_type ? Prisma.sql`AND n.notification_type::text = ${q.notification_type}` : Prisma.empty}
+        ${q.entity_type ? Prisma.sql`AND n.entity_type = ${q.entity_type}` : Prisma.empty}
+        ${q.entity_id ? Prisma.sql`AND n.entity_id = ${q.entity_id}::uuid` : Prisma.empty}
+      ORDER BY n.scheduled_at DESC
+      LIMIT ${limit}
+    `;
   }
 
   create(userId: string, dto: z.infer<typeof NotificationCreateSchema>) {

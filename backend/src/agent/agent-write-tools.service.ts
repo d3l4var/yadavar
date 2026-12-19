@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { TasksService } from '../tasks/tasks.service';
 import { NotesService } from '../notes/notes.service';
 import { CalendarService } from '../calendar/calendar.service';
@@ -21,9 +22,14 @@ import type { ToolDefinition } from './tool-contract';
  * "تکمیل کار 3f2a1b9c…" is not a sentence anyone can judge. It is display-only and
  * the handler ignores it.
  *
- * Each definition carries a `summary` builder: the sentence a human approves. A
- * proposal that says `{"title":"…","due_date":"…"}` is not something anyone can
- * consent to — the summary is what makes approval a decision rather than a click.
+ * A3.2 — tasks.update becomes the one tool a proactive suggestion uses. It gains
+ * two things, both in service of undo:
+ *   * a narrowly-scoped `status` field (READY, and IN_PROGRESS for undo only) —
+ *     a stuck "in progress" task can be proposed back into the ranking pool,
+ *     without opening every status transition to the model;
+ *   * a `previous` payload in its result, recording exactly the fields the step
+ *     changed with the values they held before — plan undo restores those
+ *     instead of deleting the task.
  */
 
 export interface WriteToolDefinition<TIn extends z.ZodTypeAny = z.ZodTypeAny, TOut extends z.ZodTypeAny = z.ZodTypeAny>
@@ -128,7 +134,18 @@ const CREATE_INPUT = z
   .strict();
 const CREATE_OUTPUT = z.object({ id: z.string(), title: z.string(), status: z.string() });
 const COMPLETE_INPUT = z.object({ task_id: z.string().uuid(), task_title: z.string().max(200).optional() }).strict();
-const COMPLETE_OUTPUT = z.object({ id: z.string(), title: z.string(), status: z.string() });
+const COMPLETE_OUTPUT = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.string(),
+  /**
+   * Undo payload (A3.2): tasks.update records exactly the fields the step
+   * changed with the values they held before, so plan undo can restore them
+   * instead of deleting the task. Other write tools do not set it — undo for
+   * creates stays delete-based.
+   */
+  previous: z.record(z.string(), z.unknown()).optional(),
+});
 
 const UPDATE_INPUT = z
   .object({
@@ -138,11 +155,24 @@ const UPDATE_INPUT = z
     title: z.string().trim().min(1).max(200).optional(),
     due_date: z.string().datetime().optional(),
     user_priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+    /**
+     * A3.2 — the only status transitions this tool performs. 'READY' is what
+     * a proactive suggestion proposes for a stalled task; 'IN_PROGRESS'
+     * exists only so undo can restore the recorded previous state. Anything
+     * else (COMPLETED, BLOCKED, …) has its own dedicated tool or is a manual
+     * action, and the model cannot reach it through this path.
+     */
+    status: z.enum(['READY', 'IN_PROGRESS']).optional(),
   })
   .strict()
-  .refine((value) => value.title !== undefined || value.due_date !== undefined || value.user_priority !== undefined, {
-    message: 'at least one of title, due_date or user_priority is required',
-  });
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.due_date !== undefined ||
+      value.user_priority !== undefined ||
+      value.status !== undefined,
+    { message: 'at least one of title, due_date, user_priority or status is required' },
+  );
 
 const DELETE_INPUT = z.object({ task_id: z.string().uuid(), task_title: z.string().max(200).optional() }).strict();
 const STATUS_INPUT = z.object({ task_id: z.string().uuid(), task_title: z.string().max(200).optional() }).strict();
@@ -161,6 +191,7 @@ const formatDate = (value: unknown): string => {
 export class AgentWriteToolsService implements OnModuleInit {
   constructor(
     private readonly registry: ToolRegistry,
+    private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
     private readonly notes: NotesService,
     private readonly calendar: CalendarService,
@@ -237,7 +268,8 @@ export class AgentWriteToolsService implements OnModuleInit {
       name: 'tasks.update',
       version: 1,
       kind: 'write',
-      description: 'Propose changing a task’s title, due date or priority. The user approves first.',
+      description:
+        "Propose changing a task's title, due date or priority, or moving it back to READY. The user approves first.",
       scopes: ['tasks.write'],
       input: UPDATE_INPUT,
       output: COMPLETE_OUTPUT,
@@ -246,16 +278,50 @@ export class AgentWriteToolsService implements OnModuleInit {
         if (input.title !== undefined) changes.push(`عنوان «${input.title}»`);
         if (input.due_date !== undefined) changes.push(`سررسید ${formatDate(input.due_date)}`);
         if (input.user_priority !== undefined) changes.push(`اولویت ${input.user_priority}`);
+        if (input.status !== undefined) {
+          changes.push(input.status === 'READY' ? 'برگرداندن به حالت آماده' : 'برگرداندن به حالت در حال انجام');
+        }
         return `تغییر ${changes.join(' و ')} در کار ${label(input)}`;
       },
       handler: async (input, ctx) => {
+        // A3.2 — record what the step is about to change, so plan undo can put
+        // it back. The read happens before the write, only on the caller's own
+        // row, and only the fields the step actually changes are kept. A task
+        // that does not exist simply leaves `previous` empty and the update
+        // below fails the step with the same 404 as before.
+        const before = await this.prisma.$queryRaw<
+          { title: string | null; due_date: Date | null; user_priority: string | null; status: string }[]
+        >`
+          SELECT title, due_date, user_priority, status
+          FROM tasks
+          WHERE id = ${input.task_id}::uuid AND user_id = ${ctx.userId}::uuid
+          LIMIT 1
+        `;
+
         const updated = await this.tasks.update(ctx.userId, input.task_id, {
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.due_date !== undefined ? { due_date: new Date(input.due_date) } : {}),
           ...(input.user_priority !== undefined ? { user_priority: input.user_priority } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
         });
         const task = updated as { id: string; title: string; status: string };
-        return { id: task.id, title: task.title, status: task.status };
+
+        const previous: Record<string, unknown> = {};
+        if (before[0]) {
+          if (input.title !== undefined) previous.title = before[0].title;
+          if (input.due_date !== undefined) {
+            previous.due_date = before[0].due_date ? new Date(before[0].due_date).toISOString() : null;
+          }
+          if (input.user_priority !== undefined) previous.user_priority = before[0].user_priority;
+          if (input.status !== undefined) previous.status = before[0].status;
+        }
+
+        return {
+          id: task.id,
+          title: task.title,
+          status: task.status,
+          ...(Object.keys(previous).length > 0 ? { previous } : {}),
+        };
       },
     };
   }
@@ -343,7 +409,7 @@ export class AgentWriteToolsService implements OnModuleInit {
       name: 'notes.update',
       version: 1,
       kind: 'write',
-      description: 'Propose changing a note’s title or content. The user approves first.',
+      description: "Propose changing a note's title or content. The user approves first.",
       scopes: ['notes.write'],
       input: NOTE_UPDATE_INPUT,
       output: NOTE_OUTPUT,
@@ -452,7 +518,7 @@ export class AgentWriteToolsService implements OnModuleInit {
       name: 'events.update',
       version: 1,
       kind: 'write',
-      description: 'Propose changing an event’s title or time. The user approves first.',
+      description: "Propose changing an event's title or time. The user approves first.",
       scopes: ['calendar.write'],
       input: EVENT_UPDATE_INPUT,
       output: EVENT_OUTPUT,

@@ -1,20 +1,34 @@
 /**
- * A3.1 — Proactive suggestions service.
+ * A3.1/A3.2 — Proactive suggestions service.
  *
  * A periodic sweep over users who opted in (`preferences.ai.proactive = true`).
  * It reads the user's own tasks, picks at most one candidate (overdue, then
  * stalled), and writes a `CONTEXT_BASED` notification row the bell already
- * knows how to show. Nothing is changed on the user's behalf: a suggestion is
- * a sentence, not an action.
+ * knows how to show.
+ *
+ * A3.2 — each suggestion now carries its own one-step `tasks.update` plan
+ * (template-built, no LLM) so the bell can offer a single-click apply. The
+ * plan and the notification are created in ONE transaction: a suggestion
+ * whose plan insert failed would be a dead apply button, and a plan whose
+ * notification insert failed would be a suggestion nobody was shown — both
+ * are half-features the user must never see. The user still approves
+ * everything; nothing runs on their behalf.
  *
  * The interval is `PROACTIVE_INTERVAL_MS` (default 5 minutes, `0` disables) —
  * same pattern as the audit outbox. Every guarantee (quiet hours, daily cap,
  * dedupe) is enforced in `proactive-rules.ts`, not here.
  */
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { task_status } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AiAuditService } from '../ai/audit.service';
+import { PLAN_TTL_MINUTES, messageDigest } from '../agent/plans/plan-contract';
+import {
+  buildProactivePlanBody,
+  proactivePlanDigest,
+  PROACTIVE_INTENT,
+} from './proactive-plan-templates';
 import {
   buildProactiveNotification,
   canEmit,
@@ -138,30 +152,49 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
       }
 
       const message = buildProactiveNotification(candidate.rule, candidate.task);
-      const created = await this.prisma.notifications.create({
-        data: {
-          user_id: userId,
-          notification_type: 'CONTEXT_BASED',
-          title: message.title,
-          body: message.body,
-          entity_type: 'task',
-          entity_id: candidate.task.id,
-          scheduled_at: now,
-          sent_at: now,
-          status: 'SENT',
-        },
-      });
+
+      // A3.2 — the suggestion carries its own plan (spec D5): built here,
+      // before the notification exists, so the two land in one transaction.
+      const planId = randomUUID();
+      const notificationId = randomUUID();
+      const conversationId = randomUUID();
+      const planBody = buildProactivePlanBody(candidate, now, timezone);
+      const expiresAt = new Date(now.getTime() + PLAN_TTL_MINUTES * 60_000);
+
+      await this.prisma.$transaction([
+        this.prisma.$executeRaw`
+          INSERT INTO agent_plans (
+            id, user_id, conversation_id, intent, message_digest,
+            plan, status, expires_at
+          ) VALUES (
+            ${planId}::uuid, ${userId}::uuid, ${conversationId}::uuid,
+            ${PROACTIVE_INTENT},
+            ${messageDigest(proactivePlanDigest(candidate.rule, candidate.task.id))},
+            ${JSON.stringify(planBody)}::jsonb, 'PENDING', ${expiresAt}
+          )
+        `,
+        this.prisma.$executeRaw`
+          INSERT INTO notifications (
+            id, user_id, notification_type, title, body, entity_type,
+            entity_id, scheduled_at, sent_at, status, agent_plan_id
+          ) VALUES (
+            ${notificationId}::uuid, ${userId}::uuid, 'CONTEXT_BASED',
+            ${message.title}, ${message.body}, 'task', ${candidate.task.id}::uuid,
+            ${now}, ${now}, 'SENT', ${planId}::uuid
+          )
+        `,
+      ]);
 
       await this.audit.record({
         user_id: userId,
         actor_type: 'PLANNING',
         action: 'SUGGEST',
         target_entity: 'notification',
-        target_id: created.id,
+        target_id: notificationId,
         privacy_level: 'NA',
         autonomy_level: 'NA',
         reason: candidate.rule,
-        metadata: { rule: candidate.rule, task_id: candidate.task.id },
+        metadata: { rule: candidate.rule, task_id: candidate.task.id, plan_id: planId },
       });
 
       return true;

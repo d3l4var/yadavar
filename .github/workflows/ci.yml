@@ -219,3 +219,71 @@ jobs:
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+  agent-probe:
+    name: Agent — AX probes over the live HTTP surface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: yadavar
+          POSTGRES_PASSWORD: yadavar_dev_pw
+          POSTGRES_DB: yadavar
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U yadavar"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://yadavar:yadavar_dev_pw@127.0.0.1:5432/yadavar
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: ci-secret-0123456789abcdef0123456789ab
+      NOTES_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      NODE_ENV: production
+      PORT: '3000'
+      # The whole Playwright suite drives every journey from 127.0.0.1 in under a
+      # minute, which trips the documented per-IP planning ceiling (30/min) and
+      # made the disruption card vanish mid-suite. Production never sets this.
+      # The whole suite drives one IP in ~4 minutes and it is now 91 tests with
+      # per-page loads; 4x (400/min) started tripping on /users/me. This ceiling is
+      # a property of the test harness, not of the product — production never sets it.
+      THROTTLE_SCALE: '8'
+      # vite preview serves the SPA on :4173 and calls the API on :3000 (cross-origin).
+      CORS_ORIGINS: http://127.0.0.1:4173
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Backend deps + schema + build
+        working-directory: backend
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          npx prisma generate
+          bash ../scripts/migrate.sh
+          npm run build
+
+      - name: Start API
+        working-directory: backend
+        run: |
+          node dist/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 40); do
+            curl -fsS -m 2 http://127.0.0.1:3000/health && break
+            sleep 1
+          done
+
+      - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs

@@ -168,7 +168,7 @@ jobs:
         run: npx ts-node --transpile-only prisma/seed.ts
 
       - name: Start API
-        uses: ./.github/actions/start-api
+        uses: ./.github/actions/start-server
         env:
           # vite preview serves the SPA on :4173 and calls the API on :3000 (cross-origin).
           CORS_ORIGINS: http://127.0.0.1:4173
@@ -184,13 +184,13 @@ jobs:
           VITE_API_BASE_URL=http://127.0.0.1:3000 npm run build
 
       - name: Start preview server
-        working-directory: frontend
-        run: |
-          npx vite preview --host 127.0.0.1 --port 4173 > /tmp/web.log 2>&1 &
-          for i in $(seq 1 30); do
-            curl -fsS -m 2 http://127.0.0.1:4173/ && break
-            sleep 1
-          done
+        uses: ./.github/actions/start-server
+        with:
+          command: npx vite preview --host 127.0.0.1 --port 4173
+          working-directory: frontend
+          url: http://127.0.0.1:4173/
+          log-file: /tmp/web.log
+          timeout-seconds: '30'
 
       - name: Install Playwright browser
         working-directory: frontend
@@ -239,7 +239,7 @@ jobs:
           npm run build
 
       - name: Start API
-        uses: ./.github/actions/start-api
+        uses: ./.github/actions/start-server
 
       - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs

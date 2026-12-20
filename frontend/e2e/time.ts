@@ -10,9 +10,9 @@
  *
  * Iran has had no DST since 2022, so +03:30 is a constant offset.
  */
-export function tehranMidday(daysAhead: number): Date {
+export function tehranMidday(daysAhead: number, now: Date = new Date()): Date {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(
-    new Date(Date.now() + daysAhead * 86_400_000),
+    new Date(now.getTime() + daysAhead * 86_400_000),
   );
   return new Date(`${day}T10:00:00+03:30`);
 }

@@ -19,6 +19,14 @@ const tehranDate = (date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(date);
 const tehranHour = (date) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', hour12: false }).format(date);
+/** HH:MM in Tehran, for the diagnostic detail (UTC minutes are not local minutes). */
+const tehranClock = (date) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
 
 let failures = 0;
 const check = (name, ok, detail = '') => {
@@ -56,8 +64,8 @@ try {
   ]) {
     check(
       `${label}: lands at 10:00 Tehran`,
-      tehranHour(value) === '10' && value.getUTCMinutes() === 30,
-      `${value.toISOString()} (Tehran ${tehranHour(value)}:${String(value.getUTCMinutes()).padStart(2, '0')})`,
+      tehranHour(value) === '10' && tehranClock(value) === '10:00',
+      `${value.toISOString()} (Tehran ${tehranClock(value)})`,
     );
   }
 

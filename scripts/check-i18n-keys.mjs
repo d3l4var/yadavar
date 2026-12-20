@@ -7,7 +7,13 @@
  *      back to a generic sentence and nobody noticed (P2.3 disruption card);
  *   2. a key existed in fa but not in en/ar (or the reverse).
  *
- * This script fails on both. It reads the locale modules directly (Node strips
+ * A third check (added after 163 dead keys had accumulated across rounds) fails
+ * on a key nothing references: not a literal in the frontend, not an API
+ * message key, and not under an allowed dynamic prefix. The prefix allowlist is
+ * explicit so a new `t(`prefix.${x}`)` must be registered, and a stale entry
+ * fails too.
+ *
+ * This script fails on all of them. It reads the locale modules directly (Node strips
  * the types) and greps the backend for every `message_key: '…'` literal.
  *
  *   node scripts/check-i18n-keys.mjs
@@ -109,6 +115,91 @@ for (const [key, faText] of reference) {
     for (const name of expected) if (!actual.has(name)) fail(`${lang} "${key}" lost the {{${name}}} placeholder`);
     for (const name of actual) if (!expected.has(name)) fail(`${lang} "${key}" adds an unknown {{${name}}}`);
   }
+}
+
+// 4. No dead keys: every locale key is referenced in the frontend (a literal
+//    string, or a dynamic prefix), emitted by the API, or covered by an
+//    allowed dynamic prefix. The allowlist is explicit on purpose: a new
+//    `t(`prefix.${x}`)` in the code must be added here, so a dynamic call
+//    cannot silently mask a key nobody uses. A stale prefix fails too.
+const DYNAMIC_PREFIXES = [
+  'ai.modules.',
+  'changeStatus.',
+  'changeType.',
+  'checkin.focusLevels.',
+  'checkin.levels.',
+  'decision.',
+  'energy.',
+  'entityType.',
+  'entry.',
+  'entryDetail.action.',
+  'entryDetail.origin.',
+  'eventStatus.',
+  'family.',
+  'feedbackReasons.',
+  'insight.days.',
+  'method.hint.',
+  'method.type.',
+  'nextAction.confidenceLevels.',
+  'origin.',
+  'priority.',
+  'privacy.',
+  'reasons.',
+  'recovery.reason.',
+  'recovery.severity.',
+  'relations.type.',
+  'seasons.',
+  'settings.oauthClients.',
+  'status.',
+  'suggested.reasons.',
+  'suggestedEventTypes.',
+  'template.',
+  'timeOfDay.',
+  'trigger.',
+  'weather.',
+];
+
+const walkFrontend = (dir, out = []) => {
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      if (entry === 'locales') continue; // the tables themselves are not usages
+      walkFrontend(path, out);
+    } else if (/\.(ts|tsx)$/.test(entry) && !/\.spec\.tsx?$/.test(entry)) out.push(path);
+  }
+  return out;
+};
+
+const frontendSource = walkFrontend(join(ROOT, 'frontend/src'))
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
+// i18next accepts both `ns.key` and `ns:key`; the flattened tables use dots.
+const normaliseKey = (raw) => raw.replace(':', '.');
+const literalKeys = new Set(
+  [...frontendSource.matchAll(/['"`]([a-zA-Z][\w.:-]*)['"`]/g)].map((match) => normaliseKey(match[1])),
+);
+const dynamicPrefixes = new Set();
+for (const match of frontendSource.matchAll(/t\(\s*[`'"]([\w-]*(?:[.:][\w-]+)*[.:])\$\{/g)) {
+  dynamicPrefixes.add(normaliseKey(match[1]));
+}
+for (const match of frontendSource.matchAll(/t\(\s*[`'"]([\w-]*(?:[.:][\w-]+)*[.:])['"]\s*\+/g)) {
+  dynamicPrefixes.add(normaliseKey(match[1]));
+}
+
+for (const prefix of dynamicPrefixes) {
+  if (!DYNAMIC_PREFIXES.includes(prefix)) {
+    fail(`dynamic prefix "${prefix}" is not in DYNAMIC_PREFIXES — add it to the allowlist`);
+  }
+}
+for (const prefix of DYNAMIC_PREFIXES) {
+  if (![...reference.keys()].some((key) => key.startsWith(prefix))) {
+    fail(`stale DYNAMIC_PREFIXES entry "${prefix}" matches no key`);
+  }
+}
+for (const key of reference.keys()) {
+  if (emitted.has(key) || literalKeys.has(key)) continue;
+  if (DYNAMIC_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
+  fail(`unused key "${key}"`);
 }
 
 const total = reference.size;

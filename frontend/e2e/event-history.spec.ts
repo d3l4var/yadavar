@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { registerAccount } from './register';
+import { tehranMidday } from './time';
 
 /**
  * The history of one event.
@@ -62,10 +63,7 @@ test.describe('event history', () => {
     // A fixed local midday, not now+24h: the browser runs in Asia/Tehran, so a
     // late-evening run plus the +2h move below crossed midnight and the entry
     // landed on the next day, outside the day view this test opens.
-    const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(
-      new Date(Date.now() + 86_400_000),
-    );
-    const start = new Date(`${tomorrow}T10:00:00+03:30`);
+    const start = tehranMidday(1);
 
     const title = `رویداد تاریخچه ${Date.now()}`;
     const created = await request.post(`${API}/calendar/entries`, {
@@ -111,10 +109,7 @@ test.describe('event history', () => {
     const calendars = await (await request.get(`${API}/calendar/calendars`, { headers: auth })).json();
     // Same fixed midday anchor as the first test: the day view renders 06:00–23:00
     // only, so a now+48h fixture run after midnight Tehran never draws its chip.
-    const dayAfter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(
-      new Date(Date.now() + 172_800_000),
-    );
-    const start = new Date(`${dayAfter}T10:00:00+03:30`);
+    const start = tehranMidday(2);
 
     const title = `بدون تغییر ${Date.now()}`;
     const created = await request.post(`${API}/calendar/entries`, {

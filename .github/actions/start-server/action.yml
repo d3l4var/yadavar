@@ -1,0 +1,53 @@
+name: Start server
+description: >-
+  Boot a long-running server in the background and wait until its URL answers.
+  On failure the last 100 log lines are printed and the step fails — a silent
+  timeout would let the next step fail with a misleading error.
+
+inputs:
+  command:
+    description: Command line to run in the background.
+    required: false
+    default: node dist/main.js
+  working-directory:
+    description: Directory (relative to the workspace) to run the command in.
+    required: false
+    default: backend
+  url:
+    description: URL polled until it answers.
+    required: false
+    default: http://127.0.0.1:3000/health
+  log-file:
+    description: Where the server's stdout/stderr is written.
+    required: false
+    default: /tmp/api.log
+  timeout-seconds:
+    description: How long to wait for the URL before failing.
+    required: false
+    default: '40'
+
+runs:
+  using: composite
+  steps:
+    - name: Boot and wait for the URL
+      shell: bash
+      env:
+        START_COMMAND: ${{ inputs.command }}
+        START_DIR: ${{ inputs.working-directory }}
+        HEALTH_URL: ${{ inputs.url }}
+        LOG_FILE: ${{ inputs.log-file }}
+        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE/$START_DIR"
+        bash -c "$START_COMMAND" > "$LOG_FILE" 2>&1 &
+        for i in $(seq 1 "$TIMEOUT_SECONDS"); do
+          if curl -fsS -m 2 "$HEALTH_URL" >/dev/null 2>&1; then
+            echo "$START_COMMAND is up after ${i}s"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "no answer from $HEALTH_URL within ${TIMEOUT_SECONDS}s; last 100 log lines:" >&2
+        tail -n 100 "$LOG_FILE" >&2 || true
+        exit 1

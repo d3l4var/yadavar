@@ -37,7 +37,7 @@ SKIP_SEED=1 deploy/install.sh
 ## استقرار یک تغییر جدید
 
 ```bash
-scripts/deploy-container.sh            # sync + npm ci (در صورت تغییر lock) + typecheck + build + restart + health
+scripts/deploy-local.sh               # داخل کانتینر (/srv/yadavar): npm ci (در صورت تغییر lock) + typecheck + build + restart + health
 ```
 
 ## چه چیزی کجا نصب می‌شود

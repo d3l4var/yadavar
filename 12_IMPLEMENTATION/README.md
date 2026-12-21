@@ -43,7 +43,7 @@ backend/                 NestJS API
   test/                  e2e (global-setup با psql، setup-env)
 frontend/                React + Vite + Tailwind (RTL)
 deploy/                  yadavar-api.service، nginx-yadavar.conf
-scripts/                 sync-to-container، db-reset، install-api-service، install-web، smoke-test، reseed-demo
+scripts/                 deploy-local، db-reset، install-api-service، install-web، smoke-test، reseed-demo
 .github/workflows/ci.yml
 12_IMPLEMENTATION/       همین سند
 ```
@@ -61,14 +61,14 @@ Host (Manjaro)
     └── Redis 7 (refresh token rotation + شمارش شکست ورود)
 ```
 
-کد روی هاست در `~/Projects/yadavar` نگهداری می‌شود و با `scripts/sync-to-container.sh` به `/srv/yadavar` کانتینر همگام می‌شود (بدون node_modules/dist).
+تنها کپی کاری مخزن همان `/srv/yadavar` داخل کانتینر است (git remote: `origin`، با `git` و `gh` نصب‌شده در کانتینر)؛ دایرکتوری محلی روی هاست وجود ندارد. توسعه، تست، commit و push همه داخل کانتینر انجام می‌شود: `runuser -u ubuntu -- git ...` یا مستقیم با کاربر `ubuntu`. استقرار محلی: `scripts/deploy-local.sh` (یا `scripts/deploy.sh`). `scripts/sync-to-container.sh` و `scripts/deploy-container.sh` فقط برای provisioning اولیه از یک clone تازه به کار می‌روند.
 
 ### راه‌اندازی از صفر
 
 ```bash
 incus launch images:ubuntu/24.04 yadavar
-# نصب Node 22/26، PostgreSQL 16، Redis 7، nginx (اسکریپت‌های scripts/ و deploy/)
-./scripts/sync-to-container.sh
+# نصب Node 22/26، PostgreSQL 16، Redis 7، nginx، git و gh داخل کانتینر
+incus exec yadavar -- runuser -u ubuntu -- bash -lc 'git clone https://github.com/d3l4var/yadavar.git /srv/yadavar'
 incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && npm ci && npx prisma generate && npm run build'
 incus exec yadavar -- runuser -u ubuntu -- bash -lc 'bash /srv/yadavar/scripts/db-reset.sh'   # DDL + شمارش‌ها
 incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && npm run db:seed'

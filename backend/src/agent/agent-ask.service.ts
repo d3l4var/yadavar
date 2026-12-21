@@ -3,6 +3,7 @@ import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError, type ToolContext } from './tool-contract';
 import { RuleBasedPlanner, type Planner } from './planner';
+import { LlmPlannerService, PLANNER_MODEL_NAME } from './llm/llm-planner';
 import { AgentProposalsService } from './agent-proposals.service';
 import { LlmGateService } from './llm/llm-gate.service';
 import { COUNSEL_WORDS } from './intent';
@@ -170,6 +171,12 @@ export class AgentAskService {
      * the user a slightly duller sentence, never an error.
      */
     private readonly counselOrchestrator: CounselOrchestrator,
+    /**
+     * A4 — the LLM planner. Optional on purpose: the unit suites build this service
+     * with five arguments to pin the rule-based paths, and those paths must behave
+     * exactly as before when no planner is wired in.
+     */
+    private readonly llmPlanner?: LlmPlannerService,
   ) {}
 
   async ask(
@@ -185,13 +192,39 @@ export class AgentAskService {
   ) {
     const trimmed = (question ?? '').trim().slice(0, MAX_QUESTION);
     const now = new Date();
-    const plan = this.planner.plan(trimmed, now);
     const persian = locale ? locale === 'fa' : /[\u0600-\u06FF]/.test(trimmed);
 
-    // A3.5 — the rule-based planner is tried first and stays first: the common cases
-    // never cost a network call and never leave the machine. Only a question it
-    // explicitly could not read is offered to the provider, and only with consent.
-    const fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
+    // A4 — the planner order for a consented user: the provider plans the turn, and
+    // the rule planner is the fallback when the provider is unavailable, too slow or
+    // returns an unusable plan. What the provider sees is still only the question and
+    // the tool catalog — never data — so the answers below remain deterministic
+    // templates over real results. For a user without consent, nothing changes:
+    // rules first, and the A3.5 tool-choice fallback only for what rules cannot read.
+    let plan = this.planner.plan(trimmed, now);
+    let plannerUsed = this.planner.name;
+    let fallback: { tool: string; input: Record<string, unknown> } | null = null;
+
+    if (this.llmPlanner) {
+      const llm = await this.llmPlanner.plan(user, trimmed, now, { locale, context });
+      if (llm.plan) {
+        plan = llm.plan;
+        plannerUsed = PLANNER_MODEL_NAME;
+      } else if (llm.reason !== 'provider_error') {
+        // 'not_allowed' (no consent / no provider) or 'invalid' (the provider spoke
+        // but the plan broke the contract): the A3.5 tool-choice fallback still
+        // applies — for 'invalid' the provider is up and a tighter choice may work.
+        fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
+      } else {
+        // The provider already failed once. Re-asking it for a tool choice would
+        // stack a second timeout on the user's request for nothing — keep the
+        // local plan or refusal instead.
+        this.logger.warn(`llm planner unavailable (${llm.reason}); the rule-based plan stands`);
+      }
+    } else {
+      // Legacy wiring (unit suites build this service without a planner): the
+      // A3.5 flow, unchanged.
+      fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
+    }
 
     // The ledger records the *intent*, not the sentence. Storing the question text would
     // make `agent_runs` a second copy of what the user typed — the one thing the ledger's
@@ -301,7 +334,7 @@ export class AgentAskService {
     return {
       run_id: ctx.runId,
       correlation_id: ctx.correlationId,
-      planner: fallback ? `rule-based+${this.llm.model ?? 'llm'}` : this.planner.name,
+      planner: fallback ? `rule-based+${this.llm.model ?? 'llm'}` : plannerUsed,
       intent: plan.intent,
       answer: text,
       citations: citations.length ? citations : answer.citations,

@@ -78,6 +78,16 @@ export class LlmGateService {
     return this.client.generateResponse(prompt, options);
   }
 
+  /**
+   * A4 — the planner's single-shot JSON completion, behind the same gate. The
+   * orchestrator asks the gate, never the client, for the same reason as above: the
+   * key and the endpoint stay inside this module, and one place decides whether
+   * anything may leave the server at all.
+   */
+  async completeJson(system: string, user: string, options: { maxTokens?: number } = {}) {
+    return this.client.completeJson(system, user, options);
+  }
+
   static isLlmError(error: unknown): error is LlmError {
     return error instanceof LlmError;
   }

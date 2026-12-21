@@ -427,6 +427,83 @@ export class CalendarService {
     };
   }
 
+  /**
+   * Goals (هدف) for the aggregate views.
+   *
+   * A goal in this product is a commitment that occupies whole days — the all-day
+   * entries the user lays across the calendar («exam week», «trip», «launch»).
+   * They are the records the week grid already rings in the plan's own colour;
+   * the month/season/year views surface them as a section so a longer horizon
+   * still shows what the period is *for*, not only how busy it is.
+   *
+   * Read-only over existing rows: no new table, no new write path. Progress
+   * comes from the tasks scheduled into the goal's block (scheduled_slot_id),
+   * so a goal with no attached tasks reports an honest `null` instead of a fake 0%.
+   */
+  async goals(userId: string, q: Record<string, string | undefined>) {
+    const view = (q.view ?? 'month') as 'month' | 'season' | 'year';
+    if (!['month', 'season', 'year'].includes(view)) throw AppError.validation('view must be month, season or year');
+
+    const anchor = q.anchor ? new Date(q.anchor) : new Date();
+    if (Number.isNaN(anchor.getTime())) throw AppError.validation('anchor must be an ISO date');
+    const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
+
+    // Same period resolution as summary(), including the Persian year: a goal
+    // section that silently switched to Gregorian months would answer a
+    // different question than the grid above it.
+    const persianYear = view === 'year' && q.calendar === 'persian' ? jalaaliYearOf(anchor) : null;
+    const gregorianRange = persianYear ? null : rangeForView(view, anchor, hemisphere);
+    const persianRange = persianYear ? jalaaliYearRange(persianYear) : null;
+    const start = (persianRange ?? gregorianRange)!.start;
+    const end = (persianRange ?? gregorianRange)!.end;
+    const label = persianYear ? String(persianYear) : gregorianRange!.label;
+
+    // Overlap, not containment — a goal that ends mid-month is still this month's.
+    const rows = await this.prisma.calendar_entries.findMany({
+      where: { calendars: { user_id: userId }, deleted_at: null, all_day: true, start_at: { lt: end }, end_at: { gt: start } },
+      select: { id: true, title: true, description: true, entry_type: true, start_at: true, end_at: true },
+      orderBy: { start_at: 'asc' },
+      take: 50,
+    });
+
+    const goalIds = rows.map((r) => r.id);
+    const [taskRows, labelMap] = await Promise.all([
+      goalIds.length
+        ? this.prisma.tasks.findMany({
+            where: { user_id: userId, scheduled_slot_id: { in: goalIds }, deleted_at: null },
+            select: { scheduled_slot_id: true, status: true },
+          })
+        : Promise.resolve([] as Array<{ scheduled_slot_id: string | null; status: string }>),
+      goalIds.length ? this.labels.labelsFor('CALENDAR_ENTRY', goalIds) : Promise.resolve(new Map()),
+    ]);
+
+    const progress = new Map<string, { total: number; completed: number }>();
+    for (const task of taskRows) {
+      const id = task.scheduled_slot_id;
+      if (!id) continue;
+      const bucket = progress.get(id) ?? { total: 0, completed: 0 };
+      bucket.total += 1;
+      if (task.status === 'COMPLETED') bucket.completed += 1;
+      progress.set(id, bucket);
+    }
+
+    return {
+      view,
+      label,
+      range: { start: start.toISOString(), end: end.toISOString() },
+      goals: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        entry_type: row.entry_type,
+        start_at: row.start_at.toISOString(),
+        end_at: row.end_at.toISOString(),
+        labels: labelMap.get(row.id) ?? [],
+        tasks: progress.get(row.id) ?? null,
+      })),
+    };
+  }
+
   async getEntry(userId: string, id: string) {
     const row = await this.prisma.calendar_entries.findFirst({
       where: { id, calendars: { user_id: userId }, deleted_at: null },

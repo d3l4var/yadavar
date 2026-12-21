@@ -5065,6 +5065,97 @@ paths:
                               type: integer
         '400':
           $ref: '#/components/responses/BadRequest'
+  /calendar/goals:
+    get:
+      tags: [Calendar]
+      summary: اهداف (هدف) بازه — متعهدیت‌های همه‌روزهٔ ماه / فصل / سال برای نماهای تجمیعی تقویم
+      operationId: calendarGoals
+      parameters:
+        - name: view
+          in: query
+          schema:
+            type: string
+            enum: [month, season, year]
+            default: month
+        - name: anchor
+          in: query
+          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          schema:
+            type: string
+            format: date-time
+        - name: hemisphere
+          in: query
+          schema:
+            type: string
+            enum: [north, south]
+            default: north
+        - name: calendar
+          in: query
+          description: برای view=year، تقویم سال (persian ⇒ بازهٔ جلالی)
+          schema:
+            type: string
+            enum: [gregorian, persian]
+            default: gregorian
+      responses:
+        '200':
+          description: اهداف بازه به‌همراه پیشرفت کارهای متصل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      view:
+                        type: string
+                      label:
+                        type: string
+                      range:
+                        type: object
+                        properties:
+                          start:
+                            type: string
+                            format: date-time
+                          end:
+                            type: string
+                            format: date-time
+                      goals:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            title:
+                              type: string
+                            description:
+                              nullable: true
+                            entry_type:
+                              type: string
+                            start_at:
+                              type: string
+                              format: date-time
+                            end_at:
+                              type: string
+                              format: date-time
+                            labels:
+                              type: array
+                              items:
+                                $ref: '#/components/schemas/Label'
+                            tasks:
+                              nullable: true
+                              type: object
+                              properties:
+                                total:
+                                  type: integer
+                                completed:
+                                  type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /calendar/entries/{id}/items:
     get:
       tags: [Calendar]

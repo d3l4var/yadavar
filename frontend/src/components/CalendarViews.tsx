@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { CalendarDays, Flame } from 'lucide-react';
 import { durationLabel } from '../lib/format';
 import { intlLocale } from '../i18n';
+import { GoalSection, goalDayColors, type CalendarGoal } from './goals/GoalSection';
 
 export interface SummaryBucket {
   key: string;
@@ -72,8 +73,16 @@ const weekdayInitials = (): string[] => {
   return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(base + index * 86_400_000)));
 };
 
-/** Month grid — one cell per day, tinted by how busy the day is. */
-export function MonthView({ summary, onPickDay }: { summary: CalendarSummary; onPickDay: (iso: string) => void }) {
+/** Month grid — one cell per day, tinted by how busy the day is, ringed by the goal it hosts. */
+export function MonthView({
+  summary,
+  goals = [],
+  onPickDay,
+}: {
+  summary: CalendarSummary;
+  goals?: CalendarGoal[];
+  onPickDay: (iso: string) => void;
+}) {
   const { t } = useTranslation();
   const buckets = summary.buckets;
   const max = Math.max(1, ...buckets.map((b) => b.busy_minutes));
@@ -83,54 +92,93 @@ export function MonthView({ summary, onPickDay }: { summary: CalendarSummary; on
   const startWeekday = (new Date(Date.UTC(fy, fm - 1, fd)).getUTCDay() + 1) % 7; // Saturday-first
   const blanks = Array.from({ length: startWeekday });
   const weekdays = weekdayInitials();
+  // The month view's visual change: a day a goal spans carries that goal's own
+  // colour as a ring — the same language as the week grid's all-day ring, so
+  // the commitment reads through both horizons without learning new shapes.
+  const rings = goalDayColors(goals);
 
   return (
-    <div className="card p-3">
-      <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[11px] text-ink-400">
-        {weekdays.map((day, index) => (
-          <span key={`${day}-${index}`}>{day}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {blanks.map((_, index) => (
-          <span key={`blank-${index}`} />
-        ))}
-        {buckets.map((bucket) => {
-          const intensity = bucket.busy_minutes / max;
-          const today = bucket.key === new Date().toISOString().slice(0, 10);
-          return (
-            <button
-              key={bucket.key}
-              type="button"
-              onClick={() => onPickDay(bucket.key)}
-              className={clsx(
-                'flex min-h-[64px] flex-col items-start justify-between rounded-lg border p-1.5 text-end transition hover:border-primary-400',
-                today ? 'border-primary-500 ring-1 ring-primary-300' : 'border-ink-200',
-              )}
-              style={intensity > 0 ? { background: `rgb(var(--primary-500) / ${0.06 + intensity * 0.22})` } : undefined}
-              aria-label={t('calendarViews.monthCellAria', { key: bucket.key, count: bucket.entry_count })}
-            >
-              <span className={clsx('text-xs', today ? 'font-bold text-primary-700' : 'text-ink-600')}>{DAY_NUMBER(bucket.key)}</span>
-              {bucket.entry_count > 0 && (
-                <span className="w-full space-y-0.5 text-[10px] leading-tight text-ink-500">
-                  {(bucket.ranges ?? []).slice(0, 2).map((range) => (
-                    <span key={range.start} className="block truncate" dir="ltr">
-                      {timeRange(range.start, range.end)}
-                    </span>
-                  ))}
-                  {bucket.entry_count > 2 && <span className="block text-ink-400">+{bucket.entry_count - 2}</span>}
+    <div className="space-y-3">
+      <div className="card p-3">
+        <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[11px] text-ink-400">
+          {weekdays.map((day, index) => (
+            <span key={`${day}-${index}`}>{day}</span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {blanks.map((_, index) => (
+            <span key={`blank-${index}`} />
+          ))}
+          {buckets.map((bucket) => {
+            const intensity = bucket.busy_minutes / max;
+            const today = bucket.key === new Date().toISOString().slice(0, 10);
+            const ring = rings.get(bucket.key);
+            return (
+              <button
+                key={bucket.key}
+                type="button"
+                onClick={() => onPickDay(bucket.key)}
+                className={clsx(
+                  'flex min-h-[64px] flex-col items-start justify-between rounded-lg border p-1.5 text-end transition hover:border-primary-400',
+                  today ? 'border-primary-500' : 'border-ink-200',
+                )}
+                style={
+                  ring
+                    ? // The goal's ring replaces the flat border so the day reads as
+                      // "inside a commitment" even at a glance; today keeps its
+                      // primary ring stacked on top of it.
+                      {
+                        boxShadow: today
+                          ? `0 0 0 2px ${ring}, 0 0 0 4px rgb(var(--primary-500))`
+                          : `0 0 0 2px ${ring}`,
+                        background: intensity > 0 ? `rgb(var(--primary-500) / ${0.06 + intensity * 0.22})` : undefined,
+                      }
+                    : today
+                      ? { boxShadow: '0 0 0 2px rgb(var(--primary-500))' }
+                      : intensity > 0
+                        ? { background: `rgb(var(--primary-500) / ${0.06 + intensity * 0.22})` }
+                        : undefined
+                }
+                aria-label={
+                  ring
+                    ? t('calendarViews.monthGoalCellAria', { key: bucket.key, count: bucket.entry_count })
+                    : t('calendarViews.monthCellAria', { key: bucket.key, count: bucket.entry_count })
+                }
+                data-goal-color={ring ?? undefined}
+              >
+                <span className={clsx('text-xs', today ? 'font-bold text-primary-700' : 'text-ink-600')}>
+                  {DAY_NUMBER(bucket.key)}
                 </span>
-              )}
-            </button>
-          );
-        })}
+                {bucket.entry_count > 0 && (
+                  <span className="w-full space-y-0.5 text-[10px] leading-tight text-ink-500">
+                    {(bucket.ranges ?? []).slice(0, 2).map((range) => (
+                      <span key={range.start} className="block truncate" dir="ltr">
+                        {timeRange(range.start, range.end)}
+                      </span>
+                    ))}
+                    {bucket.entry_count > 2 && <span className="block text-ink-400">+{bucket.entry_count - 2}</span>}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
+      <GoalSection goals={goals} />
     </div>
   );
 }
 
-/** Season view — the three months of the meteorological season side by side. */
-export function SeasonView({ summary, onPickMonth }: { summary: CalendarSummary; onPickMonth: (iso: string) => void }) {
+/** Season view — the three months of the meteorological season side by side, plus the season's goals. */
+export function SeasonView({
+  summary,
+  goals = [],
+  onPickMonth,
+}: {
+  summary: CalendarSummary;
+  goals?: CalendarGoal[];
+  onPickMonth: (iso: string) => void;
+}) {
   const { t } = useTranslation();
   const max = Math.max(1, ...summary.buckets.map((b) => b.busy_minutes));
   return (
@@ -187,12 +235,21 @@ export function SeasonView({ summary, onPickMonth }: { summary: CalendarSummary;
           );
         })}
       </div>
+      <GoalSection goals={goals} />
     </div>
   );
 }
 
-/** Year view — twelve months as a heatmap. */
-export function YearView({ summary, onPickMonth }: { summary: CalendarSummary; onPickMonth: (iso: string) => void }) {
+/** Year view — twelve months as a heatmap, plus the year's goals. */
+export function YearView({
+  summary,
+  goals = [],
+  onPickMonth,
+}: {
+  summary: CalendarSummary;
+  goals?: CalendarGoal[];
+  onPickMonth: (iso: string) => void;
+}) {
   const { t } = useTranslation();
   const max = Math.max(1, ...summary.buckets.map((b) => b.busy_minutes));
   return (
@@ -236,6 +293,7 @@ export function YearView({ summary, onPickMonth }: { summary: CalendarSummary; o
           );
         })}
       </div>
+      <GoalSection goals={goals} />
     </div>
   );
 }

@@ -253,4 +253,73 @@ export class LlmClient {
     if (!parsed) throw new LlmError('MALFORMED', 'Provider returned no text');
     return parsed;
   }
+
+  /**
+   * A4 — the planner's completion: a system contract and a JSON payload in, one
+   * JSON object out. Same pinned model, same timeout, `reasoning_effort: none` and
+   * temperature 0 as `chooseTool()` — planning is extraction, not creativity, and
+   * the budget is what keeps a planner timeout from turning the whole turn into a
+   * 503 against the API's 10s cap.
+   *
+   * The parser tolerates a fenced block (`\u0060\u0060\u0060json … \u0060\u0060\u0060`) because this model
+   * occasionally wraps JSON in one; anything else non-JSON is MALFORMED, which the
+   * planner treats as a provider failure and falls back to the rules.
+   */
+  async completeJson(system: string, user: string, options: { maxTokens?: number } = {}): Promise<unknown> {
+    if (!this.config) throw new LlmError('NOT_CONFIGURED', 'No LLM provider is configured');
+    const maxTokens = options.maxTokens ?? 500;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.config.model,
+          temperature: 0,
+          // snake_case: the OpenAI-compatible contract, like chooseTool() below.
+          max_tokens: maxTokens,
+          reasoning_effort: 'none',
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ] satisfies LlmMessage[],
+        }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') {
+        throw new LlmError('TIMEOUT', `Provider did not answer within ${this.config.timeoutMs}ms`);
+      }
+      throw new LlmError('HTTP', `Provider request failed: ${(error as Error).message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
+      // Status only: an error body may echo the key.
+      throw new LlmError('HTTP', `Provider answered ${response.status}`);
+    }
+
+    const body = (await response.json().catch(() => null)) as
+      | { choices?: Array<{ message?: { content?: string } }> }
+      | null;
+    const content = body?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') throw new LlmError('MALFORMED', 'Provider returned no content');
+
+    const text = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new LlmError('MALFORMED', 'Provider did not return JSON');
+    }
+    return parsed;
+  }
 }

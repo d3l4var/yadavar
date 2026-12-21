@@ -5,10 +5,10 @@ import { registerAccount } from './register';
  * The end-of-day review, from the product.
  *
  * `GET /planning/daily-review` has been building a real answer for a while — what got
- * done, what is open, what is overdue, what tomorrow already owes — and no page asked
- * for it. These tests are the door, and they check the two things that make a review
- * useful rather than decorative: the numbers come from the account's own work, and a
- * decision actually changes something.
+ * done, what is open, what is overdue, what tomorrow already owes. The review lives on
+ * the tasks page now (the standalone page is gone): the list is the daily surface, the
+ * review is the closing ritual, so the toggle button opens the panel and every test
+ * below drives the same door a user drives.
  */
 
 const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
@@ -24,6 +24,13 @@ async function signIn(page: Page, current: Session) {
   await page.addInitScript((value) => {
     localStorage.setItem('yadavar-auth', JSON.stringify({ state: value, version: 0 }));
   }, current);
+}
+
+/** The review panel is behind a toggle on the tasks page; every test opens it the same way. */
+async function openReview(page: import('@playwright/test').Page) {
+  await page.goto('/tasks');
+  await page.getByTestId('review-toggle').click();
+  await expect(page.getByTestId('review-panel')).toBeVisible({ timeout: 20_000 });
 }
 
 async function createTask(request: APIRequestContext, token: string, body: Record<string, unknown>): Promise<string> {
@@ -51,7 +58,7 @@ test.describe('daily review', () => {
     await createTask(request, current.token, { title: 'کار باز برای بازبینی' });
 
     await signIn(page, current);
-    await page.goto('/review');
+    await openReview(page);
 
     await expect(page.getByTestId('review-summary')).toBeVisible({ timeout: 20_000 });
     // One open task, nothing completed, nothing overdue.
@@ -65,7 +72,7 @@ test.describe('daily review', () => {
     const id = await createTask(request, current.token, { title });
 
     await signIn(page, current);
-    await page.goto('/review');
+    await openReview(page);
     await expect(page.getByTestId('review-decisions')).toBeVisible({ timeout: 20_000 });
 
     const row = page.getByTestId('review-task').filter({ hasText: title });
@@ -97,7 +104,7 @@ test.describe('daily review', () => {
     await createTask(request, current.token, { title: `بازگشت ${Date.now()}` });
 
     await signIn(page, current);
-    await page.goto('/review');
+    await openReview(page);
     await expect(page.getByTestId('review-decisions')).toBeVisible({ timeout: 20_000 });
 
     const row = page.getByTestId('review-task').first();
@@ -116,7 +123,7 @@ test.describe('daily review', () => {
       timezone: 'Asia/Tehran',
     });
     await signIn(page, quiet);
-    await page.goto('/review');
+    await openReview(page);
 
     await expect(page.getByTestId('review-nothing-to-decide')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('review-tomorrow-empty')).toBeVisible();

@@ -21,9 +21,7 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/notes', name: 'notes' },
   { path: '/events', name: 'events' },
   { path: '/labels', name: 'labels' },
-  { path: '/planning', name: 'planning' },
   { path: '/settings', name: 'settings' },
-  { path: '/ai', name: 'ai' },
 ];
 
 const LANGS = [
@@ -113,7 +111,7 @@ for (const lang of LANGS) {
 
 test('the AI settings card and the audit panel are reachable and honest', async ({ page }) => {
   // Both live on the AI page; Settings only links to it (one home per setting).
-  await page.goto('/ai');
+  await page.goto('/settings');
   const card = page.getByTestId('ai-provider');
   await expect(card).toBeVisible({ timeout: 15_000 });
   // The card must name the provider the registry reports, not a placeholder.

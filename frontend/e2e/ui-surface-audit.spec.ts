@@ -36,8 +36,6 @@ const PAGES = [
   { path: '/calendar', name: 'calendar' },
   { path: '/events', name: 'events' },
   { path: '/labels', name: 'labels' },
-  { path: '/planning', name: 'planning' },
-  { path: '/ai', name: 'ai' },
   { path: '/settings', name: 'settings' },
 ];
 

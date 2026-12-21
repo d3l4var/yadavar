@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { LogOut, Sparkles } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { FileText, ListChecks, LogOut, ShieldCheck, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { API_BASE, errorMessage, get, patch, post, signOut } from '../lib/api';
 import { Badge, ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
@@ -10,8 +10,16 @@ import LanguageSettings from '../components/LanguageSettings';
 import LocationSettings from '../components/LocationSettings';
 import WebhooksSettings from '../components/WebhooksSettings';
 import OAuthClientsSettings from '../components/OAuthClientsSettings';
+import AiSettingsCard from '../components/AiSettingsCard';
+import { RankingWeightsCard } from '../components/RankingWeightsCard';
+import { KnowledgeTransparencyCard } from '../components/KnowledgeTransparencyCard';
+import AiWorkbench from '../components/ai/AiWorkbench';
 import { useAuth } from '../store/auth';
 import type { PlanningMethodType, PlanningProfile, User } from '../lib/types';
+
+const AuditLogPanel = lazy(() =>
+  import('../components/audit/AuditLogPanel').then((module) => ({ default: module.AuditLogPanel })),
+);
 
 const METHOD_TYPES: PlanningMethodType[] = ['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE'];
 
@@ -31,6 +39,13 @@ const TIMEZONES: string[] = (() => {
   }
 })();
 
+/** What the AI can do, in the user's words — moved here with the workbench. */
+const AI_CAPABILITIES = [
+  { icon: FileText, titleKey: 'ai.capSummarize', hintKey: 'ai.capSummarizeHint' },
+  { icon: ListChecks, titleKey: 'ai.capLabels', hintKey: 'ai.capLabelsHint' },
+  { icon: Sparkles, titleKey: 'ai.capActions', hintKey: 'ai.capActionsHint' },
+];
+
 export default function Settings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -39,6 +54,10 @@ export default function Settings() {
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<User>('/users/me') });
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => get<PlanningProfile[]>('/calendar/planning-profiles') });
+  // Consent gates the workbench: the same switch AiSettingsCard writes, read
+  // here so the panel above reflects it without prop drilling.
+  const aiSettings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<{ enabled: boolean }>('/ai/settings') });
+  const aiEnabled = aiSettings.data?.enabled === true;
   const [form, setForm] = useState({ display_name: '', timezone: 'Asia/Tehran' });
 
   useEffect(() => {
@@ -343,21 +362,54 @@ export default function Settings() {
       {/* Inbound integration: the apps the user lets act on their behalf. */}
       <OAuthClientsSettings />
 
-      {/* AI lives on its own page: consent, the workbench and the trail. Keeping
-          a second copy of the same card and panel here meant two places to change
-          a privacy setting and two places that could disagree. */}
-      <section className="card mt-4 flex items-center justify-between gap-3 p-5">
-        <div className="min-w-0">
-          <h2 className="section-title flex items-center gap-2">
-            <Sparkles size={15} className="text-primary-600" aria-hidden />
-            {t('settings.aiSection')}
-          </h2>
-          <p className="mt-1 text-[11px] leading-5 text-ink-500">{t('settings.aiSectionHint')}</p>
-        </div>
-        <Link className="btn-soft shrink-0 px-3 py-1.5 text-xs" to="/ai" data-testid="settings-ai-link">
-          {t('settings.aiSectionOpen')}
-        </Link>
-      </section>
+      {/* AI: consent, workbench and the trail — the standalone AI page folded in
+          here, because its controls *are* settings (consent, modules, proactive)
+          and its answers float with the assistant on every page. One home for the
+          switch, one honest copy of every privacy surface. */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <section className="min-w-0 space-y-4">
+          <AiWorkbench enabled={aiEnabled} />
+
+          <div className="card p-5">
+            <h2 className="section-title mb-3">{t('ai.whatItDoes')}</h2>
+            <ul className="space-y-3">
+              {AI_CAPABILITIES.map(({ icon: Icon, titleKey, hintKey }) => (
+                <li key={titleKey} className="flex items-start gap-3">
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-500/15">
+                    <Icon size={16} aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink-800">{t(titleKey)}</p>
+                    <p className="text-[11px] leading-5 text-ink-500">{t(hintKey)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="card p-5">
+            <h2 className="section-title mb-2 flex items-center gap-2">
+              <ShieldCheck size={15} className="text-emerald-600" aria-hidden />
+              {t('ai.guardrails')}
+            </h2>
+            <ul className="list-disc space-y-1.5 ps-5 text-[11px] leading-5 text-ink-600">
+              <li>{t('ai.guardConsent')}</li>
+              <li>{t('ai.guardPrivate')}</li>
+              <li>{t('ai.guardLocal')}</li>
+              <li>{t('ai.guardTrail')}</li>
+            </ul>
+          </div>
+        </section>
+
+        <aside className="min-w-0 space-y-4">
+          <AiSettingsCard />
+          <KnowledgeTransparencyCard />
+          <RankingWeightsCard />
+          <Suspense fallback={<LoadingBlock />}>
+            <AuditLogPanel />
+          </Suspense>
+        </aside>
+      </div>
 
       <section className="card mt-4 p-5">
         <h2 className="mb-2 section-title">{t('settings.apiConnection')}</h2>

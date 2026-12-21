@@ -17,7 +17,6 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { ToolRouterService } from '../tool-router.service';
 import { AgentRunService } from '../agent-run.service';
 import { AgentProposalsService } from '../agent-proposals.service';
-import { AppError } from '../../common/http/app-error';
 
 // --- Fakes ------------------------------------------------------------------
 

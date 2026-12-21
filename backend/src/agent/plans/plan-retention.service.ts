@@ -15,7 +15,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { retentionAction, COMPLETED_RETENTION_DAYS, PENDING_TTL_MINUTES } from './conversation-context';
+import { COMPLETED_RETENTION_DAYS } from './conversation-context';
 
 @Injectable()
 export class PlanRetentionService {

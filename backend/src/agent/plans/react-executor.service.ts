@@ -24,7 +24,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ToolRouterService } from '../tool-router.service';
 import { AgentRunService } from '../agent-run.service';
 import { ToolRegistry } from '../tool-registry';
-import { AppError } from '../../common/http/app-error';
 import {
   needsReactLoop,
   isReactStepValid,

@@ -15,7 +15,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { StepResult } from './plan-executor';
-import { computeUndoActions, undoAnswer, type UndoAction } from './plan-undo';
 
 /** Extended execution result with undo_token. */
 export interface BatchedExecutionResult {

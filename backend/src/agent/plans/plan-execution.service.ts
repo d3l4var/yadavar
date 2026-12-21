@@ -108,7 +108,7 @@ export class PlanExecutionService {
 
     const results: StepResult[] = [];
     for (const action of actions) {
-      const stepResult = await this.executeStep(userId, action, ctx, planId);
+      const stepResult = await this.executeStep(userId, action, ctx);
       results.push(stepResult);
     }
 
@@ -333,7 +333,6 @@ export class PlanExecutionService {
     userId: string,
     action: { index: number; step: PlanBody['steps'][number]; action: 'invoke' | 'propose' },
     ctx: { runId: string; userId: string; scopes: string[]; correlationId: string },
-    planId: string,
   ): Promise<StepResult> {
     const { index, step } = action;
 

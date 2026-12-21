@@ -9,7 +9,7 @@
 | بخش | وضعیت |
 |---|---|
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۲۷ کنترلر، ۱۸۷ مسیر؛ ۱۸۸ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
-| Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۱۱ صفحه، تقویم با ۵ نما، کشوی مطالعهٔ بلوک/رویداد، بخش وب‌هوک و اپ‌های متصل در تنظیمات |
+| Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۰ جدول، ۶۴ ENUM، ۲۳ مایگریشن از 0001_init تا 0022_notification_plan؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
 | تست | ۱۱۷۶ unit + ۱۶۲ e2e (PostgreSQL/Redis واقعی) + ۱۲۶ Playwright + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |

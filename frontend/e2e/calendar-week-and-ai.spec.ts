@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { registerAccount } from './register';
 
 /**
  * Week view affordances and the AI page.
@@ -43,20 +44,36 @@ async function demoAuth(request: import('@playwright/test').APIRequestContext) {
 }
 
 test('a day with an all-day plan keeps a coloured border, and every day opens the day view', async ({ page, request }) => {
-  const auth = await demoAuth(request);
+  // Self-contained: its own account, calendar and label. The demo account can
+  // hold an unrelated multi-day all-day plan that covers today and takes the
+  // cell's single ring colour, which made this test fail on data it did not
+  // create (a leftover from an interrupted run on 2026-12-19 did exactly that).
+  const session = await registerAccount(request, {
+    api: API,
+    prefix: 'e2e-allday',
+    password: 'E2ePassword123!',
+    timezone: 'Asia/Tehran',
+    displayName: 'All-day E2E',
+  });
+  await page.addInitScript((value) => {
+    localStorage.setItem('yadavar-auth', JSON.stringify({ state: value, version: 0 }));
+  }, session);
+  const auth = { authorization: `Bearer ${session.token}` };
+
+  const me = await (await request.get(`${API}/users/me`, { headers: auth })).json();
   const calendars = await (await request.get(`${API}/calendar/calendars`, { headers: auth })).json();
-  const calendarId = calendars.data[0].id;
+  let calendarId = calendars.data[0]?.id as string | undefined;
+  if (!calendarId) {
+    const created = await request.post(`${API}/calendar/calendars`, { headers: auth, data: { name: 'تقویم تست' } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    calendarId = (await created.json()).data.id as string;
+  }
 
   // The entry must cover exactly one *local* day: a UTC 00:00–23:59 span
   // overlaps two days in Tehran, and the ring correctly follows the block onto
   // both — which is not what this test is about.
-  const me = await (await request.get(`${API}/users/me`, { headers: auth })).json();
   const today = new Date();
   const start = localMidnightUtc(me.data.timezone);
-  // The day key must be the *user's* local date. `dayKey(new Date())` is the
-  // runner's date (UTC in CI), and after 20:30Z those differ by a day in Tehran —
-  // which put the plan in tomorrow's cell and left today's `data-all-day-color`
-  // null.
   const localDay = new Intl.DateTimeFormat('en-CA', {
     timeZone: me.data.timezone,
     year: 'numeric',
@@ -65,30 +82,6 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   }).format(today);
   const end = new Date(start.getTime() + 24 * 3600 * 1000 - 1000);
   const title = `برنامه تمام‌روز ${Date.now()}`;
-
-  // Leftovers from an interrupted run would compete for the day's ring colour
-  // (the cell takes one plan, and an unlabelled leftover is neutral), so clear
-  // this test's own all-day plans before creating a fresh one.
-  const from = new Date(start.getTime() - 2 * 24 * 3600 * 1000).toISOString();
-  const to = new Date(start.getTime() + 3 * 24 * 3600 * 1000).toISOString();
-  const existing = await request.get(`${API}/calendar/entries?start_date=${from}&end_date=${to}&limit=100`, { headers: auth });
-  if (existing.ok()) {
-    // Any *other* all-day plan covering today would compete for the day's single
-    // ring colour, so this test starts from a day with exactly one plan: its own.
-    const todayKey = localDay;
-    for (const row of (await existing.json()).data as { id: string; title: string; all_day: boolean; start_at: string }[]) {
-      if (!row.all_day) continue;
-      const rowDay = new Intl.DateTimeFormat('en-CA', {
-        timeZone: me.data.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date(row.start_at));
-      if (rowDay === todayKey || row.title.startsWith('برنامه تمام‌روز')) {
-        await request.delete(`${API}/calendar/entries/${row.id}`, { headers: auth });
-      }
-    }
-  }
 
   // A label with a known colour: the ring must follow the plan's own colour,
   // not the entry-type fallback.

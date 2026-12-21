@@ -138,6 +138,8 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm run test:e2e` | ۱۶۲/۱۶۲ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۲۶/۱۲۶ (۲۷ فایل) |
+| `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
+| `node scripts/data-census.mjs` | ۷۰ جدول · ۶۴ enum · ۲۳ migration · ۱۹۶۰ از ۱۹۷۱ کاربر آزمونی/پروبی (۱۱ غیرآزمونی) · ۹ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |

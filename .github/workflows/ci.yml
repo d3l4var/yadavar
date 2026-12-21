@@ -243,5 +243,8 @@ jobs:
       - name: Start API
         uses: ./.github/actions/start-server
 
+      - name: Integration probes (webhooks + OAuth live lifecycle)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-live-integrations.mjs
+
       - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs

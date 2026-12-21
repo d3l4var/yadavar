@@ -14,6 +14,7 @@ import { AgentToolsService } from './agent-tools.service';
 import { ToolRegistry } from './tool-registry';
 import { ToolRouterService } from './tool-router.service';
 import { LlmGateService } from './llm/llm-gate.service';
+import { LlmPlannerService } from './llm/llm-planner';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 import { ExplainService } from './knowledge/explain.service';
@@ -57,6 +58,7 @@ import { ReactExecutorService } from './plans/react-executor.service';
     AgentAskService,
     AgentProposalsService,
     LlmGateService,
+    LlmPlannerService,
     CounselOrchestrator,
     ExplainService,
     BreakdownService,

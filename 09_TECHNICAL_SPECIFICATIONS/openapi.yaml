@@ -65,6 +65,12 @@ tags:
     description: یادآوری‌های ملایم
   - name: Users
     description: مدیریت پروفایل و تنظیمات کاربر
+  - name: Health
+    description: بررسی سلامت سرویس (بدون احراز هویت)
+  - name: Check-ins
+    description: ثبت انرژی/تمرکز روزانه و وزن‌های رتبه‌بندی
+  - name: Ranking
+    description: رتبه‌بندی تطبیقی، بازخورد و رویدادهای اجرا
 paths:
   # ============================================================
   # AUTH
@@ -755,10 +761,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProgressStep'
-  /tasks/{id}/progress-steps/{step_id}:
+  /tasks/{id}/progress-steps/{stepId}:
     parameters:
       - $ref: '#/components/parameters/taskId'
-      - name: step_id
+      - name: stepId
         in: path
         required: true
         schema:
@@ -4698,6 +4704,833 @@ paths:
         '403':
           description: رضایت گفت‌وگوی عاملی لازم است
 
+  # ============================================================
+  # CONTRACT COMPLETION — health, register, calendar views, check-ins,
+  # ranking, daily review, brain dump, execution events
+  # ============================================================
+  /health:
+    get:
+      tags: [Health]
+      summary: بررسی سلامت سرویس
+      description: بدون احراز هویت؛ نسخه از package.json خوانده می‌شود.
+      security: []
+      operationId: health
+      responses:
+        '200':
+          description: وضعیت سرویس
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [status, db, cache, version, timestamp]
+                    properties:
+                      status:
+                        type: string
+                        enum: [ok, degraded]
+                      db:
+                        type: string
+                        enum: [ok, down]
+                      cache:
+                        type: string
+                        enum: [ok, down]
+                      version:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: ثبت‌نام حساب تازه
+      security: []
+      operationId: authRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                display_name:
+                  type: string
+                  maxLength: 100
+                timezone:
+                  type: string
+                  maxLength: 50
+                locale:
+                  type: string
+                  maxLength: 10
+      responses:
+        '201':
+          description: حساب ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/UserProfile'
+                      access_token:
+                        type: string
+                      refresh_token:
+                        type: string
+                      expires_in:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: ایمیل قبلاً ثبت شده است
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /capture/brain-dump:
+    post:
+      tags: [Quick Capture]
+      summary: تخلیهٔ ذهنی (Brain Dump) — پیش‌نمایش یا ساخت یک‌تراکنشی
+      description: |
+        `mode: preview` فقط خط‌ها را پارس می‌کند. `mode: create` همهٔ موارد را در یک
+        تراکنش می‌سازد (یادداشت تخلیه + کارها/یادداشت‌ها + روابط)؛ یا همه ثبت می‌شوند یا هیچ.
+      operationId: brainDump
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 20000
+                mode:
+                  type: string
+                  enum: [preview, create]
+                  default: preview
+                items:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [text, type]
+                    properties:
+                      text:
+                        type: string
+                        maxLength: 500
+                      type:
+                        type: string
+                        enum: [task, note]
+      responses:
+        '201':
+          description: نتیجهٔ پیش‌نمایش یا ساخت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    oneOf:
+                      - type: object
+                        required: [mode, items]
+                        properties:
+                          mode:
+                            type: string
+                            enum: [preview]
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/BrainDumpLine'
+                      - type: object
+                        required: [mode, dump_note_id, created, tasks, notes]
+                        properties:
+                          mode:
+                            type: string
+                            enum: [create]
+                          dump_note_id:
+                            type: string
+                            format: uuid
+                          created:
+                            type: object
+                            properties:
+                              tasks:
+                                type: integer
+                              notes:
+                                type: integer
+                          tasks:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                title:
+                                  type: string
+                                status:
+                                  type: string
+                          notes:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                title:
+                                  type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /calendar/calendars:
+    get:
+      tags: [Calendar]
+      summary: لیست تقویم‌های کاربر
+      operationId: listCalendars
+      responses:
+        '200':
+          description: تقویم‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Calendar'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Calendar]
+      summary: ساخت تقویم تازه
+      operationId: createCalendar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                timezone:
+                  type: string
+                  maxLength: 50
+                default_view:
+                  type: string
+                  description: نمای پیش‌فرض (week، month، …)
+      responses:
+        '201':
+          description: تقویم ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Calendar'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /calendar/summary:
+    get:
+      tags: [Calendar]
+      summary: خلاصهٔ بازه‌ای (ماه / فصل / سال) برای نماهای تقویم
+      operationId: calendarSummary
+      parameters:
+        - name: view
+          in: query
+          schema:
+            type: string
+            enum: [month, season, year]
+            default: month
+        - name: anchor
+          in: query
+          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          schema:
+            type: string
+            format: date-time
+        - name: hemisphere
+          in: query
+          schema:
+            type: string
+            enum: [north, south]
+            default: north
+        - name: calendar
+          in: query
+          description: برای view=year، تقویم سال (persian ⇒ سطل‌های جلالی)
+          schema:
+            type: string
+            enum: [gregorian, persian]
+            default: gregorian
+      responses:
+        '200':
+          description: خلاصهٔ بازه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      view:
+                        type: string
+                      label:
+                        type: string
+                      season:
+                        type: string
+                      hemisphere:
+                        type: string
+                      range:
+                        type: object
+                        properties:
+                          start:
+                            type: string
+                            format: date-time
+                          end:
+                            type: string
+                            format: date-time
+                      buckets:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key:
+                              type: string
+                            starts_at:
+                              type: string
+                            entry_count:
+                              type: integer
+                            busy_minutes:
+                              type: integer
+                            by_type:
+                              type: object
+                              additionalProperties:
+                                type: integer
+                            ranges:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  start:
+                                    type: string
+                                    format: date-time
+                                  end:
+                                    type: string
+                                    format: date-time
+                                  title:
+                                    type: string
+                      totals:
+                        type: object
+                        properties:
+                          entry_count:
+                            type: integer
+                          busy_minutes:
+                            type: integer
+                          days_with_entries:
+                            type: integer
+                          by_type:
+                            type: object
+                            additionalProperties:
+                              type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /calendar/entries/{id}/items:
+    get:
+      tags: [Calendar]
+      summary: کارها و یادداشت‌های متصل به یک بلوک
+      operationId: calendarEntryItems
+      parameters:
+        - $ref: '#/components/parameters/entryId'
+      responses:
+        '200':
+          description: موارد متصل
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CalendarEntryItemsEnvelope'
+        '404':
+          description: بلوک پیدا نشد
+  /calendar/entries/{id}/attach:
+    parameters:
+      - $ref: '#/components/parameters/entryId'
+    post:
+      tags: [Calendar]
+      summary: اتصال کار یا یادداشت به بلوک (idempotent)
+      operationId: calendarEntryAttach
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, entity_id]
+              properties:
+                entity_type:
+                  type: string
+                  enum: [TASK, NOTE]
+                entity_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: موارد متصل پس از اتصال
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntryItemsEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: بلوک یا موجودیت پیدا نشد
+    delete:
+      tags: [Calendar]
+      summary: جداسازی کار یا یادداشت از بلوک (خود موجودیت حذف نمی‌شود)
+      operationId: calendarEntryDetach
+      parameters:
+        - name: entity_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [TASK, NOTE]
+        - name: entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: موارد متصل پس از جداسازی
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEntryItemsEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: بلوک یا موجودیت پیدا نشد
+  /checkins:
+    get:
+      tags: [Check-ins]
+      summary: لیست ثبت‌های روزانه (حداکثر ۹۰ مورد اخیر)
+      operationId: listCheckins
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: ثبت‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DailyCheckin'
+    post:
+      tags: [Check-ins]
+      summary: ثبت/به‌روزرسانی وضعیت امروز
+      operationId: upsertCheckin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyCheckinInput'
+      responses:
+        '201':
+          description: ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DailyCheckin'
+  /checkins/today:
+    get:
+      tags: [Check-ins]
+      summary: وضعیت ثبت امروز و اینکه آیا باید پرسیده شود
+      operationId: todayCheckin
+      responses:
+        '200':
+          description: ثبت امروز
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      checkin:
+                        allOf:
+                          - $ref: '#/components/schemas/DailyCheckin'
+                        nullable: true
+                      prompt:
+                        type: object
+                        properties:
+                          should_ask:
+                            type: boolean
+                      local_date:
+                        type: string
+                        format: date
+  /checkins/today/skip:
+    post:
+      tags: [Check-ins]
+      summary: رد کردن ثبت امروز
+      operationId: skipCheckin
+      responses:
+        '201':
+          description: ثبت شد (skipped=true)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DailyCheckin'
+  /ranking/weights:
+    get:
+      tags: [Ranking]
+      summary: وزن‌های فعال رتبه‌بندی و تاریخچهٔ نسخه‌ها
+      operationId: listRankingWeights
+      responses:
+        '200':
+          description: وزن‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      active:
+                        allOf:
+                          - $ref: '#/components/schemas/RankingWeightsRow'
+                        nullable: true
+                      history:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RankingWeightsRow'
+    patch:
+      tags: [Ranking]
+      summary: ساخت نسخهٔ تازهٔ وزن‌ها (فقط اپراتور مجاز)
+      description: |
+        وزن‌ها سراسری‌اند؛ تغییرشان فقط برای ایمیل‌های فهرست `RANKING_ADMIN_EMAILS`
+        مجاز است و در غیر این صورت 403 برمی‌گردد.
+      operationId: updateRankingWeights
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RankingWeightsInput'
+      responses:
+        '200':
+          description: نسخهٔ تازه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/RankingWeightsRow'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: کاربر در فهرست اپراتورها نیست
+  /ranking/snapshots/{id}:
+    get:
+      tags: [Ranking]
+      summary: دریافت یک Snapshot رتبه‌بندی
+      operationId: getRankingSnapshot
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      user_id:
+                        type: string
+                        format: uuid
+                      computed_at:
+                        type: string
+                        format: date-time
+                      weights_version:
+                        type: integer
+                      engine_version:
+                        type: string
+                      context:
+                        type: object
+                      items:
+                        type: array
+                        items:
+                          type: object
+        '404':
+          description: Snapshot پیدا نشد
+  /ranking/feedback:
+    post:
+      tags: [Ranking]
+      summary: ثبت بازخورد روی یک پیشنهاد (idempotent با idempotency_key)
+      operationId: submitRankingFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RankingFeedbackInput'
+      responses:
+        '201':
+          description: بازخورد ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/RankingFeedback'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Snapshot پیدا نشد
+        '409':
+          description: همان idempotency_key با بدنهٔ متفاوت
+  /tasks/{id}/execution-events:
+    parameters:
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags: [Ranking]
+      summary: رویدادهای اجرای یک کار و خلاصهٔ آن
+      operationId: listExecutionEvents
+      responses:
+        '200':
+          description: رویدادها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      events:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ExecutionEvent'
+                      summary:
+                        type: object
+                        properties:
+                          started:
+                            type: integer
+                          completed:
+                            type: integer
+                          abandoned:
+                            type: integer
+                          blocked:
+                            type: integer
+        '404':
+          description: کار پیدا نشد
+    post:
+      tags: [Ranking]
+      summary: ثبت رویداد اجرا (شروع، توقف، تکمیل، …)
+      operationId: addExecutionEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind:
+                  type: string
+                  enum: [STARTED, RESUMED, PAUSED, ABANDONED, COMPLETED, BLOCKED]
+                minutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 1440
+                  nullable: true
+                note:
+                  type: string
+                  maxLength: 300
+                  nullable: true
+      responses:
+        '201':
+          description: رویداد ثبت شد (COMPLETED کار را نیز تکمیل می‌کند)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/ExecutionEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: کار پیدا نشد
+  /planning/daily-review:
+    get:
+      tags: [Planning]
+      summary: مرور روزانه (F10) — حقایق و گزینه‌ها، بدون لحن سرزنش
+      operationId: dailyReview
+      parameters:
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: مرور روز
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /planning/daily-review/decisions:
+    post:
+      tags: [Planning]
+      summary: اعمال تصمیم‌های مرور روزانه (نگه‌داشتن، تعویق، حذف، شکستن)
+      operationId: applyDailyReviewDecisions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decisions]
+              properties:
+                decisions:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [task_id, action]
+                    properties:
+                      task_id:
+                        type: string
+                        format: uuid
+                      action:
+                        type: string
+                        enum: [keep, postpone, drop, breakdown]
+      responses:
+        '201':
+          description: اعمال شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      applied:
+                        type: integer
+                      results:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            task_id:
+                              type: string
+                              format: uuid
+                            action:
+                              type: string
+                            status:
+                              type: string
+                            proposals:
+                              type: array
+                              items:
+                                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: کار پیدا نشد
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6882,6 +7715,353 @@ components:
           minimum: 0
           maximum: 1
 
+    BrainDumpLine:
+      type: object
+      required: [index, text, suggested_type]
+      properties:
+        index:
+          type: integer
+        text:
+          type: string
+        suggested_type:
+          type: string
+          enum: [task, note]
+        estimated_duration_minutes:
+          type: integer
+          nullable: true
+    Calendar:
+      type: object
+      required: [id, name, timezone, default_view]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        timezone:
+          type: string
+        default_view:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CalendarEntryItemsEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            entry_id:
+              type: string
+              format: uuid
+            tasks:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                  status:
+                    type: string
+                  estimated_duration_minutes:
+                    type: integer
+                    nullable: true
+                  due_date:
+                    type: string
+                    format: date-time
+                    nullable: true
+            notes:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                    nullable: true
+                  template_type:
+                    type: string
+                  updated_at:
+                    type: string
+                    format: date-time
+    DailyCheckin:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        local_date:
+          type: string
+          format: date
+        energy:
+          type: string
+          enum: [LOW, MEDIUM, HIGH]
+          nullable: true
+        focus:
+          type: string
+          enum: [SCATTERED, OK, DEEP]
+          nullable: true
+        minutes_available:
+          type: integer
+          nullable: true
+        skipped:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DailyCheckinInput:
+      type: object
+      properties:
+        local_date:
+          type: string
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        energy:
+          type: string
+          enum: [LOW, MEDIUM, HIGH]
+          nullable: true
+        focus:
+          type: string
+          enum: [SCATTERED, OK, DEEP]
+          nullable: true
+        minutes_available:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          nullable: true
+    RankingWeightsInput:
+      type: object
+      required: [p, d, i, e, h, c]
+      properties:
+        p:
+          type: number
+          minimum: 0
+          maximum: 1
+        d:
+          type: number
+          minimum: 0
+          maximum: 1
+        i:
+          type: number
+          minimum: 0
+          maximum: 1
+        e:
+          type: number
+          minimum: 0
+          maximum: 1
+        h:
+          type: number
+          minimum: 0
+          maximum: 1
+        c:
+          type: number
+          minimum: 0
+          maximum: 1
+    RankingWeightsRow:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        weights:
+          type: object
+          properties:
+            p:
+              type: number
+            d:
+              type: number
+            i:
+              type: number
+            e:
+              type: number
+            h:
+              type: number
+            c:
+              type: number
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    RankingFeedbackInput:
+      type: object
+      required: [snapshot_id, task_id, action, idempotency_key]
+      properties:
+        snapshot_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [ACCEPT, REJECT, PICK_OTHER, SNOOZE]
+        reason:
+          type: string
+          enum: [MISFIT, NO_TIME, LOW_ENERGY, BLOCKED, PRIORITY_CHANGED, CONSCIOUS_CHOICE]
+          nullable: true
+        picked_task_id:
+          type: string
+          format: uuid
+          nullable: true
+        idempotency_key:
+          type: string
+          format: uuid
+    RankingFeedback:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        snapshot_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        picked_task_id:
+          type: string
+          format: uuid
+          nullable: true
+        idempotency_key:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ExecutionEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [STARTED, RESUMED, PAUSED, ABANDONED, COMPLETED, BLOCKED]
+        occurred_at:
+          type: string
+          format: date-time
+        minutes:
+          type: integer
+          nullable: true
+        note:
+          type: string
+          nullable: true
+    DailyReview:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            date:
+              type: string
+              format: date
+            timezone:
+              type: string
+            stats:
+              type: object
+              properties:
+                completed:
+                  type: integer
+                open:
+                  type: integer
+                overdue:
+                  type: integer
+            completed:
+              type: array
+              items:
+                $ref: '#/components/schemas/DailyReviewTaskBrief'
+            pending:
+              type: array
+              items:
+                $ref: '#/components/schemas/DailyReviewTaskBrief'
+            overdue:
+              type: array
+              items:
+                $ref: '#/components/schemas/DailyReviewTaskBrief'
+            tomorrow_commitments:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  title:
+                    type: string
+                  entry_type:
+                    type: string
+                  start_at:
+                    type: string
+                    format: date-time
+                  end_at:
+                    type: string
+                    format: date-time
+            suggestions:
+              type: array
+              items:
+                $ref: '#/components/schemas/DailyReviewTaskBrief'
+            message:
+              type: string
+    DailyReviewTaskBrief:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        status:
+          type: string
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        estimated_duration_minutes:
+          type: integer
+          nullable: true
+        user_priority:
+          type: integer
+          nullable: true
+        context:
+          type: string
+          nullable: true
     AgentPlan:
       type: object
       properties:

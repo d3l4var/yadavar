@@ -25,28 +25,8 @@ const SPEC = join(ROOT, '09_TECHNICAL_SPECIFICATIONS/openapi.yaml');
  * rule; document it when you next touch it instead of adding to this list.
  */
 const KNOWN_GAPS = new Set([
-  'get /health',
-  'post /auth/register',
-  'get /calendar/calendars',
-  'post /calendar/calendars',
-  'get /calendar/entries/{id}/items',
-  'post /calendar/entries/{id}/attach',
-  'delete /calendar/entries/{id}/attach',
-  'get /calendar/summary',
-  'get /checkins',
-  'post /checkins',
-  'get /checkins/today',
-  'post /checkins/today/skip',
-  'get /planning/daily-review',
-  'post /planning/daily-review/decisions',
-  'get /ranking/weights',
-  'patch /ranking/weights',
-  'get /ranking/snapshots/{id}',
-  'post /ranking/feedback',
-  'get /tasks/{id}/execution-events',
-  'post /tasks/{id}/execution-events',
-  'patch /tasks/{id}/progress-steps/{stepId}',
-  'post /capture/brain-dump',
+  // Empty: every served controller route is documented in openapi.yaml.
+  // Add a route here only with a reason, and remove it when you document it.
 ]);
 
 const walk = (dir, out = []) => {
@@ -61,14 +41,26 @@ const walk = (dir, out = []) => {
 const routes = new Set();
 for (const file of walk(join(ROOT, 'backend/src'))) {
   const source = readFileSync(file, 'utf8');
-  const controller = source.match(/@Controller\('([^']*)'\)/);
-  const base = controller?.[1] ?? '';
-  for (const match of source.matchAll(/@(Get|Post|Patch|Put|Delete)\((?:'([^']*)')?\)/g)) {
-    const method = match[1].toLowerCase();
-    const path = match[2] ?? '';
-    const full = `/${[base, path].filter(Boolean).join('/')}`.replace(/:(\w+)/g, '{$1}');
-    routes.add(`${method} ${full}`);
-  }
+  // A file can hold more than one @Controller (notes.controller.ts also hosts
+  // AttachmentsController). Matching only the first base hid `DELETE /attachments/{id}`
+  // from this check, so split the file per controller and scan each slice.
+  const controllers = [...source.matchAll(/@Controller\((?:'([^']*)')?\)/g)].map((m) => ({
+    name: m[1] ?? '',
+    index: m.index ?? 0,
+  }));
+  controllers.forEach((controller, i) => {
+    const end = i + 1 < controllers.length ? controllers[i + 1].index : source.length;
+    const slice = source.slice(controller.index, end);
+    for (const match of slice.matchAll(/@(Get|Post|Patch|Put|Delete|All)\((?:'([^']*)')?\)/g)) {
+      // @All hosts a protocol gateway (CalDAV: PROPFIND/REPORT/PUT/…); OpenAPI
+      // has no verbs for those, so it is documented separately as /caldav/{path}.
+      if (match[1] === 'All') continue;
+      const method = match[1].toLowerCase();
+      const path = match[2] ?? '';
+      const full = `/${[controller.name, path].filter(Boolean).join('/')}`.replace(/:(\w+)/g, '{$1}');
+      routes.add(`${method} ${full}`);
+    }
+  });
 }
 
 const documented = new Set();
@@ -86,10 +78,13 @@ for (const line of readFileSync(SPEC, 'utf8').split('\n')) {
 const undocumented = [...routes].filter((route) => !documented.has(route));
 const unexpected = undocumented.filter((route) => !KNOWN_GAPS.has(route));
 const stale = [...KNOWN_GAPS].filter((route) => !routes.has(route));
+// Documented but not served: protocol gateways (@All) live outside this walk.
+const documentedOnly = [...documented].filter((route) => !routes.has(route));
 
 console.log(`${routes.size} controller routes · ${documented.size} documented · ${undocumented.length} known gaps`);
 
 for (const route of stale) console.log(`NOTE gap list mentions a route that no longer exists: ${route}`);
+for (const route of documentedOnly) console.log(`NOTE documented but not a controller route: ${route}`);
 
 if (unexpected.length) {
   for (const route of unexpected) console.log(`FAIL ${route} is served but not in openapi.yaml`);

@@ -2937,4 +2937,76 @@ describe('Yadavar API (e2e)', () => {
       expect((await planRow(planId))[0].status).toBe('EXPIRED');
     });
   });
+
+  describe('task scheduling modes (due date vs start & end block)', () => {
+    it('schedules a block, moves it on re-schedule, refuses end before start, and unschedules back to READY', async () => {
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: `زمان‌بندی ${Date.now()}` })
+        .expect(201);
+      const taskId = created.body.data.id;
+
+      const calendars = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+      const calendar = calendars.body.data[0];
+      expect(calendar).toBeTruthy();
+
+      const start = new Date(Date.now() + 3 * 3_600_000);
+      start.setMinutes(0, 0, 0);
+      const end = new Date(start.getTime() + 30 * 60_000);
+
+      const first = await request(http)
+        .post(`/api/v1/tasks/${taskId}/schedule`)
+        .set(auth())
+        .send({ calendar_id: calendar.id, start_at: start.toISOString(), end_at: end.toISOString() })
+        .expect(201);
+      expect(first.body.data.task.status).toBe('SCHEDULED');
+      expect(first.body.data.task.scheduled_slot_id).toBe(first.body.data.calendar_entry.id);
+
+      // Re-scheduling moves the same block instead of stacking a second one.
+      const moved = new Date(start.getTime() + 3_600_000);
+      const second = await request(http)
+        .post(`/api/v1/tasks/${taskId}/schedule`)
+        .set(auth())
+        .send({
+          calendar_id: calendar.id,
+          start_at: moved.toISOString(),
+          end_at: new Date(moved.getTime() + 45 * 60_000).toISOString(),
+        })
+        .expect(201);
+      expect(second.body.data.calendar_entry.id).toBe(first.body.data.calendar_entry.id);
+      expect(new Date(second.body.data.calendar_entry.start_at).getTime()).toBe(moved.getTime());
+      const listed = await request(http)
+        .get(
+          `/api/v1/calendar/entries?start_date=${encodeURIComponent(new Date(start.getTime() - 86_400_000).toISOString())}` +
+            `&end_date=${encodeURIComponent(new Date(moved.getTime() + 86_400_000).toISOString())}`,
+        )
+        .set(auth())
+        .expect(200);
+      expect(listed.body.data.filter((entry: { source_entity_id: string | null }) => entry.source_entity_id === taskId)).toHaveLength(1);
+
+      // A block that ends before it starts is refused.
+      await request(http)
+        .post(`/api/v1/tasks/${taskId}/schedule`)
+        .set(auth())
+        .send({ calendar_id: calendar.id, start_at: end.toISOString(), end_at: start.toISOString() })
+        .expect(400);
+
+      // Switching to "due": unschedule deletes the block and returns to READY.
+      const cleared = await request(http).delete(`/api/v1/tasks/${taskId}/schedule`).set(auth()).expect(200);
+      expect(cleared.body.data.scheduled_slot_id).toBeNull();
+      expect(cleared.body.data.status).toBe('READY');
+      const gone = await request(http).get(`/api/v1/calendar/entries/${first.body.data.calendar_entry.id}`).set(auth());
+      expect(gone.status).toBe(404);
+
+      // The due date works on the same task afterwards.
+      const due = new Date(Date.now() + 2 * 86_400_000);
+      const withDue = await request(http)
+        .patch(`/api/v1/tasks/${taskId}`)
+        .set(auth())
+        .send({ due_date: due.toISOString() })
+        .expect(200);
+      expect(new Date(withDue.body.data.due_date).getTime()).toBe(due.getTime());
+    });
+  });
 });

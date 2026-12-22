@@ -106,7 +106,9 @@ export default function Tasks() {
   const [edit, setEdit] = useState<TaskEdit | null>(null);
   const [stepTitle, setStepTitle] = useState('');
   const [proposal, setProposal] = useState<BreakdownProposal | null>(null);
-  const [scheduleOpen, setScheduleOpen] = useState(false);
+  // A task is scheduled one of two ways: a due date, or a block with a start and
+  // an end. One control switches between them; the server keeps the two apart.
+  const [scheduleMode, setScheduleMode] = useState<'due' | 'window'>('due');
   const [scheduleForm, setScheduleForm] = useState({ calendar_id: '', start_at: '', end_at: '' });
   const [newTask, setNewTask] = useState({
     title: '',
@@ -146,9 +148,30 @@ export default function Tasks() {
     enabled: !!selectedId && detail.data?.status === 'IN_PROGRESS',
   });
 
+  // The block behind the "start and end" mode: its times seed the form so a
+  // re-schedule shows what is actually booked.
+  const linkedEntry = useQuery({
+    queryKey: ['calendar-entry', detail.data?.scheduled_slot_id],
+    queryFn: () => get<CalendarEntry>(`/calendar/entries/${detail.data!.scheduled_slot_id}`),
+    enabled: !!detail.data?.scheduled_slot_id,
+    retry: false,
+  });
+
   useEffect(() => {
-    if (detail.data) setEdit(toEdit(detail.data));
+    if (!detail.data) return;
+    setEdit(toEdit(detail.data));
+    setScheduleMode(detail.data.scheduled_slot_id ? 'window' : 'due');
   }, [detail.data?.id, detail.data?.updated_at]);
+
+  useEffect(() => {
+    const entry = linkedEntry.data;
+    if (!entry) return;
+    setScheduleForm({
+      calendar_id: entry.calendar_id,
+      start_at: toLocalInput(new Date(entry.start_at)),
+      end_at: toLocalInput(new Date(entry.end_at)),
+    });
+  }, [linkedEntry.data?.id, linkedEntry.data?.start_at, linkedEntry.data?.end_at]);
 
   useEffect(() => {
     const taskId = searchParams.get('task');
@@ -169,7 +192,6 @@ export default function Tasks() {
   const closeTask = () => {
     setSelectedId(null);
     setProposal(null);
-    setScheduleOpen(false);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.delete('task');
@@ -313,23 +335,35 @@ export default function Tasks() {
         end_at: new Date(scheduleForm.end_at).toISOString(),
       }),
     onSuccess: () => {
-      setScheduleOpen(false);
       void invalidate();
       notify(t('tasks.scheduledToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  const unschedule = useMutation({
+    mutationFn: () => del<Task>(`/tasks/${selectedId}/schedule`),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.unscheduledToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  /** Seed the start/end form for a task that has no block yet. */
   const openSchedule = () => {
+    setScheduleMode('window');
+    if (scheduleForm.calendar_id && scheduleForm.start_at) return;
     const start = new Date();
     start.setMinutes(0, 0, 0);
     start.setHours(start.getHours() + 1);
     setScheduleForm({
-      calendar_id: calendars.data?.[0]?.id ?? '',
+      calendar_id: scheduleForm.calendar_id || calendars.data?.[0]?.id || '',
       start_at: toLocalInput(start),
-      end_at: toLocalInput(new Date(start.getTime() + 30 * 60 * 1000)),
+      end_at: toLocalInput(
+        new Date(start.getTime() + (detail.data?.estimated_duration_minutes ?? 30) * 60 * 1000),
+      ),
     });
-    setScheduleOpen(true);
   };
 
   const bulk = useMutation({
@@ -867,9 +901,6 @@ export default function Tasks() {
                     {t('tasks.readyBtn')}
                   </button>
                 )}
-                <button className="btn-ghost" onClick={openSchedule} type="button">
-                  <Clock size={15} /> {t('tasks.scheduleBtn')}
-                </button>
               </div>
             )}
 
@@ -895,13 +926,74 @@ export default function Tasks() {
               </div>
             )}
 
-            {scheduleOpen && (
-              <section className="rounded-xl border border-primary-100 bg-primary-50/50 p-3">
-                <h3 className="mb-2 text-xs font-semibold text-primary-800">{t('tasks.scheduleInCalendar')}</h3>
-                <div className="space-y-2">
+            <section className="rounded-xl border border-primary-100 bg-primary-50/50 p-3" data-testid="task-schedule">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1 text-xs font-semibold text-primary-800">
+                  <Clock size={14} /> {t('tasks.scheduleTitle')}
+                </h3>
+                <div className="flex rounded-lg bg-white p-0.5" role="tablist" aria-label={t('tasks.scheduleTitle')}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scheduleMode === 'due'}
+                    data-testid="task-schedule-mode-due"
+                    className={clsx(
+                      'rounded-md px-2.5 py-1 text-[11px]',
+                      scheduleMode === 'due' ? 'bg-primary-500 text-white' : 'text-ink-600',
+                    )}
+                    onClick={() => setScheduleMode('due')}
+                  >
+                    {t('tasks.scheduleModeDue')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scheduleMode === 'window'}
+                    data-testid="task-schedule-mode-window"
+                    className={clsx(
+                      'rounded-md px-2.5 py-1 text-[11px]',
+                      scheduleMode === 'window' ? 'bg-primary-500 text-white' : 'text-ink-600',
+                    )}
+                    onClick={openSchedule}
+                  >
+                    {t('tasks.scheduleModeWindow')}
+                  </button>
+                </div>
+              </div>
+
+              {scheduleMode === 'due' ? (
+                <div data-testid="task-schedule-due">
+                  <Field label={t('tasks.due')}>
+                    <input
+                      type="datetime-local"
+                      className="input"
+                      data-testid="task-due-input"
+                      value={edit?.due_date ?? ''}
+                      onChange={(event) => setEdit((current) => (current ? { ...current, due_date: event.target.value } : current))}
+                    />
+                  </Field>
+                  <p className="mt-1 text-[11px] text-ink-500">{t('tasks.scheduleDueHint')}</p>
+                  {task.scheduled_slot_id && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+                      <span>{t('tasks.scheduleWindowActiveHint')}</span>
+                      <button
+                        className="btn-ghost px-2 py-0.5 text-[11px]"
+                        data-testid="task-unschedule"
+                        onClick={() => unschedule.mutate()}
+                        disabled={unschedule.isPending}
+                        type="button"
+                      >
+                        {t('tasks.unscheduleBtn')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div data-testid="task-schedule-window" className="space-y-2">
                   <Field label={t('tasks.calendarField')}>
                     <select
                       className="input"
+                      data-testid="task-schedule-calendar"
                       value={scheduleForm.calendar_id}
                       onChange={(event) => setScheduleForm({ ...scheduleForm, calendar_id: event.target.value })}
                     >
@@ -917,6 +1009,7 @@ export default function Tasks() {
                       <input
                         type="datetime-local"
                         className="input"
+                        data-testid="task-schedule-start"
                         value={scheduleForm.start_at}
                         onChange={(event) => setScheduleForm({ ...scheduleForm, start_at: event.target.value })}
                       />
@@ -925,27 +1018,46 @@ export default function Tasks() {
                       <input
                         type="datetime-local"
                         className="input"
+                        data-testid="task-schedule-end"
                         value={scheduleForm.end_at}
                         onChange={(event) => setScheduleForm({ ...scheduleForm, end_at: event.target.value })}
                       />
                     </Field>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       className="btn-primary px-3 py-1.5 text-xs"
+                      data-testid="task-schedule-save"
                       onClick={() => schedule.mutate()}
-                      disabled={!scheduleForm.calendar_id || schedule.isPending}
+                      disabled={
+                        !scheduleForm.calendar_id ||
+                        !scheduleForm.start_at ||
+                        !scheduleForm.end_at ||
+                        schedule.isPending
+                      }
                       type="button"
                     >
                       {t('tasks.saveToCalendar')}
                     </button>
-                    <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setScheduleOpen(false)} type="button">
-                      {t('common.cancel')}
-                    </button>
+                    {task.scheduled_slot_id && (
+                      <button
+                        className="btn-ghost px-3 py-1.5 text-xs"
+                        data-testid="task-unschedule"
+                        onClick={() => unschedule.mutate()}
+                        disabled={unschedule.isPending}
+                        type="button"
+                      >
+                        {t('tasks.unscheduleBtn')}
+                      </button>
+                    )}
                   </div>
+                  <p className="text-[11px] text-ink-500">{t('tasks.scheduleWindowHint')}</p>
+                  {task.due_date && (
+                    <p className="text-[11px] text-ink-500">{t('tasks.scheduleDueActiveHint')}</p>
+                  )}
                 </div>
-              </section>
-            )}
+              )}
+            </section>
 
             <section>
               <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">
@@ -1093,14 +1205,6 @@ export default function Tasks() {
                       <input className="input" value={edit.context} onChange={(event) => setEdit({ ...edit, context: event.target.value })} />
                     </Field>
                   </div>
-                  <Field label={t('tasks.due')}>
-                    <input
-                      type="datetime-local"
-                      className="input"
-                      value={edit.due_date}
-                      onChange={(event) => setEdit({ ...edit, due_date: event.target.value })}
-                    />
-                  </Field>
                   <BlockLabelFields
                     at={edit.due_date ? new Date(edit.due_date).toISOString() : null}
                     value={editBlockLabels}
@@ -1119,7 +1223,11 @@ export default function Tasks() {
                     </button>
                     <button
                       className="btn-primary px-3 py-1.5 text-xs"
-                      onClick={() =>
+                      onClick={() => {
+                        // Saving in "due" mode on a task that still has a calendar
+                        // block drops the block: the two modes are exclusive.
+                        const dropWindow = scheduleMode === 'due' && !!task.scheduled_slot_id;
+                        if (dropWindow) unschedule.mutate();
                         update.mutate({
                           title: edit.title,
                           description: edit.description || undefined,
@@ -1129,11 +1237,13 @@ export default function Tasks() {
                           estimated_duration_minutes: edit.estimated_duration_minutes
                             ? Number(edit.estimated_duration_minutes)
                             : undefined,
-                          due_date: edit.due_date ? new Date(edit.due_date).toISOString() : undefined,
+                          ...(scheduleMode === 'due'
+                            ? { due_date: edit.due_date ? new Date(edit.due_date).toISOString() : null }
+                            : {}),
                           label_ids: editBlockLabels.labelIds,
-                          block_id: editBlockLabels.blockId,
-                        })
-                      }
+                          block_id: dropWindow ? null : editBlockLabels.blockId,
+                        });
+                      }}
                       disabled={update.isPending}
                       type="button"
                     >

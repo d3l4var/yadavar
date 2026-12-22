@@ -9,7 +9,7 @@ describe('TasksService', () => {
   let service: TasksService;
   let prisma: PrismaMock;
   let labels: { labelsFor: jest.Mock; assignMany: jest.Mock; replaceMany: jest.Mock };
-  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; resolveBlockFor: jest.Mock };
+  let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; resolveBlockFor: jest.Mock; updateEntry: jest.Mock; deleteEntry: jest.Mock };
   let ranking: { nextActions: jest.Mock };
 
   const USER = '11111111-1111-1111-1111-111111111111';
@@ -22,7 +22,7 @@ describe('TasksService', () => {
       assignMany: jest.fn().mockResolvedValue(undefined),
       replaceMany: jest.fn().mockResolvedValue(undefined),
     };
-    calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null) };
+    calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null), updateEntry: jest.fn(), deleteEntry: jest.fn() };
     ranking = { nextActions: jest.fn().mockResolvedValue({ next_actions: [], blocked: [] }) };
     service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never, { emit: jest.fn() } as never);
   });
@@ -258,6 +258,108 @@ describe('TasksService', () => {
         expect.objectContaining({ data: { source_entity_type: 'TASK', source_entity_id: TASK } }),
       );
       expect(result.task.status).toBe('SCHEDULED');
+    });
+
+    it('moves the linked block instead of stacking a second one when re-scheduled in the same calendar', async () => {
+      const start = new Date(Date.now() + 3_600_000);
+      const end = new Date(start.getTime() + 45 * 60_000);
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', description: null, scheduled_slot_id: 'entry-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'SCHEDULED', scheduled_slot_id: 'entry-1', description: null });
+      calendar.updateEntry.mockResolvedValue({ id: 'entry-1' });
+      prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'SCHEDULED', scheduled_slot_id: 'entry-1' });
+      calendar.getEntry.mockResolvedValue({
+        id: 'entry-1', calendar_id: 'cal-1', source_entity_type: 'TASK', source_entity_id: TASK, start_at: start, end_at: end,
+      });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      const result = await service.schedule(USER, TASK, { calendar_id: 'cal-1', start_at: start, end_at: end });
+
+      expect(calendar.createEntry).not.toHaveBeenCalled();
+      expect(calendar.deleteEntry).not.toHaveBeenCalled();
+      expect(calendar.updateEntry).toHaveBeenCalledWith(
+        USER,
+        'entry-1',
+        expect.objectContaining({ start_at: start, end_at: end, title: 'کار' }),
+      );
+      expect(result.calendar_entry).toMatchObject({ id: 'entry-1' });
+    });
+
+    it('moves the block to another calendar by deleting the old entry and creating a new one', async () => {
+      const start = new Date(Date.now() + 3_600_000);
+      const end = new Date(start.getTime() + 30 * 60_000);
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', description: null, scheduled_slot_id: 'entry-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'SCHEDULED', scheduled_slot_id: 'entry-2', description: null });
+      calendar.deleteEntry.mockResolvedValue({ deleted: true });
+      calendar.createEntry.mockResolvedValue({ id: 'entry-2' });
+      prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'SCHEDULED', scheduled_slot_id: 'entry-2' });
+      calendar.getEntry
+        .mockResolvedValueOnce({ id: 'entry-1', calendar_id: 'cal-1', source_entity_type: 'TASK', source_entity_id: TASK })
+        .mockResolvedValue({ id: 'entry-2' });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.schedule(USER, TASK, { calendar_id: 'cal-2', start_at: start, end_at: end });
+
+      expect(calendar.deleteEntry).toHaveBeenCalledWith(USER, 'entry-1');
+      expect(calendar.createEntry).toHaveBeenCalledWith(
+        USER,
+        expect.objectContaining({ calendar_id: 'cal-2', entry_type: 'FLEXIBLE_ACTIVITY' }),
+      );
+    });
+
+    it('does not touch a block it did not create (source_entity_id mismatch)', async () => {
+      const start = new Date(Date.now() + 3_600_000);
+      const end = new Date(start.getTime() + 30 * 60_000);
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', description: null, scheduled_slot_id: 'entry-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'SCHEDULED', scheduled_slot_id: 'entry-2', description: null });
+      calendar.createEntry.mockResolvedValue({ id: 'entry-2' });
+      prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'SCHEDULED', scheduled_slot_id: 'entry-2' });
+      calendar.getEntry.mockRejectedValueOnce(new Error('not found')).mockResolvedValue({ id: 'entry-2' });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.schedule(USER, TASK, { calendar_id: 'cal-1', start_at: start, end_at: end });
+
+      expect(calendar.deleteEntry).not.toHaveBeenCalled();
+      expect(calendar.updateEntry).not.toHaveBeenCalled();
+      expect(calendar.createEntry).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('unschedule (Calendar → due date)', () => {
+    it('deletes the linked block, clears the slot and returns a SCHEDULED task to READY', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'SCHEDULED', scheduled_slot_id: 'entry-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'READY', scheduled_slot_id: null, description: null });
+      calendar.getEntry.mockResolvedValue({ id: 'entry-1', calendar_id: 'cal-1', source_entity_type: 'TASK', source_entity_id: TASK });
+      calendar.deleteEntry.mockResolvedValue({ deleted: true });
+      prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'READY', scheduled_slot_id: null });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      const result = await service.unschedule(USER, TASK);
+
+      expect(calendar.deleteEntry).toHaveBeenCalledWith(USER, 'entry-1');
+      expect(prisma.tasks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ scheduled_slot_id: null, status: 'READY' }) }),
+      );
+      expect(result.scheduled_slot_id).toBeNull();
+    });
+
+    it('leaves a block the task does not own alone', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'INBOX', scheduled_slot_id: 'block-1' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX', scheduled_slot_id: null, description: null });
+      calendar.getEntry.mockRejectedValue(new Error('not found'));
+      prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'INBOX', scheduled_slot_id: null });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      await service.unschedule(USER, TASK);
+
+      expect(calendar.deleteEntry).not.toHaveBeenCalled();
+      expect(prisma.tasks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { scheduled_slot_id: null } }),
+      );
     });
   });
 });

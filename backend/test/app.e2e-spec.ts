@@ -2712,4 +2712,58 @@ describe('Yadavar API (e2e)', () => {
       await request(http).get('/api/v1/ai/provider').expect(401);
     });
   });
+
+  describe('converse turn shape', () => {
+    it('reports a sentence with two requests as multi_request', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'کارهامو ببین و فردا هم برنامهم رو نشون بده', locale: 'fa' })
+        .expect(201);
+      expect(res.body.data.turn).toMatchObject({ kind: 'multi_request', companionship: false });
+      expect(res.body.data.turn.requests).toBeGreaterThanOrEqual(2);
+    });
+
+    it('reports a feeling with no request as companionship', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'امروز حالم خیلی گرفته', locale: 'fa' })
+        .expect(201);
+      expect(res.body.data.turn).toMatchObject({ kind: 'companionship', companionship: true, requests: 0 });
+    });
+
+    it('reports a pronoun-only follow-up after a request as continuation', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({
+          question: 'اونو هم ببین',
+          locale: 'fa',
+          history: [
+            { role: 'user', text: 'کارهای امروز را نشان بده' },
+            { role: 'assistant', text: 'سه کار باز داری.' },
+          ],
+        })
+        .expect(201);
+      expect(res.body.data.turn).toMatchObject({ kind: 'continuation', continuation: true });
+    });
+
+    it('writes a private journal note only when the capture endpoint is called', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/notes/capture')
+        .set(auth())
+        .send({ message: 'امروز حالم گرفته بود ولی کارها را جلو بردم' })
+        .expect(201);
+      expect(res.body.data).toMatchObject({ privacy_level: 'PRIVATE' });
+      expect(res.body.data.id).toBeTruthy();
+      expect(res.body.data.title).toBeTruthy();
+
+      const note = await request(http).get(`/api/v1/notes/${res.body.data.id}`).set(auth()).expect(200);
+      expect(note.body.data.privacy_level).toBe('PRIVATE');
+
+      const bad = await request(http).post('/api/v1/agent/notes/capture').set(auth()).send({ message: 'x' }).expect(400);
+      expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
 });

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError, type ToolContext } from './tool-contract';
+import { analyzeTurn, type TurnHistoryEntry } from './converse/turn-shape';
 import { RuleBasedPlanner, type Planner } from './planner';
 import { LlmPlannerService, PLANNER_MODEL_NAME } from './llm/llm-planner';
 import { AgentProposalsService } from './agent-proposals.service';
@@ -189,6 +190,11 @@ export class AgentAskService {
      * conversation text, so there is no retention question to answer.
      */
     context?: { last_entity?: { type: 'task' | 'note' | 'event'; id: string; title?: string } },
+    /**
+     * Converse — the client's recent turns (max 6), used only to read the shape
+     * of this turn (`analyzeTurn`); never sent to a provider, never stored.
+     */
+    history?: TurnHistoryEntry[],
   ) {
     const trimmed = (question ?? '').trim().slice(0, MAX_QUESTION);
     const now = new Date();
@@ -337,6 +343,8 @@ export class AgentAskService {
       planner: fallback ? `rule-based+${this.llm.model ?? 'llm'}` : plannerUsed,
       intent: plan.intent,
       answer: text,
+      /** Converse — the shape of the question: one/many requests, a continuation, or a chat turn. */
+      turn: analyzeTurn(trimmed, history),
       citations: citations.length ? citations : answer.citations,
       /** KAP-5 — what the answer was built from. Empty when the template answered. */
       sources: kbSources,

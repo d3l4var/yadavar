@@ -59,6 +59,16 @@ interface AskResponse {
   answer_engine: 'llm' | 'template' | null;
   deterministic: boolean;
   proposal: Proposal | null;
+  /** Converse — the shape of this turn: many requests, a continuation, or a chat turn. */
+  turn?: TurnShape;
+}
+
+/** Converse — mirrors `backend/src/agent/converse/turn-shape.ts`. */
+interface TurnShape {
+  kind: 'single_request' | 'multi_request' | 'continuation' | 'companionship';
+  requests: number;
+  continuation: boolean;
+  companionship: boolean;
 }
 
 /**
@@ -141,6 +151,14 @@ export function AgentAssistant() {
   const [react, setReact] = useState<ReactResult | null>(null);
   const [planDecision, setPlanDecision] = useState<PlanDecision | null>(null);
   /**
+   * Converse — the last turns as this tab heard them (max 6). Sent back with the
+   * next ask so "اونو هم ببین" reads as a continuation; the server stores none of it.
+   */
+  const [history, setHistory] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
+  const [lastQuestion, setLastQuestion] = useState('');
+  const [captured, setCaptured] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  /**
    * A3.2 — the previous turn's entity, kept in the browser so a pronoun ("این رو
    * تبدیل کن") resolves. The server stores no conversation text; this is a hint the
    * client sends, and it dies with the tab.
@@ -200,11 +218,35 @@ export function AgentAssistant() {
       question: trimmed,
       locale: locale(),
       ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
+      ...(history.length ? { history: history.slice(-6) } : {}),
     });
     setAnswer(result);
+    setLastQuestion(trimmed);
+    setCaptured(false);
+    setHistory((prev) =>
+      [...prev, { role: 'user' as const, text: trimmed }, { role: 'assistant' as const, text: result.answer.slice(0, 380) }].slice(-6),
+    );
     // Remember what this turn was about, so the next one can say "این".
     const first = result.citations[0];
     if (first) setLastEntity({ type: first.type, id: first.id, title: first.title });
+  };
+
+  /**
+   * Converse — "put this in a note", only on the user's click. A companionship
+   * turn is a reply, not a command; the note is PRIVATE and encrypted like any
+   * journal, and the server does nothing until this call arrives.
+   */
+  const captureNote = async () => {
+    if (!lastQuestion || capturing) return;
+    setCapturing(true);
+    try {
+      await post('/agent/notes/capture', { message: lastQuestion, locale: locale() });
+      setCaptured(true);
+    } catch {
+      setError(t('agent.noteCaptureFailed'));
+    } finally {
+      setCapturing(false);
+    }
   };
 
   /**
@@ -451,6 +493,26 @@ export function AgentAssistant() {
             {answer && (
               <div className="space-y-3" data-testid="agent-answer">
                 <p className="whitespace-pre-line text-sm text-ink-900">{answer.answer}</p>
+
+                {answer.turn?.companionship && (
+                  <div className="flex items-center gap-2" data-testid="agent-capture-note">
+                    {captured ? (
+                      <span className="text-[11px] text-emerald-700" data-testid="agent-capture-done">
+                        {t('agent.noteCaptured')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-1 text-xs"
+                        data-testid="agent-capture-button"
+                        disabled={capturing || !lastQuestion}
+                        onClick={() => void captureNote()}
+                      >
+                        {t('agent.captureNote')}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {answer.citations.length > 0 && (
                   <div>

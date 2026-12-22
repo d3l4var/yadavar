@@ -197,4 +197,35 @@ describe('CalendarService', () => {
       expect(result.goals).toEqual([]);
     });
   });
+
+  describe('summary ranges', () => {
+    it('marks an all-day range so the view can print «تمام روز» instead of a UTC-midnight time', async () => {
+      prisma.calendar_entries.findMany.mockResolvedValue([
+        {
+          id: ENTRY,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'هدف همه‌روزه',
+          all_day: true,
+          start_at: new Date('2026-12-15T00:00:00Z'),
+          end_at: new Date('2026-12-16T00:00:00Z'),
+        },
+        {
+          id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+          entry_type: 'FIXED_COMMITMENT',
+          title: 'جلسه',
+          all_day: false,
+          start_at: new Date('2026-12-15T09:00:00Z'),
+          end_at: new Date('2026-12-15T10:00:00Z'),
+        },
+      ]);
+
+      const result = await service.summary(USER, { view: 'month', anchor: '2026-12-15' });
+      const bucket = result.buckets.find((row) => row.key === '2026-12-15');
+
+      expect(result.buckets.length).toBeGreaterThanOrEqual(28);
+      expect(bucket?.ranges).toHaveLength(2);
+      expect(bucket?.ranges[0]).toMatchObject({ title: 'هدف همه‌روزه', all_day: true });
+      expect(bucket?.ranges[1]).toMatchObject({ title: 'جلسه', all_day: false });
+    });
+  });
 });

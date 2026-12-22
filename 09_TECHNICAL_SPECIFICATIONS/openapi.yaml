@@ -5050,6 +5050,8 @@ paths:
                                     format: date-time
                                   title:
                                     type: string
+                                  all_day:
+                                    type: boolean
                       totals:
                         type: object
                         properties:

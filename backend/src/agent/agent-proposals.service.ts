@@ -152,7 +152,7 @@ export class AgentProposalsService {
         data: { applied_at: new Date(), result: result.data as object, error_code: null },
       });
       await this.runs.finish(ctx.runId, 'COMPLETED');
-      return { id: proposalId, status: 'APPROVED', applied: true, result: result.data, run_id: ctx.runId };
+      return { id: proposalId, status: 'APPROVED', applied: true, tool: tool.name, result: result.data, run_id: ctx.runId };
     } catch (error) {
       const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
       this.logger.warn(`proposal ${proposalId} approved but ${tool.name} failed: ${code}`);

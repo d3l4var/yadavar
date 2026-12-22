@@ -249,6 +249,67 @@ export class FollowupService {
     return { id: settled.id, status: 'ANSWERED', field: gap.field, entity_type: gap.entity_type, entity_id: gap.entity_id };
   }
 
+  /**
+   * An approved write proposal just created an entity: remember the main details
+   * it still lacks (source CHAT) and ask for the top two in the bell. The chat may
+   * be closed a second later; the missing details must outlive it.
+   */
+  async recordCreated(
+    userId: string,
+    entityType: GapEntityType,
+    entityId: string,
+    now: Date = new Date(),
+  ): Promise<number> {
+    let candidates: GapCandidate[] = [];
+    if (entityType === 'TASK') {
+      const task = await this.prisma.tasks.findFirst({
+        where: { id: entityId, user_id: userId, deleted_at: null },
+        select: {
+          due_date: true,
+          scheduled_slot_id: true,
+          estimated_duration_minutes: true,
+          energy_level: true,
+          user_priority: true,
+          context: true,
+        },
+      });
+      if (task) candidates = taskGaps(task);
+    } else if (entityType === 'NOTE') {
+      const note = await this.prisma.notes.findFirst({
+        where: { id: entityId, user_id: userId, archived_at: null },
+        select: { title: true, folder_id: true },
+      });
+      if (note) candidates = noteGaps(note);
+    } else {
+      const entry = await this.prisma.calendar_entries.findFirst({
+        where: { id: entityId, deleted_at: null, calendars: { user_id: userId } },
+        select: { entry_type: true, description: true, location: true },
+      });
+      if (entry) candidates = entryGaps(entry);
+    }
+    let created = 0;
+    for (const candidate of candidates.slice(0, 2)) {
+      const existing = await this.prisma.activity_detail_gaps.findFirst({
+        where: { user_id: userId, entity_type: entityType, entity_id: entityId, field: candidate.field },
+      });
+      if (existing) continue;
+      const gap = await this.prisma.activity_detail_gaps.create({
+        data: {
+          user_id: userId,
+          entity_type: entityType,
+          entity_id: entityId,
+          field: candidate.field,
+          source: 'CHAT',
+          status: 'OPEN',
+          question_key: candidate.question_key,
+        },
+      });
+      await this.notify(userId, gap.id, candidate.field, now);
+      created += 1;
+    }
+    return created;
+  }
+
   /** Never ask again for this field on this entity. */
   async dismiss(userId: string, gapId: string) {
     const gap = await this.prisma.activity_detail_gaps.findFirst({ where: { id: gapId, user_id: userId, status: 'OPEN' } });

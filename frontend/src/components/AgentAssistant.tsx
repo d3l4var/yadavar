@@ -48,10 +48,22 @@ interface KnowledgeSource {
   source_ref: string | null;
 }
 
+interface ActivityDraft {
+  kind: 'task' | 'event' | 'note';
+  title: string;
+  activity: string | null;
+  when: { start: string; end: string; all_day: boolean; date: string } | null;
+  where: string | null;
+  duration_minutes: number | null;
+}
+
 interface AskResponse {
   run_id: string;
   intent: string;
   answer: string;
+  /** Activity details: what the sentence carried, and the draft while one is missing. */
+  activity?: unknown | null;
+  activity_draft?: ActivityDraft | null;
   citations: Citation[];
   tool_calls: ToolCall[];
   /** KAP-5 — the KB entries a counsel answer was built from. Empty for the template. */
@@ -162,6 +174,8 @@ export function AgentAssistant() {
   const [lastQuestion, setLastQuestion] = useState('');
   const [captured, setCaptured] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  /** The unfinished one-line request: the server asks one detail, we send the draft back. */
+  const [activityDraft, setActivityDraft] = useState<ActivityDraft | null>(null);
   /** A5.4 — approve the plan to run at a chosen time (needs BACKGROUND_EXECUTION). */
   const [scheduleAt, setScheduleAt] = useState('');
   const [scheduleOutcome, setScheduleOutcome] = useState<string | null>(null);
@@ -231,7 +245,13 @@ export function AgentAssistant() {
     // server degrades to the ask pipeline itself when no provider is usable.
     const result = converseOn
       ? await post<AskResponse>('/agent/converse', { message: trimmed, ...payload })
-      : await post<AskResponse>('/agent/ask', { question: trimmed, ...payload });
+      : await post<AskResponse>('/agent/ask', {
+          question: trimmed,
+          ...payload,
+          utc_offset_minutes: -new Date().getTimezoneOffset(),
+          ...(activityDraft ? { activity_draft: activityDraft } : {}),
+        });
+    setActivityDraft(result.activity_draft ?? null);
     setAnswer(result);
     setLastQuestion(trimmed);
     setCaptured(false);

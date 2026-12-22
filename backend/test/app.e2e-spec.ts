@@ -3100,4 +3100,75 @@ describe('Yadavar API (e2e)', () => {
       ).toBe(false);
     });
   });
+
+  describe('activity details in chat (one line → کار/فعالیت/زمان/مکان)', () => {
+    it('a complete line proposes the event with its location; approving records what the event still lacks (source CHAT)', async () => {
+      const asked = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'فردا ساعت ۵ عصر جلسه با علی در دفتر', locale: 'fa', utc_offset_minutes: 210 })
+        .expect(201);
+      expect(asked.body.data.intent).toMatch(/^(ACTIVITY|CREATE_EVENT|PROPOSE_TASK)$/);
+      expect(asked.body.data.proposal).toMatchObject({ tool: 'events.create' });
+      expect(asked.body.data.activity_draft).toBeNull();
+      expect(asked.body.data.activity).toMatchObject({
+        kind: 'event',
+        title: 'جلسه با علی',
+        activity: 'meeting',
+        where: 'دفتر',
+      });
+
+      const approved = await request(http)
+        .post(`/api/v1/agent/proposals/${asked.body.data.proposal.id}/approve`)
+        .set(auth())
+        .send({})
+        .expect(201);
+      expect(approved.body.data.tool).toBe('events.create');
+      const entryId = approved.body.data.result.id as string;
+      expect(entryId).toBeTruthy();
+
+      // The event now exists: the missing description is remembered (CHAT) and offered in the bell.
+      const followups = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      const gap = followups.body.data.find((item: { entity_id: string }) => item.entity_id === entryId);
+      expect(gap).toBeTruthy();
+      expect(gap).toMatchObject({ entity_type: 'CALENDAR_ENTRY', field: 'description', source: 'CHAT' });
+
+      const answered = await request(http)
+        .post(`/api/v1/agent/followups/${gap.id}/answer`)
+        .set(auth())
+        .send({ value: 'درباره نقشهٔ راه' })
+        .expect(201);
+      expect(answered.body.data.status).toBe('ANSWERED');
+    });
+
+    it('an incomplete line asks the missing activity and returns the draft; the next turn (with the draft) completes the proposal', async () => {
+      const first = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'پس‌فردا ساعت ۱۰ صبح قرص بخورم', locale: 'fa', utc_offset_minutes: 210 })
+        .expect(201);
+      expect(first.body.data.intent).toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT)$/);
+      expect(first.body.data.proposal).toBeNull();
+      expect(first.body.data.answer).toContain('چه نوع کاری');
+      const draft = first.body.data.activity_draft;
+      expect(draft).toBeTruthy();
+      expect(draft.missing).toEqual(['activity']);
+
+      const second = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'شخصی', locale: 'fa', utc_offset_minutes: 210, activity_draft: draft })
+        .expect(201);
+      expect(second.body.data.intent).toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT)$/);
+      expect(second.body.data.activity_draft).toBeNull();
+      expect(second.body.data.activity).toMatchObject({ title: 'قرص بخورم', activity: 'personal' });
+      expect(second.body.data.proposal).toMatchObject({ tool: 'tasks.create' });
+
+      await request(http)
+        .post(`/api/v1/agent/proposals/${second.body.data.proposal.id}/reject`)
+        .set(auth())
+        .send({})
+        .expect(201);
+    });
+  });
 });

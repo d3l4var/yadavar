@@ -141,10 +141,10 @@ const ACTIVITY_CUES: Array<[ActivityType, RegExp]> = [
   ['errand', /(?:^|[\s،.,؛:!?])(?:خرید|بانک|پست|داروخانه|اداری|خریدار|errand|shopping|buy|groceries)(?=$|[\s،.,؛:!?]|ی\b)/],
   ['focus', /(?:^|[\s،.,؛:!?])(?:مطالعه|تمرکز|گزارش|پروژه|کدنویسی|بنویسم|ساخت|study|focus|report|project|write|code)(?=$|[\s،.,؛:!?])/],
   ['exercise', /(?:^|[\s،.,؛:!?])(?:ورزش|پیاده\s?روی|باشگاه|دویدن|شنا|gym|run|walk|workout)(?=$|[\s،.,؛:!?])/],
-  ['personal', /(?:^|[\s،.,؛:!?])(?:خانه|نظافت|آشپزی|استراحت|خواب|personal|home|cleaning|cook|rest)(?=$|[\s،.,؛:!?])/],
+  ['personal', /(?:^|[\s،.,؛:!?])(?:خانه|نظافت|آشپزی|استراحت|خواب|شخصی|personal|home|cleaning|cook|rest)(?=$|[\s،.,؛:!?])/],
 ];
 
-const NOTE_CUE = /(?:^|[\s،.,؛:!?])(?:یادداشت|بنویس|بنویسم|ثبت کن|ثبتش کن|یادداشت کن|note|jot|write down)(?=$|[\s،.,؛:!?])/;
+const NOTE_CUE = /(?:^|[\s،.,؛:!?])(?:یادداشت|بنویس|ثبت کن|ثبتش کن|یادداشت کن|note|jot|write down)(?=$|[\s،.,؛:!?])/;
 const EVENT_CUES = /(?:^|[\s،.,؛:!?])(?:جلسه|ملاقات|قرار|میتینگ|تماس|meeting|appointment|call)(?=$|[\s،.,؛:!?]|ی\b|ای\b)/;
 
 const PLACE_STOP = new Set([
@@ -396,19 +396,57 @@ export function extractActivity(text: string, options: ExtractOptions): Activity
   if (!title) title = original.replace(FILLER_PREFIX, '').trim();
   title = title.slice(0, 120);
 
-  const missing: MissingDetail[] = [];
-  if (!title) missing.push('title');
-  if (kind !== 'note' && !when) missing.push('when');
-  if (kind !== 'note' && !activity) missing.push('activity');
-  if (kind === 'event' && !place) missing.push('where');
-
-  return {
+  const shape: ActivityShape = {
     kind,
     title,
     activity: kind === 'note' ? null : activity,
     when,
     where: place?.place ?? null,
     duration_minutes: duration?.minutes ?? null,
-    missing,
+    missing: [],
   };
+  shape.missing = missingFor(shape);
+  return shape;
+}
+
+/** Which main details a shape (or a draft carried across turns) still lacks. */
+export function missingFor(
+  shape: Pick<ActivityShape, 'kind' | 'title' | 'activity' | 'when' | 'where'>,
+): MissingDetail[] {
+  const missing: MissingDetail[] = [];
+  if (!shape.title.trim()) missing.push('title');
+  if (shape.kind !== 'note' && !shape.when) missing.push('when');
+  if (shape.kind !== 'note' && !shape.activity) missing.push('activity');
+  if (shape.kind === 'event' && !shape.where) missing.push('where');
+  return missing;
+}
+
+/**
+ * Fold a follow-up turn into the draft it answers.
+ *
+ * The draft keeps the original request's kind and title; the new turn only fills
+ * what it carries (a time, a place, an activity cue, a duration). Its own title is
+ * taken only when stripping the time/place phrases still left something behind —
+ * «در دفتر» is an answer, not a new title.
+ */
+export function mergeActivity(base: ActivityShape, next: ActivityShape, rawNext: string): ActivityShape {
+  const nextTitle = next.title.trim();
+  const title = nextTitle && nextTitle !== rawNext.trim() ? nextTitle : base.title;
+  // A meeting asked without a time was read as a task; once the time arrives it is
+  // the event it always was.
+  const kind: ActivityKind =
+    base.kind === 'task' && (base.activity === 'meeting' || base.activity === 'call') && next.when
+      ? 'event'
+      : base.kind;
+  const merged: ActivityShape = {
+    kind,
+    title: title || base.title,
+    activity: base.activity ?? next.activity,
+    when: next.when ?? base.when,
+    where: next.where ?? base.where,
+    duration_minutes: base.duration_minutes ?? next.duration_minutes,
+    missing: [],
+  };
+  merged.missing = missingFor(merged);
+  return merged;
 }

@@ -182,4 +182,32 @@ describe('FollowupService', () => {
       expect.objectContaining({ data: expect.objectContaining({ status: 'DISMISSED' }) }),
     );
   });
+
+  it('recordCreated records the top two remaining details of a fresh task as source CHAT, with notifications', async () => {
+    const gaps = prisma.activity_detail_gaps as Record<string, jest.Mock>;
+    gaps.findFirst.mockResolvedValue(null);
+    (prisma.tasks as Record<string, jest.Mock>).findFirst.mockResolvedValue(
+      taskRow({ due_date: new Date('2026-12-24T09:00:00.000Z') }),
+    );
+
+    const created = await service.recordCreated(USER, 'TASK', TASK);
+
+    expect(created).toBe(2);
+    expect(gaps.create.mock.calls.map((call) => call[0].data)).toEqual([
+      expect.objectContaining({ field: 'duration', source: 'CHAT', status: 'OPEN', question_key: 'agent.gapDuration' }),
+      expect.objectContaining({ field: 'energy', source: 'CHAT', status: 'OPEN', question_key: 'agent.gapEnergy' }),
+    ]);
+    expect((prisma.notifications as Record<string, jest.Mock>).create).toHaveBeenCalledTimes(2);
+  });
+
+  it('recordCreated does not duplicate a gap that already exists', async () => {
+    const gaps = prisma.activity_detail_gaps as Record<string, jest.Mock>;
+    gaps.findFirst.mockResolvedValue({ id: 'gap-old' });
+    (prisma.tasks as Record<string, jest.Mock>).findFirst.mockResolvedValue(taskRow());
+
+    const created = await service.recordCreated(USER, 'TASK', TASK);
+
+    expect(created).toBe(0);
+    expect(gaps.create).not.toHaveBeenCalled();
+  });
 });

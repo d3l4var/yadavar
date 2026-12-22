@@ -165,6 +165,11 @@ export function apiDelete<T = void>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' });
 }
 
+// BYOK — PUT replaces the caller's provider row (idempotent by nature).
+export function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) });
+}
+
 export function apiUpload<T>(path: string, form: FormData): Promise<T> {
   return request<T>(path, { method: 'POST', body: form });
 }
@@ -182,6 +187,7 @@ export function qs(params: Record<string, string | number | boolean | undefined 
 export const get = apiGet;
 export const post = apiPost;
 export const patch = apiPatch;
+export const put = apiPut;
 export const del = apiDelete;
 
 export function errorMessage(error: unknown): string {

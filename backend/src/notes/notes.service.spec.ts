@@ -117,4 +117,52 @@ describe('NotesService', () => {
       expect(result).toEqual({ task: { id: 'task-1', title: 'خرید شیر' }, note_id: NOTE });
     });
   });
+
+  describe('daily note titles and search snippets (read by a person)', () => {
+    it('titles a daily note with the Jalali date for a Persian account', async () => {
+      let created: Record<string, unknown> | null = null;
+      prisma.note_folders.findFirst.mockResolvedValue({ id: 'folder-daily', name: 'یادداشت‌های روزانه' });
+      prisma.users.findUnique.mockResolvedValue({ locale: 'fa', timezone: 'Asia/Tehran' });
+      prisma.notes.findFirst.mockImplementation(async (args: any) => (args?.where?.title ? null : created));
+      prisma.notes.create.mockImplementation(async ({ data }: any) => {
+        created = { id: NOTE, privacy_level: 'PUBLIC', ...data };
+        return created;
+      });
+      prisma.note_links.findMany.mockResolvedValue([]);
+      prisma.attachments.findMany.mockResolvedValue([]);
+      prisma.entity_relations.findMany.mockResolvedValue([]);
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+
+      await service.daily(USER, '2026-12-22');
+
+      const title = String(prisma.notes.create.mock.calls[0][0].data.title);
+      expect(title).toContain('یادداشت روزانه');
+      expect(title).toContain('دی');
+      expect(title).not.toContain('2026');
+    });
+
+    it('still finds the note written under the old ISO title instead of making a twin', async () => {
+      prisma.note_folders.findFirst.mockResolvedValue({ id: 'folder-daily', name: 'یادداشت‌های روزانه' });
+      prisma.users.findUnique.mockResolvedValue({ locale: 'fa', timezone: 'Asia/Tehran' });
+      prisma.notes.findFirst.mockResolvedValue(null);
+
+      await service.daily(USER, '2026-12-22').catch(() => undefined);
+
+      const titles = prisma.notes.findFirst.mock.calls[0][0].where.title.in as string[];
+      expect(titles).toEqual(expect.arrayContaining(['یادداشت روزانه 2026-12-22']));
+      expect(titles.some((t) => t.includes('دی'))).toBe(true);
+    });
+
+    it('strips markdown markers out of the search snippet', async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        { id: NOTE, title: 'یادداشت', content: '# یادداشت روزانه\n\n## امروز\n\n**آزمون** متن با [پیوند](https://x.test) و `کد`', sim: 0.8 },
+      ]);
+
+      const rows = await service.search(USER, 'آزمون');
+
+      expect(rows[0].snippet).not.toMatch(/[#`*]|https?:/);
+      expect(rows[0].snippet).toContain('آزمون');
+      expect(rows[0].snippet).toContain('پیوند');
+    });
+  });
 });

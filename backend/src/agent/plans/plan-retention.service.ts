@@ -2,7 +2,12 @@
  * AX-4 — Retention Sweeper Service (ADR-A01 §3.2)
  *
  * Runs the retention policy on agent_plans:
- *   PENDING + expired   → EXPIRE  (status → EXPIRED)
+ *   PENDING/SCHEDULED + expired → EXPIRE  (status → EXPIRED)
+ *
+ * A SCHEDULED plan (A5.4) whose scheduled window passed without running — the
+ * capability was withdrawn, the tick missed it — must not stay SCHEDULED
+ * forever: nothing would ever run it again and reject() refuses an expired
+ * plan, so it would be stuck invisible.
  *   COMPLETED + old     → DELETE  (hard delete)
  *   FAILED + old        → DELETE  (hard delete)
  *   UNDONE              → DELETE  (hard delete immediately)
@@ -33,7 +38,7 @@ export class PlanRetentionService {
     const result = await this.prisma.$executeRaw`
       UPDATE agent_plans
       SET status = 'EXPIRED', updated_at = ${now}
-      WHERE status = 'PENDING'
+      WHERE status IN ('PENDING', 'SCHEDULED')
         AND expires_at <= ${now}
     `;
     return result;

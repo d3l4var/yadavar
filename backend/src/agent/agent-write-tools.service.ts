@@ -77,6 +77,10 @@ const EVENT_CREATE_INPUT = z
     end_at: z.string().datetime(),
     calendar_id: z.string().uuid().optional(),
     entry_type: z.enum(['FIXED_COMMITMENT', 'FLEXIBLE_ACTIVITY', 'PROTECTED_TIME', 'SHARED_COMMITMENT']).optional(),
+    /** The «مکان» of a spoken request. */
+    location: z.string().trim().max(200).optional(),
+    description: z.string().trim().max(2000).optional(),
+    all_day: z.boolean().optional(),
   })
   .strict();
 const EVENT_OUTPUT = z.object({ id: z.string(), title: z.string(), start_at: z.string(), end_at: z.string() });
@@ -151,6 +155,8 @@ const CREATE_INPUT = z
     // instead of a second create tool.
     parent_task_id: z.string().uuid().optional(),
     estimated_duration_minutes: z.number().int().min(5).max(480).optional(),
+    /** A task's place/context (the «مکان» of a spoken request). */
+    context: z.string().trim().max(100).optional(),
     /** Display-only: names the parent in the approval sentence; handler ignores it. */
     parent_task_title: z.string().max(200).optional(),
   })
@@ -312,6 +318,7 @@ export class AgentWriteToolsService implements OnModuleInit {
           ...(input.estimated_duration_minutes
             ? { estimated_duration_minutes: input.estimated_duration_minutes }
             : {}),
+          ...(input.context ? { context: input.context } : {}),
         });
         const task = created as { id: string; title: string; status: string; parent_task_id?: string | null };
         return {
@@ -581,6 +588,9 @@ export class AgentWriteToolsService implements OnModuleInit {
           title: input.title,
           start_at: new Date(input.start_at),
           end_at: new Date(input.end_at),
+          ...(input.location ? { location: input.location } : {}),
+          ...(input.description ? { description: input.description } : {}),
+          ...(input.all_day ? { all_day: true } : {}),
         });
         const entry = created as { id: string; title: string; start_at: Date | string; end_at: Date | string };
         return {

@@ -1,4 +1,4 @@
-import { extractActivity, normalizeDigits } from './activity-shape';
+import { extractActivity, mergeActivity, missingFor, normalizeDigits } from './activity-shape';
 
 /**
  * One sentence in, the four details out: کار (title), فعالیت (activity),
@@ -120,5 +120,32 @@ describe('activity-shape (کار / فعالیت / زمان / مکان)', () => {
   it('is pure: the same sentence on the same clock always yields the same shape', () => {
     const text = 'فردا ساعت ۵ عصر جلسه با علی در دفتر';
     expect(extract(text)).toEqual(extract(text));
+  });
+
+  it('merges a follow-up answer into the draft and recomputes the missing list', () => {
+    const draft = extract('فردا ساعت ۵ عصر جلسه با علی');
+    expect(draft.missing).toEqual(['where']);
+
+    const merged = mergeActivity(draft, extract('در دفتر'), 'در دفتر');
+
+    expect(merged).toMatchObject({ kind: 'event', title: 'جلسه با علی', where: 'دفتر' });
+    expect(merged.when?.start).toBe('2026-12-24T13:30:00.000Z');
+    expect(merged.missing).toEqual([]);
+    expect(missingFor(merged)).toEqual([]);
+  });
+
+  it('an answer that carries only a place does not replace the draft title', () => {
+    const draft = extract('فردا ساعت ۵ عصر جلسه با علی');
+    const merged = mergeActivity(draft, extract('در دفتر'), 'در دفتر');
+    expect(merged.title).toBe('جلسه با علی');
+  });
+
+  it('merges a time answer into a draft that already has the place', () => {
+    const draft = extract('جلسه با علی در دفتر');
+    expect(draft.missing).toEqual(['when', 'activity'].filter((f) => draft.missing.includes(f as never)));
+    const merged = mergeActivity(draft, extract('فردا ساعت ۹'), 'فردا ساعت ۹');
+    expect(merged.when?.start).toBe('2026-12-24T05:30:00.000Z');
+    expect(merged.where).toBe('دفتر');
+    expect(merged.missing).toEqual([]);
   });
 });

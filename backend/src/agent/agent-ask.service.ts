@@ -3,7 +3,8 @@ import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
 import { ToolError, type ToolContext } from './tool-contract';
 import { analyzeTurn, type TurnHistoryEntry } from './converse/turn-shape';
-import { RuleBasedPlanner, type Planner } from './planner';
+import { RuleBasedPlanner, type Plan, type Planner } from './planner';
+import { extractActivity, mergeActivity, missingFor, type ActivityShape, type MissingDetail } from './activity/activity-shape';
 import { LlmPlannerService, PLANNER_MODEL_NAME } from './llm/llm-planner';
 import { AgentProposalsService } from './agent-proposals.service';
 import { LlmGateService } from './llm/llm-gate.service';
@@ -195,6 +196,11 @@ export class AgentAskService {
      * of this turn (`analyzeTurn`); never sent to a provider, never stored.
      */
     history?: TurnHistoryEntry[],
+    /**
+     * Activity details — the client carries the draft of an unfinished one-line
+     * request across turns (stateless server), and its UTC offset for «فردا ساعت ۵».
+     */
+    activity?: { draft?: ActivityShape | null; utcOffsetMinutes?: number },
   ) {
     const trimmed = (question ?? '').trim().slice(0, MAX_QUESTION);
     const now = new Date();
@@ -230,6 +236,64 @@ export class AgentAskService {
       // Legacy wiring (unit suites build this service without a planner): the
       // A3.5 flow, unchanged.
       fallback = plan.intent === 'UNSUPPORTED' && plan.refusal ? await this.tryLlm(user, trimmed) : null;
+    }
+
+    // Activity details — a one-line request («فردا ساعت ۵ عصر جلسه با علی در دفتر»)
+    // is read into کار / فعالیت / زمان / مکان before the planner gets a word: while a
+    // main detail is missing the chat asks for it and the draft rides along with the
+    // next turn; once complete the proposal carries the details. Only for the rule
+    // planner: a provider plan is already structured, and a draft is always ours.
+    const activityShape =
+      plannerUsed === this.planner.name ? this.activityTurn(trimmed, now, plan, activity) : null;
+    if (activityShape) {
+      const ctx = await this.runs.begin(user.userId, user.scopes, undefined, 'agent.ask:ACTIVITY');
+      const missing = missingFor(activityShape);
+      // The place never blocks the chat: an event with a time is proposed, and the
+      // place it still lacks is recorded as a follow-up gap the bell asks for later.
+      const blocking = missing.filter((field) => field !== 'where');
+      let activityProposal: { id: string; summary: string; expires_at: Date; tool: string } | null = null;
+      let activityAnswer: string;
+      if (blocking.length) {
+        activityAnswer = this.askForDetail(blocking[0], activityShape.kind, persian);
+      } else {
+        const tool = activityShape.kind === 'event' ? 'events.create' : activityShape.kind === 'note' ? 'notes.create' : 'tasks.create';
+        try {
+          const created = await this.proposals.propose(user.userId, user.scopes, tool, this.activityInput(activityShape));
+          activityProposal = { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool };
+          activityAnswer = persian
+            ? `${this.activitySummary(activityShape)}\n\nجزئیات کامل است؛ پیشنهاد ساخت آمادهٔ تأیید توست.`
+            : `${this.activitySummary(activityShape)}\n\nThe details are complete; the creation proposal is ready for your approval.`;
+        } catch (error) {
+          const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
+          activityAnswer = persian
+            ? `پیشنهاد ساخته نشد (${code}).`
+            : `The proposal could not be created (${code}).`;
+        }
+      }
+      await this.runs.finish(ctx.runId, 'COMPLETED');
+      // Keep the planner's own create intent when it had one (PROPOSE_TASK /
+      // CREATE_EVENT / CREATE_NOTE): clients branch on it. ACTIVITY is the label
+      // for what the rule planner did not recognise as a create at all.
+      const createIntent =
+        plan.intent === 'PROPOSE_TASK' || plan.intent === 'CREATE_EVENT' || plan.intent === 'CREATE_NOTE';
+      return {
+        run_id: ctx.runId,
+        correlation_id: ctx.correlationId,
+        planner: plannerUsed,
+        intent: createIntent ? plan.intent : 'ACTIVITY',
+        answer: activityAnswer,
+        turn: analyzeTurn(trimmed, history),
+        citations: [],
+        sources: [],
+        answer_engine: null,
+        deterministic: true,
+        proposal: activityProposal,
+        tool_calls: [] as Array<{ tool: string; reason: string; status: 'OK' | 'FAILED'; error: string | null }>,
+        /** What the sentence carried, in the four details (کار/فعالیت/زمان/مکان). */
+        activity: activityShape,
+        /** Present while a main detail is missing: the client sends it back with the next turn. */
+        activity_draft: blocking.length ? activityShape : null,
+      };
     }
 
     // The ledger records the *intent*, not the sentence. Storing the question text would
@@ -360,7 +424,97 @@ export class AgentAskService {
         status: results[index]?.error ? 'FAILED' : 'OK',
         error: results[index]?.error ?? null,
       })),
+      activity: null,
+      activity_draft: null,
     };
+  }
+
+  // ---------- activity details (کار / فعالیت / زمان / مکان) ------------------
+
+  /** The merged shape when this turn is an activity request, else null. */
+  private activityTurn(
+    text: string,
+    now: Date,
+    plan: Plan,
+    activity?: { draft?: ActivityShape | null; utcOffsetMinutes?: number },
+  ): ActivityShape | null {
+    // No offset from the client (old callers, tests): the server's own clock is the
+    // reference frame, never a hard-coded city.
+    const shape = extractActivity(text, {
+      now,
+      utcOffsetMinutes: activity?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
+    });
+    const draft = activity?.draft;
+    if (draft && typeof draft === 'object' && draft.title) {
+      return mergeActivity(draft, shape, text);
+    }
+    // An explicit note request («یادداشت کن: …») is a create even when the classifier
+    // reads the bare word «یادداشت» as a search; a plain mention is left to the planner.
+    if (shape.kind === 'note' && /(?:یادداشت کن|یادداشت بردار|بنویس|ثبت کن|note\s*:|jot|write down)/i.test(text)) {
+      return shape;
+    }
+    const createIntent = plan.intent === 'PROPOSE_TASK' || plan.intent === 'CREATE_EVENT' || plan.intent === 'CREATE_NOTE';
+    const hasClock = shape.when !== null && !shape.when.all_day;
+    const cue =
+      shape.activity !== null && (shape.when !== null || shape.where !== null) || hasClock;
+    if (createIntent) {
+      if (cue || shape.activity !== null) return shape;
+      return null;
+    }
+    if (plan.intent === 'UNSUPPORTED' && (cue || shape.activity !== null)) return shape;
+    return null;
+  }
+
+  /** The one short question for the first missing main detail. */
+  private askForDetail(field: MissingDetail, kind: 'task' | 'event' | 'note', persian: boolean): string {
+    switch (field) {
+      case 'when':
+        if (kind === 'event') return persian ? 'این رویداد چه زمانی برگزار شود؟' : 'When is it?';
+        return persian ? 'این کار چه زمانی انجام شود؟' : 'When should it happen?';
+      case 'activity':
+        return persian
+          ? 'چه نوع کاری است؟ (جلسه، تماس، خرید، تمرکز، ورزش، شخصی)'
+          : 'What kind of activity is it? (meeting, call, errand, focus, exercise, personal)';
+      case 'where':
+        return persian ? 'کجا برگزار می‌شود؟' : 'Where does it take place?';
+      default:
+        return persian ? 'عنوانش چه باشد؟' : 'What should it be called?';
+    }
+  }
+
+  /** The proposal input for a complete shape, one shape per entity kind. */
+  private activityInput(shape: ActivityShape): Record<string, unknown> {
+    if (shape.kind === 'event') {
+      const when = shape.when!;
+      return {
+        title: shape.title.slice(0, 200),
+        start_at: when.start,
+        end_at: when.end,
+        ...(when.all_day ? { all_day: true } : {}),
+        ...(shape.where ? { location: shape.where.slice(0, 200) } : {}),
+      };
+    }
+    if (shape.kind === 'note') {
+      return { content: shape.title.slice(0, 20_000) };
+    }
+    const minutes = shape.duration_minutes;
+    return {
+      title: shape.title.slice(0, 200),
+      ...(shape.when ? { due_date: shape.when.start } : {}),
+      ...(minutes && minutes >= 5 ? { estimated_duration_minutes: Math.min(480, minutes) } : {}),
+      ...(shape.where ? { context: shape.where.slice(0, 100) } : {}),
+    };
+  }
+
+  /** The four details as one line, so the user sees what the assistant understood. */
+  private activitySummary(shape: ActivityShape): string {
+    const parts: string[] = [];
+    parts.push(`کار: ${shape.title}`);
+    if (shape.activity) parts.push(`فعالیت: ${shape.activity}`);
+    if (shape.when) parts.push(`زمان: ${shape.when.date}${shape.when.all_day ? ' (تمام‌روز)' : ''}`);
+    if (shape.where) parts.push(`مکان: ${shape.where}`);
+    if (shape.duration_minutes) parts.push(`مدت: ${shape.duration_minutes} دقیقه`);
+    return parts.join(' · ');
   }
 
 

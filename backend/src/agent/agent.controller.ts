@@ -6,6 +6,7 @@ import { AppError } from '../common/http/app-error';
 import { NotesService } from '../notes/notes.service';
 import { AgentAskService } from './agent-ask.service';
 import { ConverseService } from './converse/converse.service';
+import { FollowupService } from './activity/followup.service';
 import { ConverseRequestSchema } from './converse/converse-contract';
 import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
@@ -26,9 +27,24 @@ import { ZodValidationPipe } from '../common/http/zod.pipe';
  * widen what the agent can do.
  */
 
+const ActivityDraftSchema = z.object({
+  kind: z.enum(['task', 'event', 'note']),
+  title: z.string().max(120),
+  activity: z.enum(['meeting', 'call', 'errand', 'focus', 'exercise', 'personal']).nullable(),
+  when: z
+    .object({ start: z.string(), end: z.string(), all_day: z.boolean(), date: z.string() })
+    .nullable(),
+  where: z.string().max(200).nullable(),
+  duration_minutes: z.number().nullable(),
+});
+
 const AskSchema = z.object({
   question: z.string().trim().min(2).max(500),
   locale: z.enum(['fa', 'en']).optional(),
+  /** Activity details — the draft of an unfinished one-line request, carried by the client. */
+  activity_draft: ActivityDraftSchema.optional(),
+  /** The client's UTC offset in minutes (Tehran = 210), for «فردا ساعت ۵». */
+  utc_offset_minutes: z.number().int().min(-720).max(840).optional(),
   /**
    * A3.2 — the previous turn's entity, so a pronoun ("این رو تبدیل کن") resolves.
    * It is a hint, not stored state: the server keeps no conversation text.
@@ -101,6 +117,11 @@ export class AgentController {
     private readonly breaker: BreakdownService,
     private readonly notes: NotesService,
     private readonly converseService: ConverseService,
+    /**
+     * Detail follow-ups — after an approved proposal creates an entity, the main
+     * details it still lacks are recorded so the bell can ask for them later.
+     */
+    private readonly followups: FollowupService,
   ) {}
 
   /**
@@ -217,7 +238,22 @@ export class AgentController {
   async approve(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
     try {
-      return await this.proposals.approve(user.userId, id, scopes);
+      const result = await this.proposals.approve(user.userId, id, scopes);
+      const created = result as { tool?: string; result?: { id?: string } };
+      const entityType =
+        created.tool === 'tasks.create'
+          ? 'TASK'
+          : created.tool === 'notes.create'
+            ? 'NOTE'
+            : created.tool === 'events.create'
+              ? 'CALENDAR_ENTRY'
+              : null;
+      if (entityType && typeof created.result?.id === 'string') {
+        // Asking never gets in the way of the approval: a failure here is logged
+        // and swallowed, the entity exists either way.
+        await this.followups.recordCreated(user.userId, entityType, created.result.id).catch(() => undefined);
+      }
+      return result;
     } catch (error) {
       throw this.mapToolError(error);
     }
@@ -251,7 +287,19 @@ export class AgentController {
       throw AppError.validation('question must be between 2 and 500 characters');
     }
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
-    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale, parsed.data.context, parsed.data.history);
+    return this.asker.ask(
+      { userId: user.userId, scopes },
+      parsed.data.question,
+      parsed.data.locale,
+      parsed.data.context,
+      parsed.data.history,
+      {
+        draft: parsed.data.activity_draft
+          ? ({ ...parsed.data.activity_draft, missing: [] } as never)
+          : undefined,
+        utcOffsetMinutes: parsed.data.utc_offset_minutes,
+      },
+    );
   }
 
   /**

@@ -259,8 +259,10 @@ export class ConverseService {
     }
 
     // --- TOOLS / PLAN: the step list is filtered, then executed ----------------
-    const known = (decision.steps ?? []).filter((step) => kinds.has(step.tool)).slice(0, 5);
-    const dropped = (decision.steps ?? []).length - known.length;
+    const validated = (decision.steps ?? []).filter((step) => kinds.has(step.tool));
+    // Only unknown tools are "dropped"; a list over the per-turn cap is truncated.
+    const dropped = (decision.steps ?? []).length - validated.length;
+    const known = validated.slice(0, 5);
     const reads = known.filter((step) => kinds.get(step.tool) === 'read');
     const allWrites = known.filter((step) => kinds.get(step.tool) === 'write');
 

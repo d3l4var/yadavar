@@ -1,3 +1,5 @@
+import { promises as dns } from 'node:dns';
+import { isIP } from 'node:net';
 import { AppError } from '../../common/http/app-error';
 
 /**
@@ -58,6 +60,17 @@ export function assertProviderUrl(raw: string, options: { allowLocal?: boolean }
   }
 
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  // An IPv6 literal (bracketed in the URL) is never a provider. Rejecting the
+  // whole class closes the IPv4-mapped form (`[::ffff:127.0.0.1]`) whose
+  // hostname has dots and would otherwise fall through the IPv4 rules. Only
+  // `::1` is allowed, and only as the opted-in test loopback.
+  if (host.includes(':')) {
+    if (!(options.allowLocal && host === '::1')) {
+      throw new AppError('PROVIDER_URL_FORBIDDEN', 'IPv6 provider addresses are not allowed', 422);
+    }
+  }
+
   const isLoopback = host === 'localhost' || host === '::1' || host.startsWith('127.');
   const isPrivateV4 = V4_PRIVATE.some((pattern) => pattern.test(host));
   const isLocalName = host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost') || !host.includes('.');
@@ -80,4 +93,48 @@ export function assertProviderUrl(raw: string, options: { allowLocal?: boolean }
   }
 
   return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
+}
+
+/**
+ * Is this literal IP private? Shared by the URL guard and by the pre-request
+ * DNS check below.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  const value = ip.toLowerCase();
+  if (value === '::1' || value === '::') return true;
+  if (value.startsWith('::ffff:')) return true;
+  if (/^(?:fe80|fc|fd)/.test(value)) return true;
+  return V4_PRIVATE.some((pattern) => pattern.test(value));
+}
+
+/**
+ * A hostname that passes the literal checks can still resolve to an internal
+ * address (DNS rebinding to 127.0.0.1 or 169.254.169.254). Resolve it before
+ * every outbound provider call and refuse if any answer is private.
+ *
+ * Loopback stays reachable only under `allowLocal` (the e2e stub).
+ */
+export async function assertResolvablePublicHost(host: string, options: { allowLocal?: boolean } = {}): Promise<void> {
+  const clean = host.toLowerCase().replace(/^\[|\]$/g, '');
+  const allowLoopback = (address: string) =>
+    Boolean(options.allowLocal) && (address === '::1' || address.startsWith('127.'));
+
+  if (isIP(clean) !== 0) {
+    if (isPrivateAddress(clean) && !allowLoopback(clean)) {
+      throw new AppError('PROVIDER_URL_FORBIDDEN', 'Private provider addresses are not allowed', 422);
+    }
+    return;
+  }
+
+  let records: Array<{ address: string }>;
+  try {
+    records = await dns.lookup(clean, { all: true });
+  } catch {
+    throw new AppError('PROVIDER_UNREACHABLE', 'Provider host could not be resolved', 422);
+  }
+  for (const record of records) {
+    if (isPrivateAddress(record.address) && !allowLoopback(record.address)) {
+      throw new AppError('PROVIDER_URL_FORBIDDEN', 'Provider host resolves to a private address', 422);
+    }
+  }
 }

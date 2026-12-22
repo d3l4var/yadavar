@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { AppError } from '../../common/http/app-error';
-import { assertProviderUrl, localProviderAllowed } from './provider-url';
+import { assertProviderUrl, assertResolvablePublicHost, localProviderAllowed } from './provider-url';
 
 /**
  * BYOK — the user's own AI provider: base URL, key, model.
@@ -94,6 +94,11 @@ export class ProviderService {
     const baseUrl = assertProviderUrl(input.base_url, { allowLocal: localProviderAllowed() });
 
     const existing = await this.prisma.user_ai_providers.findUnique({ where: { user_id: userId } });
+    // Changing the URL without re-entering the key would send the old key to a
+    // new host; require it explicitly.
+    if (existing && !(input.key ?? '').trim() && existing.base_url !== baseUrl) {
+      throw new AppError('PROVIDER_KEY_REQUIRED', 'Enter the API key again when changing the provider URL', 400);
+    }
     let secret = (input.key ?? '').trim();
     if (!secret && existing) {
       try {
@@ -172,6 +177,11 @@ export class ProviderService {
 
   /** GET {baseUrl}/models — bounded, no redirects, key only in the Authorization header. */
   private async fetchModels(baseUrl: string, secret: string): Promise<string[]> {
+    // A literal-valid hostname can still resolve to an internal address; check
+    // before every outbound call (the e2e stub's loopback needs the opt-in).
+    const host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '');
+    await assertResolvablePublicHost(host, { allowLocal: localProviderAllowed() });
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), MODELS_TIMEOUT_MS);
     let response: Response;

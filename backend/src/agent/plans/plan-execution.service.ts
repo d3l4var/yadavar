@@ -15,6 +15,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ToolRouterService } from '../tool-router.service';
+import { ModelResolverService } from '../../ai/registry/resolver.service';
 import { AgentRunService } from '../agent-run.service';
 import { AgentProposalsService } from '../agent-proposals.service';
 import { AppError } from '../../common/http/app-error';
@@ -41,6 +42,11 @@ import {
   type UndoResult,
 } from './batched-approval';
 
+/** A5 — scheduling window: at least a minute ahead, at most a month, TTL stretched past the due time. */
+const MIN_SCHEDULE_LEAD_MS = 60_000;
+const MAX_SCHEDULE_DAYS = 30;
+const SCHEDULE_TTL_BUFFER_MS = 60 * 60_000;
+
 const ALL_SCOPES = [
   'tasks.read', 'tasks.write',
   'calendar.read', 'calendar.write',
@@ -57,6 +63,7 @@ export class PlanExecutionService {
     private readonly router: ToolRouterService,
     private readonly runs: AgentRunService,
     private readonly proposals: AgentProposalsService,
+    private readonly resolver: ModelResolverService,
   ) {}
 
   /**
@@ -89,14 +96,17 @@ export class PlanExecutionService {
           approved_steps = ${stepIndices ?? Array.from({ length: plan.body.steps.length }, (_, i) => i)}::int[]
       WHERE id = ${planId}::uuid
         AND user_id = ${userId}::uuid
-        AND status = 'PENDING'
+        AND status IN ('PENDING', 'SCHEDULED')
         AND expires_at > ${now}
     `;
 
     if (claimed === 0) {
       const current = await this.loadPlan(userId, planId);
       if (!current) throw AppError.notFound('Plan');
-      if (current.status === 'EXPIRED' || (current.status === 'PENDING' && new Date(current.expires_at) <= now)) {
+      if (
+        current.status === 'EXPIRED' ||
+        ((current.status === 'PENDING' || current.status === 'SCHEDULED') && new Date(current.expires_at) <= now)
+      ) {
         throw AppError.conflictTime('Plan expired', { status: 'EXPIRED' });
       }
       throw AppError.conflictTime(`Plan is ${current.status.toLowerCase()}`, { status: current.status });
@@ -148,6 +158,56 @@ export class PlanExecutionService {
       SET status = 'REJECTED', approved_at = ${now}, updated_at = ${now}
       WHERE id = ${planId}::uuid
         AND user_id = ${userId}::uuid
+        AND status IN ('PENDING', 'SCHEDULED')
+        AND expires_at > ${now}
+    `;
+
+    if (claimed === 0) {
+      const current = await this.loadPlan(userId, planId);
+      if (!current) throw AppError.notFound('Plan');
+      if ((current.status === 'PENDING' || current.status === 'SCHEDULED') && new Date(current.expires_at) <= now) {
+        throw AppError.conflictTime('Plan expired', { status: 'EXPIRED' });
+      }
+      throw AppError.conflictTime(`Plan is ${current.status.toLowerCase()}`, { status: current.status });
+    }
+
+    return { id: planId, status: 'REJECTED' };
+  }
+
+  /**
+   * A5.3/A5.4 — schedule an approved plan to run later.
+   *
+   * The user's approve click is the authorization; the clock is only the trigger.
+   * Needs the BACKGROUND_EXECUTION capability (decision 3), moves the plan to
+   * SCHEDULED with `scheduled_for`, and stretches the TTL past the schedule so a
+   * plan made for tomorrow is not swept at the 30-minute mark.
+   */
+  async schedule(
+    userId: string,
+    planId: string,
+    scheduledForIso: string,
+  ): Promise<{ id: string; status: string; scheduled_for: string }> {
+    const when = new Date(scheduledForIso);
+    if (Number.isNaN(when.getTime())) throw AppError.validation('scheduled_for must be an ISO date-time');
+    const now = new Date();
+    if (when.getTime() < now.getTime() + MIN_SCHEDULE_LEAD_MS) {
+      throw AppError.validation('scheduled_for must be at least a minute in the future');
+    }
+    if (when.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) {
+      throw AppError.validation(`scheduled_for cannot be more than ${MAX_SCHEDULE_DAYS} days ahead`);
+    }
+
+    await this.assertBackgroundCapability(userId);
+
+    const expiresAt = new Date(when.getTime() + SCHEDULE_TTL_BUFFER_MS);
+    const claimed = await this.prisma.$executeRaw`
+      UPDATE agent_plans
+      SET status = 'SCHEDULED',
+          scheduled_for = ${when},
+          expires_at = GREATEST(expires_at, ${expiresAt}),
+          updated_at = ${now}
+      WHERE id = ${planId}::uuid
+        AND user_id = ${userId}::uuid
         AND status = 'PENDING'
         AND expires_at > ${now}
     `;
@@ -161,7 +221,64 @@ export class PlanExecutionService {
       throw AppError.conflictTime(`Plan is ${current.status.toLowerCase()}`, { status: current.status });
     }
 
-    return { id: planId, status: 'REJECTED' };
+    return { id: planId, status: 'SCHEDULED', scheduled_for: when.toISOString() };
+  }
+
+  /**
+   * A5 tick — execute the plans whose scheduled_for has come.
+   *
+   * Entitlement is re-checked at run time (it can be revoked between scheduling
+   * and the clock) and approve() is reused so the claim, execution and undo token
+   * are exactly what a click would produce.
+   */
+  async runDueScheduled(now: Date = new Date()): Promise<{ due: number; executed: number; skipped: number; failed: number }> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; user_id: string }>>`
+      SELECT id::text AS id, user_id::text AS user_id
+      FROM agent_plans
+      WHERE status = 'SCHEDULED'
+        AND scheduled_for IS NOT NULL
+        AND scheduled_for <= ${now}
+        AND expires_at > ${now}
+      ORDER BY scheduled_for ASC
+      LIMIT 25
+    `;
+
+    let executed = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const row of rows) {
+      if (!(await this.hasBackgroundCapability(row.user_id))) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        await this.approve(row.user_id, row.id);
+        executed += 1;
+      } catch (error) {
+        failed += 1;
+        this.logger.warn(`scheduled plan ${row.id.slice(0, 8)} did not run: ${(error as Error).message}`);
+      }
+    }
+    return { due: rows.length, executed, skipped, failed };
+  }
+
+  /** A5 decision 3 — background execution is its own capability, resolved from ai_entitlements. */
+  private async hasBackgroundCapability(userId: string): Promise<boolean> {
+    try {
+      const facts = await this.resolver.entitlementFor(userId);
+      return facts.allowed_capabilities.includes('BACKGROUND_EXECUTION');
+    } catch {
+      return false;
+    }
+  }
+
+  private async assertBackgroundCapability(userId: string): Promise<void> {
+    const facts = await this.resolver.entitlementFor(userId).catch(() => null);
+    if (facts?.allowed_capabilities.includes('BACKGROUND_EXECUTION')) return;
+    throw new AppError('ENTITLEMENT_REQUIRED', 'Scheduled execution needs the background-execution capability', 403, {
+      capability: 'BACKGROUND_EXECUTION',
+      plan_code: facts?.plan_code ?? null,
+    });
   }
 
   /**

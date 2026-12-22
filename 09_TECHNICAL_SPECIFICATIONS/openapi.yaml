@@ -4731,6 +4731,45 @@ paths:
         '409':
           description: plan در وضعیت قابل تأیید نیست یا منقضی شده
 
+  /agent/plans/{id}/schedule:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: زمان‌بندی اجرای پلن (A5.4)
+      description: >-
+        تأیید پلن برای اجرا در زمان مقرر: تأیید کاربر همان مجوز است و ساعت فقط محرک.
+        نیازمند قابلیت `BACKGROUND_EXECUTION` (۴۰۳ `ENTITLEMENT_REQUIRED`) است؛ پلن
+        به وضعیت `SCHEDULED` می‌رود و TTL تا بعد از زمان مقرر کشیده می‌شود. تیک
+        زمان‌بند (POST /internal/scheduler/tick) پلن‌های سررسیدشده را اجرا می‌کند.
+      operationId: schedulePlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduled_for]
+              properties:
+                scheduled_for:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: پلن زمان‌بندی شد
+        '400':
+          description: زمان نامعتبر (حداقل یک دقیقه بعد، حداکثر ۳۰ روز)
+        '403':
+          description: قابلیت BACKGROUND_EXECUTION لازم است
+        '404':
+          description: پلن پیدا نشد
+        '409':
+          description: پلن در وضعیت قابل زمان‌بندی نیست یا منقضی شده
   /agent/plans/{id}/reject:
     parameters:
       - name: id

@@ -18,7 +18,8 @@ export type AiCapability =
   | 'PLANNING'
   | 'TOOL_CALLING'
   | 'VISION'
-  | 'EMBEDDING';
+  | 'EMBEDDING'
+  | 'BACKGROUND_EXECUTION';
 
 export type AiDataClass = 'PUBLIC' | 'STANDARD' | 'PRIVATE_LOCAL_ONLY';
 export type ProviderKind = 'LOCAL' | 'EXTERNAL';

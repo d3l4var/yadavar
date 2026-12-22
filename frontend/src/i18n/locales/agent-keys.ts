@@ -50,6 +50,10 @@ export const agentKeys = {
       planMeta: '{{steps}} مرحله · {{writes}} نوشتن — با یک تأیید اجرا می‌شود.',
       noteCaptured: 'در یادداشت خصوصی ثبت شد.',
       noteCaptureFailed: 'ثبت در یادداشت ناموفق بود.',
+      scheduleButton: 'زمان‌بندی اجرا',
+      scheduleOutcome: 'زمان‌بندی شد؛ در زمان مقرر خودش اجرا می‌شود.',
+      scheduleFailed: 'زمان‌بندی ناموفق بود.',
+      scheduleNeedsCap: 'زمان‌بندی نیازمند قابلیت اجرای پس‌زمینه است (طرح STANDARD یا بالاتر).',
     },
   },
   en: {
@@ -95,6 +99,10 @@ export const agentKeys = {
       planMeta: '{{steps}} steps · {{writes}} writes — one approval runs it.',
       noteCaptured: 'Saved as a private note.',
       noteCaptureFailed: 'Could not save the note.',
+      scheduleButton: 'Schedule run',
+      scheduleOutcome: 'Scheduled; it will run at that time on its own.',
+      scheduleFailed: 'Could not schedule.',
+      scheduleNeedsCap: 'Scheduling needs the background-execution capability (STANDARD plan or higher).',
     },
   },
   ar: {
@@ -140,6 +148,10 @@ export const agentKeys = {
       planMeta: '{{steps}} خطوة · {{writes}} كتابة — تأكيد واحد ينفّذها.',
       noteCaptured: 'حُفظ في ملاحظة خاصة.',
       noteCaptureFailed: 'تعذّر حفظ الملاحظة.',
+      scheduleButton: 'جدولة التنفيذ',
+      scheduleOutcome: 'تمت الجدولة؛ سيعمل تلقائياً في ذلك الوقت.',
+      scheduleFailed: 'تعذّرت الجدولة.',
+      scheduleNeedsCap: 'الجدولة تحتاج قدرة التنفيذ في الخلفية (خطة STANDARD أو أعلى).',
     },
   },
 };

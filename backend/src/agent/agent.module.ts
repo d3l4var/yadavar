@@ -5,6 +5,7 @@ import { NotesModule } from '../notes/notes.module';
 import { LabelsModule } from '../labels/labels.module';
 import { PlanningModule } from '../planning/planning.module';
 import { AiModule } from '../ai/ai.module';
+import { ModelRegistryModule } from '../ai/registry/registry.module';
 import { AgentController } from './agent.controller';
 import { AgentAskService } from './agent-ask.service';
 import { AgentProposalsService } from './agent-proposals.service';
@@ -48,7 +49,7 @@ import { ReactExecutorService } from './plans/react-executor.service';
  * dependencies (same reasoning that put LlmGateService here for KAP-6).
  */
 @Module({
-  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, KnowledgeModule, RankingModule],
+  imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, ModelRegistryModule, KnowledgeModule, RankingModule],
   controllers: [AgentController, AgentPlansController],
   providers: [
     ToolRegistry,
@@ -70,6 +71,6 @@ import { ReactExecutorService } from './plans/react-executor.service';
     ReactExecutorService,
     ConverseService,
   ],
-  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService],
+  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService, PlanExecutionService],
 })
 export class AgentModule {}

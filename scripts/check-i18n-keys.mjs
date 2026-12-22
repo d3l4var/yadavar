@@ -149,6 +149,8 @@ const DYNAMIC_PREFIXES = [
   'recovery.severity.',
   'relations.type.',
   'seasons.',
+  'settings.autonomyChanges.',
+  'settings.autonomyLevels.',
   'settings.oauthClients.',
   'status.',
   'suggested.reasons.',

@@ -503,6 +503,21 @@ const fa = {
     fa: 'فارسی',
     en: 'English',
     ar: 'العربية',
+    autonomyChanges: {
+      FIXED_CHANGE: 'تغییر تعهد ثابت',
+      TASK_SPLIT: 'خرد کردن کار',
+      TIME_ADJUST: 'تنظیم زمان',
+      DELETE: 'حذف',
+      FIXED_RESCHEDULE: 'جابه‌جایی تعهد ثابت',
+      FLOATING_MOVE: 'جابه‌جایی کار شناور',
+      PROTECTED_CHANGE: 'تغییر زمان محافظت‌شده',
+    },
+    autonomyLevels: {
+      AUTO: 'خودکار',
+      SUGGEST: 'پیشنهاد',
+      USER_APPROVAL: 'با تأیید تو',
+      FORBIDDEN: 'ممنوع',
+    },
   },
   appearance: {
     title: 'ظاهر و پالت فصلی',
@@ -553,6 +568,7 @@ const fa = {
     goalsNoProgress: 'بدون کار متصل',
     goalsProgress: '{{done}} از {{total}} کار',
     monthGoalCellAria: '{{key}} — داخل یک هدف · {{count}} بلوک',
+    allDay: 'تمام روز',
   },
   errors: {
     network: 'ارتباط با سرور برقرار نشد. اتصال شبکه را بررسی کن.',

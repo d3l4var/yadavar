@@ -249,7 +249,7 @@ export default function Settings() {
                       .filter((method) => method.is_enabled)
                       .map((method) => (
                         <Badge key={method.method_type} tone="brand">
-                          {method.method_type}
+                          {t(`method.type.${method.method_type}`, { defaultValue: method.method_type })}
                         </Badge>
                       ))}
                   </div>
@@ -259,7 +259,8 @@ export default function Settings() {
                         key={policy.change_type}
                         tone={policy.autonomy_level === 'AUTO' ? 'green' : policy.autonomy_level === 'FORBIDDEN' ? 'red' : 'amber'}
                       >
-                        {policy.change_type}: {policy.autonomy_level}
+                        {t(`settings.autonomyChanges.${policy.change_type}`, { defaultValue: policy.change_type })}:{' '}
+                        {t(`settings.autonomyLevels.${policy.autonomy_level}`, { defaultValue: policy.autonomy_level })}
                       </Badge>
                     ))}
                   </div>

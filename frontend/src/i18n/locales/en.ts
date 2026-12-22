@@ -503,6 +503,21 @@ const en = {
     fa: 'فارسی',
     en: 'English',
     ar: 'العربية',
+    autonomyChanges: {
+      FIXED_CHANGE: 'Change a fixed commitment',
+      TASK_SPLIT: 'Split a task',
+      TIME_ADJUST: 'Adjust time',
+      DELETE: 'Delete',
+      FIXED_RESCHEDULE: 'Reschedule a fixed commitment',
+      FLOATING_MOVE: 'Move a flexible task',
+      PROTECTED_CHANGE: 'Change protected time',
+    },
+    autonomyLevels: {
+      AUTO: 'Automatic',
+      SUGGEST: 'Suggest',
+      USER_APPROVAL: 'Needs your approval',
+      FORBIDDEN: 'Forbidden',
+    },
   },
   appearance: {
     title: 'Appearance and seasonal palette',
@@ -553,6 +568,7 @@ const en = {
     goalsNoProgress: 'No attached tasks',
     goalsProgress: '{{done}} of {{total}} tasks',
     monthGoalCellAria: '{{key}} — inside a goal · {{count}} blocks',
+    allDay: 'All day',
   },
   errors: {
     network: 'Could not reach the server. Check your network connection.',

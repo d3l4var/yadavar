@@ -836,6 +836,12 @@ const en = {
     proactiveRules: 'Two rules: a task past its due date, and an “in progress” task untouched for over 90 minutes.',
     proactiveLimits: 'Quiet hours 22:00–08:00 in your timezone; at most 3 reminders in 24 hours; each task at most once a day.',
     proactiveNothingChanged: 'Nothing is changed on your behalf — you only see a notification in the bell.',
+    converseTitle: 'Multi-step conversation (agent planning)',
+    converseHint: 'Lets the multi-step agent build a plan for you or walk a conditional question step by step. This permission is separate from AI consent; without it no plan is built.',
+    converseConsent: 'Allow multi-step plan building',
+    converseNeedsAi: 'This permission needs AI consent first — switch the box above on.',
+    converseOnToast: 'Multi-step conversation allowed.',
+    converseOffToast: 'Multi-step conversation turned off.',
     proactiveOnToast: 'Proactive suggestions are on.',
     proactiveOffToast: 'Proactive suggestions are off.',
     modules: {

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EyeOff, ShieldCheck, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
-import { errorMessage, get, patch } from '../lib/api';
+import { errorMessage, get, patch, post } from '../lib/api';
 import { useToast } from './ui';
 
 /**
@@ -64,6 +64,7 @@ export default function AiSettingsCard() {
   const { notify } = useToast();
   const [pending, setPending] = useState<boolean | null>(null);
   const [proactivePending, setProactivePending] = useState<boolean | null>(null);
+  const [conversePending, setConversePending] = useState<boolean | null>(null);
 
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => get<AiSettings>('/ai/settings') });
   const capabilities = useQuery({
@@ -73,6 +74,12 @@ export default function AiSettingsCard() {
   const dashboard = useQuery({
     queryKey: ['privacy-dashboard'],
     queryFn: () => get<PrivacyDashboard>('/users/me/privacy-dashboard'),
+  });
+  // AX-4 — the separate converse consent (agent.converse). Stored on
+  // users.preferences, not in /ai/settings: two permissions, two endpoints.
+  const converse = useQuery({
+    queryKey: ['agent-converse-consent'],
+    queryFn: () => get<{ enabled: boolean }>('/agent/converse-consent'),
   });
 
   const toggle = useMutation({
@@ -113,8 +120,22 @@ export default function AiSettingsCard() {
     },
   });
 
+  const toggleConverse = useMutation({
+    mutationFn: (enabled: boolean) => post<{ enabled: boolean }>('/agent/converse-consent', { enabled }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['agent-converse-consent'], result);
+      setConversePending(null);
+      notify(result.enabled ? t('ai.converseOnToast') : t('ai.converseOffToast'), 'success');
+    },
+    onError: (error) => {
+      setConversePending(null);
+      notify(errorMessage(error), 'error');
+    },
+  });
+
   const enabled = pending ?? settings.data?.enabled ?? false;
   const proactive = proactivePending ?? settings.data?.proactive ?? false;
+  const converseOn = conversePending ?? converse.data?.enabled ?? false;
   const modules = settings.data?.modules;
   const stats = dashboard.data;
 
@@ -233,6 +254,39 @@ export default function AiSettingsCard() {
         <p className="mt-1 text-[10px] leading-4 text-ink-500" data-testid="ai-proactive-promise">
           {t('ai.proactiveNothingChanged')}
         </p>
+      </fieldset>
+
+      <fieldset className="mt-4" data-testid="ai-converse">
+        <legend className="mb-1 text-xs text-ink-600">{t('ai.converseTitle')}</legend>
+        <p className="mb-2 text-[10px] leading-4 text-ink-500">{t('ai.converseHint')}</p>
+        <label className="flex items-center gap-2 text-xs text-ink-700">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={converseOn}
+            aria-label={t('ai.converseTitle')}
+            data-testid="ai-converse-switch"
+            disabled={!enabled || settings.isLoading || converse.isLoading || toggleConverse.isPending}
+            onClick={() => {
+              setConversePending(!converseOn);
+              toggleConverse.mutate(!converseOn);
+            }}
+            className={clsx(
+              'relative h-5 w-9 shrink-0 rounded-full transition',
+              converseOn ? 'bg-primary-600' : 'bg-ink-300',
+              !enabled && 'opacity-40',
+            )}
+          >
+            <span
+              className={clsx(
+                'absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all',
+                converseOn ? 'start-4.5' : 'start-0.5',
+              )}
+            />
+          </button>
+          {t('ai.converseConsent')}
+        </label>
+        {!enabled && <p className="mt-2 text-[10px] text-ink-500">{t('ai.converseNeedsAi')}</p>}
       </fieldset>
 
       {stats && (

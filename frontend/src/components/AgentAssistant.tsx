@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Sparkles, X, Loader2 } from 'lucide-react';
-import { post } from '../lib/api';
+import clsx from 'clsx';
+import { get, post } from '../lib/api';
 import { AgentRunHistory } from './AgentRunHistory';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 /**
  * A1 — the floating assistant.
@@ -60,6 +61,61 @@ interface AskResponse {
   proposal: Proposal | null;
 }
 
+/**
+ * AX-1/AX-4/AX-5 — the plan and ReAct surfaces, reachable only when the account
+ * holds the separate `agent.converse` consent (AX-4).
+ *
+ * The mode chips exist instead of guessing the route from keywords here: the
+ * server already decides `needsReactLoop` and the plan gate, and a client copy of
+ * that rule would drift. The user picks what they are asking for; the server
+ * stays the judge of what it will do.
+ */
+type AgentMode = 'ask' | 'plan' | 'react';
+
+interface PlanStep {
+  tool: string;
+  why: string;
+  kind: 'read' | 'write';
+}
+
+interface CreatePlanResult {
+  conversation_id: string;
+  intent: 'MULTI_STEP_PLAN' | 'TEMPLATE_FALLBACK';
+  plan: { steps: PlanStep[] } | null;
+  plan_id: string | null;
+  expires_at: string | null;
+  answer: string;
+  answer_engine: 'llm' | 'template';
+  model: string | null;
+}
+
+interface ReactIteration {
+  iteration: number;
+  step: { type: string; tool?: string; reason?: string };
+  error: string | null;
+  duration_ms: number;
+}
+
+interface ReactResult {
+  iterations: ReactIteration[];
+  final_answer: string;
+  status: 'completed' | 'max_iterations' | 'failed';
+  tool_calls: number;
+}
+
+interface ApproveResult {
+  plan_id: string;
+  status: string;
+  undo_token: string | null;
+}
+
+type PlanDecision =
+  | { kind: 'approved'; undoToken: string | null }
+  | { kind: 'rejected' }
+  | { kind: 'undone' }
+  | { kind: 'expired' }
+  | { kind: 'failed' };
+
 const citationHref = (citation: Citation): string => {
   switch (citation.type) {
     case 'task':
@@ -79,6 +135,11 @@ export function AgentAssistant() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [decision, setDecision] = useState<{ id: string; outcome: 'applied' | 'rejected' | 'expired' | 'failed' } | null>(null);
+  /** AX — plan and ReAct results live beside the ask answer, one mode at a time. */
+  const [mode, setMode] = useState<AgentMode>('ask');
+  const [plan, setPlan] = useState<CreatePlanResult | null>(null);
+  const [react, setReact] = useState<ReactResult | null>(null);
+  const [planDecision, setPlanDecision] = useState<PlanDecision | null>(null);
   /**
    * A3.2 — the previous turn's entity, kept in the browser so a pronoun ("این رو
    * تبدیل کن") resolves. The server stores no conversation text; this is a hint the
@@ -87,6 +148,19 @@ export function AgentAssistant() {
   const [lastEntity, setLastEntity] = useState<{ type: 'task' | 'note' | 'event'; id: string; title: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
+
+  // AX-4 — the separate converse consent decides whether plan/react are offered
+  // at all. Read when the panel first opens; the server enforces the same gate.
+  const consent = useQuery({
+    queryKey: ['agent-converse-consent'],
+    queryFn: () => get<{ enabled: boolean }>('/agent/converse-consent'),
+    enabled: open,
+  });
+  const converseOn = consent.data?.enabled === true;
+
+  useEffect(() => {
+    if (!converseOn && mode !== 'ask') setMode('ask');
+  }, [converseOn, mode]);
 
   /**
    * Approving is the only action this panel offers, and it acts on a *proposal id*
@@ -119,26 +193,77 @@ export function AgentAssistant() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const ask = async () => {
+  const locale = () => (i18n.language === 'en' ? 'en' : 'fa');
+
+  const ask = async (trimmed: string) => {
+    const result = await post<AskResponse>('/agent/ask', {
+      question: trimmed,
+      locale: locale(),
+      ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
+    });
+    setAnswer(result);
+    // Remember what this turn was about, so the next one can say "این".
+    const first = result.citations[0];
+    if (first) setLastEntity({ type: first.type, id: first.id, title: first.title });
+  };
+
+  /**
+   * One form, three doors: /agent/ask (A1), /agent/plans (AX-1) and /agent/react
+   * (AX-5). Plan and react are offered only behind the converse consent the
+   * server enforces; if consent flips off in another tab the 403 lands here as
+   * the same generic error, and the mode chips disappear on the next refetch.
+   */
+  const run = async () => {
     const trimmed = question.trim();
     if (trimmed.length < 2 || pending) return;
     setPending(true);
     setError(null);
+    setDecision(null);
+    setAnswer(null);
+    setPlan(null);
+    setReact(null);
+    setPlanDecision(null);
     try {
-      const locale = i18n.language === 'en' ? 'en' : 'fa';
-      const result = await post<AskResponse>('/agent/ask', {
-        question: trimmed,
-        locale,
-        ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
-      });
-      setAnswer(result);
-      // Remember what this turn was about, so the next one can say "این".
-      const first = result.citations[0];
-      if (first) setLastEntity({ type: first.type, id: first.id, title: first.title });
+      if (mode === 'plan' && converseOn) {
+        setPlan(await post<CreatePlanResult>('/agent/plans', { message: trimmed, locale: locale() }));
+      } else if (mode === 'react' && converseOn) {
+        setReact(await post<ReactResult>('/agent/react', { message: trimmed, locale: locale() }));
+      } else {
+        await ask(trimmed);
+      }
     } catch {
       setError(t('agent.error'));
     } finally {
       setPending(false);
+    }
+  };
+
+  /** AX-2/AX-3 — approve or reject the plan on screen; the server owns the claim. */
+  const decidePlan = async (action: 'approve' | 'reject') => {
+    if (!plan?.plan_id) return;
+    try {
+      if (action === 'approve') {
+        const result = await post<ApproveResult>(`/agent/plans/${plan.plan_id}/approve`, {});
+        setPlanDecision({ kind: 'approved', undoToken: result.undo_token ?? null });
+        void queryClient.invalidateQueries();
+      } else {
+        await post(`/agent/plans/${plan.plan_id}/reject`, {});
+        setPlanDecision({ kind: 'rejected' });
+      }
+    } catch (e) {
+      const details = (e as { details?: { status?: string } }).details;
+      setPlanDecision({ kind: details?.status === 'EXPIRED' ? 'expired' : 'failed' });
+    }
+  };
+
+  const undoPlan = async () => {
+    if (!plan?.plan_id || planDecision?.kind !== 'approved' || !planDecision.undoToken) return;
+    try {
+      await post(`/agent/plans/${plan.plan_id}/undo`, { undo_token: planDecision.undoToken });
+      setPlanDecision({ kind: 'undone' });
+      void queryClient.invalidateQueries();
+    } catch {
+      setPlanDecision({ kind: 'failed' });
     }
   };
 
@@ -179,10 +304,34 @@ export function AgentAssistant() {
           </header>
 
           <div className="flex-1 space-y-3 overflow-y-auto p-3">
+            {converseOn && (
+              <div
+                role="group"
+                aria-label={t('agent.modeLabel')}
+                className="flex items-center gap-1 rounded-lg bg-ink-50 p-1"
+                data-testid="agent-modes"
+              >
+                {(['ask', 'plan', 'react'] as AgentMode[]).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={mode === value}
+                    data-testid={`agent-mode-${value}`}
+                    onClick={() => setMode(value)}
+                    className={clsx(
+                      'flex-1 rounded-md px-2 py-1 text-[11px] transition',
+                      mode === value ? 'bg-white font-medium text-primary-700 shadow-sm' : 'text-ink-500 hover:text-ink-700',
+                    )}
+                  >
+                    {t(`agent.modes.${value}`)}
+                  </button>
+                ))}
+              </div>
+            )}
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void ask();
+                void run();
               }}
               className="flex gap-2"
             >
@@ -200,7 +349,7 @@ export function AgentAssistant() {
               </button>
             </form>
 
-            {!answer && !error && (
+            {!answer && !plan && !react && !error && (
               <div className="space-y-2">
                 <p className="text-xs text-ink-500">{t('agent.empty')}</p>
                 <p className="text-xs text-ink-500">{t('agent.hint')}</p>
@@ -212,6 +361,91 @@ export function AgentAssistant() {
               <p role="alert" className="rounded-lg bg-red-50 p-2 text-xs text-red-700">
                 {error}
               </p>
+            )}
+
+            {plan && (
+              <div className="space-y-2" data-testid="agent-plan">
+                <p className="whitespace-pre-line text-sm text-ink-900">{plan.answer}</p>
+                {plan.plan_id && plan.plan?.steps?.length ? (
+                  <div className="rounded-lg border border-primary-200 bg-primary-50 p-2" data-testid="agent-plan-card">
+                    <h3 className="text-xs font-semibold text-primary-800">{t('agent.planTitle')}</h3>
+                    <ol className="mt-1 space-y-1">
+                      {plan.plan.steps.map((step, index) => (
+                        <li key={`${step.tool}-${index}`} className="flex items-start justify-between gap-2 text-xs">
+                          <span className="text-ink-800">
+                            <span className="me-1 text-ink-500">{index + 1}.</span>
+                            {step.why}
+                          </span>
+                          <span className="badge shrink-0 bg-white/70 text-ink-600">
+                            {step.kind === 'write' ? t('agent.planStepWrite') : t('agent.planStepRead')}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    {planDecision ? (
+                      <p className="mt-2 text-xs text-ink-600" data-testid="agent-plan-outcome">
+                        {planDecision.kind === 'approved' && t('agent.planApplied')}
+                        {planDecision.kind === 'rejected' && t('agent.planRejectedOutcome')}
+                        {planDecision.kind === 'undone' && t('agent.planUndone')}
+                        {planDecision.kind === 'expired' && t('agent.planExpired')}
+                        {planDecision.kind === 'failed' && t('agent.planFailed')}
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          className="btn-primary px-3 py-1 text-xs"
+                          onClick={() => void decidePlan('approve')}
+                          data-testid="agent-plan-approve"
+                        >
+                          {t('agent.planApprove')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost px-3 py-1 text-xs"
+                          onClick={() => void decidePlan('reject')}
+                          data-testid="agent-plan-reject"
+                        >
+                          {t('agent.reject')}
+                        </button>
+                      </div>
+                    )}
+                    {planDecision?.kind === 'approved' && planDecision.undoToken && (
+                      <button
+                        type="button"
+                        className="btn-ghost mt-2 px-3 py-1 text-xs"
+                        onClick={() => void undoPlan()}
+                        data-testid="agent-plan-undo"
+                      >
+                        {t('agent.planUndo')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {react && (
+              <div className="space-y-2" data-testid="agent-react">
+                <p className="whitespace-pre-line text-sm text-ink-900">{react.final_answer}</p>
+                <p className="text-[11px] text-ink-500" data-testid="agent-react-meta">
+                  {t('agent.reactMeta', { calls: react.tool_calls, iterations: react.iterations.length })}
+                </p>
+                {react.iterations.length > 0 && (
+                  <ul className="space-y-0.5 text-xs text-ink-500" data-testid="agent-react-steps">
+                    {react.iterations.map((item) => (
+                      <li key={item.iteration} className="flex items-center justify-between gap-2">
+                        <span dir="ltr" className="font-mono text-[11px]">
+                          {item.step.tool ?? '—'}
+                        </span>
+                        <span className={item.error ? 'text-red-600' : 'text-ink-500'}>
+                          {item.error ?? item.step.reason ?? ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
 
             {answer && (

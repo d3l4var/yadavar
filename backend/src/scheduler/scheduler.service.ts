@@ -6,6 +6,7 @@ import { AuditOutboxService } from '../ai/audit-outbox.service';
 import { WebhooksService } from '../integrations/webhooks.service';
 import { ProactiveService } from '../notifications/proactive.service';
 import { PlanExecutionService } from '../agent/plans/plan-execution.service';
+import { FollowupService } from '../agent/activity/followup.service';
 
 /**
  * A5 — the background tick.
@@ -39,7 +40,7 @@ export interface SchedulerJobResult {
 
 export interface SchedulerTickReport {
   ran_at: string;
-  jobs: Record<'retention' | 'outbox' | 'webhooks' | 'proactive' | 'scheduled', SchedulerJobResult>;
+  jobs: Record<'retention' | 'outbox' | 'webhooks' | 'proactive' | 'scheduled' | 'followups', SchedulerJobResult>;
 }
 
 @Injectable()
@@ -53,6 +54,7 @@ export class SchedulerService {
     private readonly webhooks: WebhooksService,
     private readonly proactive: ProactiveService,
     private readonly execution: PlanExecutionService,
+    private readonly followups: FollowupService,
   ) {}
 
   async tick(): Promise<SchedulerTickReport> {
@@ -64,6 +66,7 @@ export class SchedulerService {
         webhooks: await this.runLocked('webhooks', () => this.webhooks.drain()),
         proactive: await this.runLocked('proactive', () => this.proactive.runOnce()),
         scheduled: await this.runLocked('scheduled', () => this.execution.runDueScheduled()),
+        followups: await this.runLocked('followups', () => this.followups.sweep()),
       },
     };
   }

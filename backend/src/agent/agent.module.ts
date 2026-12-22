@@ -23,6 +23,8 @@ import { BreakdownService } from './knowledge/breakdown.service';
 import { RankingModule } from '../ranking/ranking.module';
 import { AgentPlansController } from './plans/agent-plans.controller';
 import { AgentPlansService } from './plans/agent-plans.service';
+import { FollowupService } from './activity/followup.service';
+import { FollowupController } from './activity/followup.controller';
 import { ConverseService } from './converse/converse.service';
 import { PlanExecutionService } from './plans/plan-execution.service';
 import { PlanRetentionService } from './plans/plan-retention.service';
@@ -50,7 +52,7 @@ import { ReactExecutorService } from './plans/react-executor.service';
  */
 @Module({
   imports: [TasksModule, CalendarModule, NotesModule, LabelsModule, PlanningModule, AiModule, ModelRegistryModule, KnowledgeModule, RankingModule],
-  controllers: [AgentController, AgentPlansController],
+  controllers: [AgentController, AgentPlansController, FollowupController],
   providers: [
     ToolRegistry,
     ToolRouterService,
@@ -59,6 +61,7 @@ import { ReactExecutorService } from './plans/react-executor.service';
     AgentWriteToolsService,
     AgentAskService,
     AgentProposalsService,
+    FollowupService,
     LlmGateService,
     LlmPlannerService,
     CounselOrchestrator,
@@ -71,6 +74,6 @@ import { ReactExecutorService } from './plans/react-executor.service';
     ReactExecutorService,
     ConverseService,
   ],
-  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService, PlanExecutionService],
+  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService, PlanExecutionService, FollowupService],
 })
 export class AgentModule {}

@@ -9,6 +9,7 @@ describe('SchedulerService (A5 background tick)', () => {
     webhooks: { drain: jest.fn().mockResolvedValue({ attempted: 0, delivered: 0, failed: 0 }) },
     proactive: { runOnce: jest.fn().mockResolvedValue({ emitted: 0, skipped: 0 }) },
     execution: { runDueScheduled: jest.fn().mockResolvedValue({ due: 0, executed: 0, skipped: 0, failed: 0 }) },
+    followups: { sweep: jest.fn().mockResolvedValue({ entities: 0, created: 0, notifications: 0 }) },
   });
 
   const makeService = (store = new Map<string, string>()) => {
@@ -35,6 +36,7 @@ describe('SchedulerService (A5 background tick)', () => {
       jobs.webhooks as never,
       jobs.proactive as never,
       jobs.execution as never,
+      jobs.followups as never,
     );
     return { service, jobs, client, store };
   };
@@ -49,6 +51,7 @@ describe('SchedulerService (A5 background tick)', () => {
     expect(jobs.webhooks.drain).toHaveBeenCalledTimes(1);
     expect(jobs.proactive.runOnce).toHaveBeenCalledTimes(1);
     expect(jobs.execution.runDueScheduled).toHaveBeenCalledTimes(1);
+    expect(jobs.followups.sweep).toHaveBeenCalledTimes(1);
     expect(report.jobs.retention).toEqual({ ran: true, result: { expired: 1, deleted: 2 } });
     expect(report.jobs.proactive).toEqual({ ran: true, result: { emitted: 0, skipped: 0 } });
   });

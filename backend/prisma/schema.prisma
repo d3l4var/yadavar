@@ -326,6 +326,23 @@ model notifications {
   @@index([user_id, scheduled_at(sort: Desc)], map: "idx_notifications_user")
 }
 
+/// Activity detail follow-ups (migration 0026): a main detail missing on an entity.
+model activity_detail_gaps {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  entity_type  String
+  entity_id    String    @db.Uuid
+  field        String
+  source       String
+  status       String    @default("OPEN")
+  question_key String
+  asked_at     DateTime  @default(now()) @db.Timestamptz(6)
+  settled_at   DateTime? @db.Timestamptz(6)
+
+  @@unique([user_id, entity_type, entity_id, field], map: "uq_activity_detail_gap")
+  @@index([user_id, status, asked_at(sort: Desc)], map: "idx_activity_detail_gaps_open")
+}
+
 model planning_methods {
   id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   profile_id        String               @db.Uuid
@@ -1361,6 +1378,7 @@ enum notification_type {
   PREPARATION_BASED
   CONTEXT_BASED
   RECOVERY_BASED
+  DETAIL_REQUEST
 }
 
 enum planning_method_type {

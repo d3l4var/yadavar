@@ -2590,7 +2590,7 @@ describe('Yadavar API (e2e)', () => {
         .expect(200);
 
       const jobs = res.body.data.jobs;
-      expect(Object.keys(jobs).sort()).toEqual(['outbox', 'proactive', 'retention', 'scheduled', 'webhooks']);
+      expect(Object.keys(jobs).sort()).toEqual(['followups', 'outbox', 'proactive', 'retention', 'scheduled', 'webhooks']);
       for (const name of Object.keys(jobs)) {
         expect(jobs[name].ran).toBe(true);
         expect(jobs[name].error).toBeUndefined();
@@ -3007,6 +3007,97 @@ describe('Yadavar API (e2e)', () => {
         .send({ due_date: due.toISOString() })
         .expect(200);
       expect(new Date(withDue.body.data.due_date).getTime()).toBe(due.getTime());
+    });
+  });
+
+  describe('detail follow-ups (activity gaps in notifications)', () => {
+    let gapTaskId = '';
+
+    it('the sweep records the missing details as gaps and drops a DETAIL_REQUEST notification', async () => {
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: `کار بدون جزئیات ${Date.now()}` })
+        .expect(201);
+      gapTaskId = created.body.data.id;
+
+      const tick = await request(http)
+        .post('/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(200);
+      expect(tick.body.data.jobs.followups.result.created).toBeGreaterThanOrEqual(1);
+
+      const list = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      const mine = list.body.data.filter((item: { entity_id: string }) => item.entity_id === gapTaskId);
+      expect(mine.length).toBeGreaterThanOrEqual(1);
+      expect(mine.map((item: { field: string }) => item.field)).toContain('when');
+      const when = mine.find((item: { field: string }) => item.field === 'when');
+      expect(when).toMatchObject({ kind: 'date', question_key: 'agent.gapWhen', entity_type: 'TASK' });
+      expect(when.entity_title).toContain('کار بدون جزئیات');
+
+      const notes = await request(http)
+        .get('/api/v1/notifications?notification_type=DETAIL_REQUEST')
+        .set(auth())
+        .expect(200);
+      const notification = notes.body.data.find((row: { entity_id: string }) => row.entity_id === when.id);
+      expect(notification).toBeTruthy();
+      expect(notification.status).toMatch(/SENT|READ/);
+    });
+
+    it('answering a gap applies the detail through the task service and settles the gap', async () => {
+      const list = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      const gap = list.body.data.find(
+        (item: { entity_id: string; field: string }) => item.entity_id === gapTaskId && item.field === 'duration',
+      );
+      expect(gap).toBeTruthy();
+      expect(gap).toMatchObject({ kind: 'number', options: [{ value: '15' }, { value: '30' }, { value: '45' }, { value: '60' }, { value: '120' }] });
+
+      // A wrong value is refused and leaves the gap open.
+      await request(http)
+        .post(`/api/v1/agent/followups/${gap.id}/answer`)
+        .set(auth())
+        .send({ value: 'soon' })
+        .expect(400);
+
+      const answered = await request(http)
+        .post(`/api/v1/agent/followups/${gap.id}/answer`)
+        .set(auth())
+        .send({ value: 45 })
+        .expect(201);
+      expect(answered.body.data).toMatchObject({ status: 'ANSWERED', field: 'duration', entity_type: 'TASK', entity_id: gapTaskId });
+
+      const task = await request(http).get(`/api/v1/tasks/${gapTaskId}`).set(auth()).expect(200);
+      expect(task.body.data.estimated_duration_minutes).toBe(45);
+      const after = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      expect(after.body.data.some((item: { id: string }) => item.id === gap.id)).toBe(false);
+    });
+
+    it('dismissing a gap is final for that field and closes its notification', async () => {
+      const list = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      const gap = list.body.data.find((item: { entity_id: string }) => item.entity_id === gapTaskId);
+      expect(gap).toBeTruthy();
+
+      const dismissed = await request(http)
+        .post(`/api/v1/agent/followups/${gap.id}/dismiss`)
+        .set(auth())
+        .send({})
+        .expect(201);
+      expect(dismissed.body.data.status).toBe('DISMISSED');
+
+      const after = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      expect(after.body.data.some((item: { id: string }) => item.id === gap.id)).toBe(false);
+
+      // A second sweep does not re-ask a settled field.
+      await request(http)
+        .post('/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(200);
+      const swept = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      expect(
+        swept.body.data.some(
+          (item: { entity_id: string; field: string }) => item.entity_id === gapTaskId && item.field === gap.field,
+        ),
+      ).toBe(false);
     });
   });
 });

@@ -100,7 +100,7 @@ function stepLine(step: PlanStep): { title: string; minutes: number | null } {
 
 interface Notification {
   id: string;
-  notification_type: 'TIME_BASED' | 'PREPARATION_BASED' | 'CONTEXT_BASED' | 'RECOVERY_BASED';
+  notification_type: 'TIME_BASED' | 'PREPARATION_BASED' | 'CONTEXT_BASED' | 'RECOVERY_BASED' | 'DETAIL_REQUEST';
   title: string;
   body: string;
   status: 'PENDING' | 'SENT' | 'READ' | 'DISMISSED';
@@ -109,6 +109,28 @@ interface Notification {
   agent_plan_id?: string | null;
   /** D7 — the live state of the linked plan; null on plain rows. */
   plan_status?: 'PENDING' | 'EXECUTING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'EXPIRED' | 'UNDONE' | null;
+}
+
+/**
+ * Detail follow-ups: a main detail (time, duration, energy, place, title, folder…)
+ * that a task/block/note is still missing. The bell is where the user is asked —
+ * the assistant may be closed, the conversation may be long over.
+ */
+interface FollowupOption {
+  value: string;
+  label?: string;
+}
+interface Followup {
+  id: string;
+  entity_type: 'TASK' | 'CALENDAR_ENTRY' | 'NOTE';
+  entity_id: string;
+  entity_title: string;
+  field: string;
+  question_key: string;
+  source: string;
+  asked_at: string;
+  kind: 'date' | 'enum' | 'number' | 'text' | 'folder';
+  options: FollowupOption[];
 }
 
 export function NotificationBell() {
@@ -165,6 +187,79 @@ export function NotificationBell() {
   const dismiss = useMutation({
     mutationFn: (id: string) => post<Notification>(`/notifications/${id}/dismiss`, {}),
     onSuccess: invalidate,
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // Detail follow-ups (activity gaps). Fetched only while the panel is open.
+  const [followupDrafts, setFollowupDrafts] = useState<Record<string, string>>({});
+  const followups = useQuery({
+    queryKey: ['agent-followups'],
+    queryFn: () => get<Followup[]>('/agent/followups'),
+    refetchInterval: 60_000,
+    enabled: open,
+  });
+  const followupList = followups.data ?? [];
+  const invalidateFollowups = () => {
+    invalidate();
+    void queryClient.invalidateQueries({ queryKey: ['agent-followups'] });
+    void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    void queryClient.invalidateQueries({ queryKey: ['task'] });
+    void queryClient.invalidateQueries({ queryKey: ['notes'] });
+  };
+  const answerFollowup = useMutation({
+    mutationFn: (input: { id: string; value: string | number }) =>
+      post(`/agent/followups/${input.id}/answer`, { value: input.value }),
+    onSuccess: (_result, input) => {
+      setFollowupDrafts((prev) => {
+        const next = { ...prev };
+        delete next[input.id];
+        return next;
+      });
+      notify(t('agent.followupAnswered'), 'success');
+      invalidateFollowups();
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+  // The question key and the enum values come from the server as data, so the
+  // literals live here: the i18n key check can see them, and a new field cannot
+  // silently render a raw key.
+  const gapQuestion = (key: string): string => {
+    switch (key) {
+      case 'agent.gapWhen':
+        return t('agent.gapWhen');
+      case 'agent.gapDuration':
+        return t('agent.gapDuration');
+      case 'agent.gapEnergy':
+        return t('agent.gapEnergy');
+      case 'agent.gapPriority':
+        return t('agent.gapPriority');
+      case 'agent.gapTitle':
+        return t('agent.gapTitle');
+      case 'agent.gapFolder':
+        return t('agent.gapFolder');
+      case 'agent.gapLocation':
+        return t('agent.gapLocation');
+      case 'agent.gapDescription':
+        return t('agent.gapDescription');
+      default:
+        return t('agent.gapContext');
+    }
+  };
+  const levelLabel = (value: string): string => {
+    switch (value) {
+      case 'LOW':
+        return t('tasks.low');
+      case 'MEDIUM':
+        return t('tasks.medium');
+      case 'HIGH':
+        return t('tasks.high');
+      default:
+        return value;
+    }
+  };
+  const dismissFollowup = useMutation({
+    mutationFn: (id: string) => post(`/agent/followups/${id}/dismiss`, {}),
+    onSuccess: invalidateFollowups,
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
@@ -245,6 +340,99 @@ export function NotificationBell() {
           data-testid="notification-panel"
         >
           <p className="px-2 py-1 text-[11px] font-semibold text-ink-600">{t('notifications.title')}</p>
+
+          {followupList.length > 0 && (
+            <div className="mb-1 border-b border-ink-100 pb-1" data-testid="followup-list">
+              <p className="px-2 py-1 text-[11px] font-semibold text-primary-700">{t('agent.followupsTitle')}</p>
+              <ul className="max-h-64 space-y-1 overflow-y-auto">
+                {followupList.map((item) => (
+                  <li key={item.id} className="rounded-xl bg-primary-50/60 p-2" data-testid="followup-item">
+                    <p className="text-[11px] font-medium text-ink-800">{item.entity_title || '—'}</p>
+                    <p className="mt-0.5 text-[11px] leading-5 text-ink-600" data-testid="followup-question">
+                      {gapQuestion(item.question_key)}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {item.kind === 'date' && (
+                        <>
+                          <input
+                            type="datetime-local"
+                            className="input px-1.5 py-0.5 text-[11px]"
+                            data-testid="followup-date"
+                            value={followupDrafts[item.id] ?? ''}
+                            onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [item.id]: event.target.value }))}
+                          />
+                          <button
+                            type="button"
+                            className="btn-primary px-2 py-0.5 text-[11px]"
+                            data-testid="followup-save"
+                            disabled={!followupDrafts[item.id] || answerFollowup.isPending}
+                            onClick={() =>
+                              answerFollowup.mutate({
+                                id: item.id,
+                                value: new Date(followupDrafts[item.id]).toISOString(),
+                              })
+                            }
+                          >
+                            {t('agent.followupSave')}
+                          </button>
+                        </>
+                      )}
+                      {item.kind === 'text' && (
+                        <>
+                          <input
+                            className="input px-1.5 py-0.5 text-[11px]"
+                            data-testid="followup-text"
+                            value={followupDrafts[item.id] ?? ''}
+                            onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [item.id]: event.target.value }))}
+                          />
+                          <button
+                            type="button"
+                            className="btn-primary px-2 py-0.5 text-[11px]"
+                            data-testid="followup-save"
+                            disabled={!(followupDrafts[item.id] ?? '').trim() || answerFollowup.isPending}
+                            onClick={() => answerFollowup.mutate({ id: item.id, value: (followupDrafts[item.id] ?? '').trim() })}
+                          >
+                            {t('agent.followupSave')}
+                          </button>
+                        </>
+                      )}
+                      {(item.kind === 'enum' || item.kind === 'number' || item.kind === 'folder') &&
+                        item.options.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            className="btn-ghost px-2 py-0.5 text-[11px]"
+                            data-testid="followup-option"
+                            disabled={answerFollowup.isPending}
+                            onClick={() =>
+                              answerFollowup.mutate({
+                                id: item.id,
+                                value: item.kind === 'number' ? Number(option.value) : option.value,
+                              })
+                            }
+                          >
+                            {item.kind === 'enum'
+                              ? levelLabel(option.value)
+                              : item.kind === 'number'
+                                ? `${option.value} ${t('agent.minuteShort')}`
+                                : (option.label ?? option.value)}
+                          </button>
+                        ))}
+                      <button
+                        type="button"
+                        className="ms-auto text-ink-400 hover:text-ink-600"
+                        data-testid="followup-dismiss"
+                        aria-label={t('agent.followupSkip')}
+                        onClick={() => dismissFollowup.mutate(item.id)}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {delivered.isLoading ? (
             <p className="px-2 py-3 text-[11px] text-ink-400">{t('common.loading')}</p>

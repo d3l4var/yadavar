@@ -2,7 +2,7 @@
 
 | فیلد | مقدار |
 |---|---|
-| وضعیت | **پیاده‌سازی شد (PR #79)** — A5.1 + A5.2 با پیش‌فرض‌های پیشنهادی؛ gate entitlement و اجرای پلن زمان‌بندی‌شده باز ماندند |
+| وضعیت | **پیاده‌سازی شد** — A5.1/A5.2 در PR #79، و تصمیم‌های ۳ و ۴ (entitlement و اجرای پلن زمان‌بندی‌شده) در PR #90 |
 | تاریخ | ۲۰۲۶-۱۲-۲۲ · پس از PR #76/#77 |
 | پیش‌نیاز roadmap | A4 سبز ✓ · entitlement مستقل (هنوز gate ندارد) |
 | خطوط مبنای roadmap | `12_IMPLEMENTATION/AI_Agent_A0_A1_Roadmap_v1.0.md` §۵ (ردیف A5) |
@@ -98,3 +98,17 @@ counts را با DB مقایسه می‌کند؛ و `deploy/yadavar-agent.timer`
 قدیمی که هیچ زمان‌بندی پاکشان نمی‌کرد؛ `outbox: {dispatched:0}`، `webhooks: {attempted:0}`،
 `proactive: {emitted:0, skipped:7}`. `POST` بدون توکن ۴۰۳، با توکن غلط ۴۰۳، از nginx ۴۰۵، با پیشوند
 `/api/v1` ۴۰۴. تست‌ها: ۶ واحد (`scheduler.service.spec.ts`) + ۳ e2e.
+
+## ۶. نتیجه (PR #90 — تصمیم‌های ۳ و ۴)
+
+- **تصمیم ۳ (entitlement):** مقدار تازهٔ `BACKGROUND_EXECUTION` در `ai_capability` (migration 0024) به
+  `STANDARD` و `PREMIUM` اضافه شد؛ `PlanExecutionService` از `ModelResolverService.entitlementFor` می‌خواند
+  (کاربر بدون ردیف → FREE) و نبود قابلیت → `403 ENTITLEMENT_REQUIRED` با `{capability, plan_code}`.
+- **تصمیم ۴ (اجرای پلن در زمان مقرر):** `agent_plan_status.SCHEDULED` + `agent_plans.scheduled_for`؛
+  `POST /agent/plans/:id/schedule` با پنجرهٔ ۱ دقیقه تا ۳۰ روز و کشیدن `expires_at` تا یک ساعت بعد از
+  زمان مقرر؛ `approve`/`reject` هر دو PENDING یا SCHEDULED را claim می‌کنند (approve = همین حالا،
+  reject = لغو زمان‌بندی)؛ job `scheduled` در تیک A5 (`runDueScheduled`) قابلیت را دوباره می‌سنجد و پلن‌های
+  سررسیدشده را از همان مسیر `approve()` اجرا می‌کند. UI: انتخابگر زمان + دکمهٔ «زمان‌بندی اجرا» در کارت پلن.
+- تست‌ها: `plan-execution.service.spec.ts` (پنجره/TTL/قابلیت، اجرا/پرش/نادیده‌گرفتنِ سررسیدن)،
+  `scheduler.service.spec.ts` (job تازه)، ۴ e2e (۴۰۳ روی FREE، زمان‌بندی→تأیید، زمان‌بندی→تیک→COMPLETED،
+  رد کردن زمان‌بندی، ۴۰۰ زمان گذشته)، ۲ Playwright (`plan-schedule-surface.spec.ts`).

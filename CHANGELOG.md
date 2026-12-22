@@ -101,6 +101,17 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 `/agent/converse`، رضایت و مسیرهای پلن را اسکریپت می‌کند و کارت پلن converse (تأیید ← بازگردانی ← متن نتیجه، با
 شمارش فراخوانی مسیرها) و فهرست دستهٔ دو پیشنهاد را می‌سنجد. ۲ تست تازه؛ Playwright ۱۲۹ در ۳۲ فایل.
 
+**اجرای زمان‌بندی‌شدهٔ پلن‌ها (A5.3/A5.4، PR #90).** دو تصمیم باز A5 بسته شد:
+(۳) قابلیت تازهٔ `BACKGROUND_EXECUTION` در `ai_capability` (migration 0024) به طرح‌های STANDARD و PREMIUM
+داده شد و `schedule` از `ModelResolverService.entitlementFor` می‌خواند؛ کاربر بدون ردیف `ai_entitlements`
+روی FREE است و ۴۰۳ `ENTITLEMENT_REQUIRED` می‌گیرد. (۴) «تأیید برای اجرا در زمان»: وضعیت `SCHEDULED` +
+ستون `scheduled_for`؛ `POST /agent/plans/:id/schedule` (پنجرهٔ ۱ دقیقه تا ۳۰ روز، کشیدن TTL تا بعد از زمان
+مقرر)، claim در `approve`/`reject` برای PENDING یا SCHEDULED، و job تازهٔ `scheduled` در تیک A5
+(`runDueScheduled`) که پلن‌های سررسیدشده را از همان مسیر `approve()` اجرا می‌کند (بررسی مجدد قابلیت؛
+از‌دست‌رفتن → skip) تا undo token همان چیزی باشد که کلیک می‌داد. کارت پلن در دستیار انتخابگر زمان و
+دکمهٔ «زمان‌بندی اجرا» دارد. ۶ تست واحد + ۴ e2e + ۲ Playwright (route-scripted). خروجی: ۱۲۶۶ unit (۸۵ suite)
+· ۱۷۹ e2e · ۱۳۱ Playwright (۳۳ فایل) · ۱۹۶ مسیر / ۱۹۷ عملیات · ۱۰۲۸ کلید.
+
 ## [0.35.0] — 2026-12-19 — «اعمال» و «بازگردانی»: پیشنهاد به اقدام قابل تأیید
 
 هر پیشنهاد فعال حالا plan قابل تأیید خودش را حمل می‌کند: یک کلیک «اعمال»، یک کلیک «بازگردانی».

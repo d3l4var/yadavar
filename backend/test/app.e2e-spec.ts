@@ -27,7 +27,7 @@ describe('Yadavar API (e2e)', () => {
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
-    app.setGlobalPrefix('api/v1', { exclude: ['health'] });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'internal/scheduler/tick'] });
     app.useGlobalInterceptors(new ResponseInterceptor());
     app.useGlobalFilters(new AllExceptionsFilter());
     await app.init();
@@ -2570,6 +2570,42 @@ describe('Yadavar API (e2e)', () => {
         .send({ task_id: '00000000-0000-4000-8000-000000000000', locale: 'fa' })
         .expect(404);
       expect(res.body.error.code).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('scheduler tick (A5)', () => {
+    it('refuses a tick without the token, and with a wrong one', async () => {
+      await request(http).post('/internal/scheduler/tick').expect(403);
+      await request(http).post('/internal/scheduler/tick').set('x-scheduler-token', 'not-the-token').expect(403);
+      const res = await request(http).post('/internal/scheduler/tick').set('x-scheduler-token', 'not-the-token').expect(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('runs every background job once with the right token and reports counts', async () => {
+      const res = await request(http)
+        .post('/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(200);
+
+      const jobs = res.body.data.jobs;
+      expect(Object.keys(jobs).sort()).toEqual(['outbox', 'proactive', 'retention', 'webhooks']);
+      for (const name of Object.keys(jobs)) {
+        expect(jobs[name].ran).toBe(true);
+        expect(jobs[name].error).toBeUndefined();
+      }
+      expect(jobs.retention.result).toEqual(expect.objectContaining({ expired: expect.any(Number), deleted: expect.any(Number) }));
+      // The tick is not behind the API prefix: the same path under /api/v1 is a 404.
+      await request(http)
+        .post('/api/v1/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(404);
+    });
+
+    it('is not reachable without authentication on the public prefix', async () => {
+      // `@Public()` is for the token check, not for anonymous access to jobs:
+      // the token is the only thing that passes.
+      const res = await request(http).post('/internal/scheduler/tick').set('authorization', 'Bearer nope').expect(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
     });
   });
 });

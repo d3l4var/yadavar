@@ -36,6 +36,7 @@ import { EventBusModule } from './common/event-bus/event-bus.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { CalDavModule } from './caldav/caldav.module';
 import { AgentModule } from './agent/agent.module';
+import { SchedulerModule } from './scheduler/scheduler.module';
 import { SecurityHeadersMiddleware } from './common/http/security-headers.middleware';
 import { DiscoveryModule } from './discovery/discovery.module';
 
@@ -96,6 +97,8 @@ import { DiscoveryModule } from './discovery/discovery.module';
     IntegrationsModule,
     CalDavModule,
     AgentModule,
+    // A5 — the internal scheduler tick (called by the container's timer, not nginx).
+    SchedulerModule,
   ],
   controllers: [HealthController],
   providers: [

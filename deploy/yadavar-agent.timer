@@ -1,0 +1,12 @@
+[Unit]
+Description=Yadavar background tick every 10 minutes
+
+[Timer]
+# Restarting the API resets its in-process timers; this clock does not.
+OnCalendar=*:0/10
+Persistent=true
+RandomizedDelaySec=30s
+Unit=yadavar-agent.service
+
+[Install]
+WantedBy=timers.target

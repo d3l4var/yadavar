@@ -443,7 +443,7 @@ export default function Notes() {
                 onClick={() => setFolderId(folder.id)}
                 type="button"
               >
-                <Folder size={14} /> <span className="truncate">{folder.name}</span>
+                <Folder size={14} aria-hidden /> <span className="truncate" title={folder.name}>{folder.name}</span>
               </button>
               <button
                 className="me-1 rounded p-1 text-ink-400 transition hover:text-red-600"

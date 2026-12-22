@@ -458,7 +458,7 @@ export default function CalendarPage() {
                   setAnchor(day);
                   setView('day');
                 }}
-                className="card min-h-[200px] cursor-pointer p-3 transition hover:bg-ink-50/60 dark:hover:bg-white/5"
+                className="card min-h-[280px] cursor-pointer p-3 transition hover:bg-ink-50/60 lg:min-h-[calc(100vh-22rem)] dark:hover:bg-white/5"
                 style={
                   allDay
                     ? {

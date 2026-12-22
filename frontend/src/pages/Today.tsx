@@ -118,6 +118,25 @@ export default function Today() {
       <div className="grid gap-5 lg:grid-cols-2 [&>section]:min-w-0">
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
+            <Sparkles size={17} className="text-primary-600" />
+            <h2 className="section-title">{t('today.nextActions')}</h2>
+          </div>
+          <NextActionCard
+            data={nextActions.data}
+            isLoading={nextActions.isLoading}
+            isError={nextActions.isError}
+            error={nextActions.error}
+            onRetry={() => void nextActions.refetch()}
+          />
+          {!!nextActions.data?.blocked?.length && (
+            <div className="mt-4">
+              <BlockedList items={nextActions.data.blocked} />
+            </div>
+          )}
+        </section>
+
+        <section className="card p-5">
+          <div className="mb-3 flex items-center gap-2">
             <CheckCircle2 size={17} className="text-emerald-600" />
             <h2 className="section-title">{t('today.quickWinsTitle')}</h2>
           </div>
@@ -179,25 +198,6 @@ export default function Today() {
                 </Link>
               }
             />
-          )}
-        </section>
-
-        <section className="card p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles size={17} className="text-primary-600" />
-            <h2 className="section-title">{t('today.nextActions')}</h2>
-          </div>
-          <NextActionCard
-            data={nextActions.data}
-            isLoading={nextActions.isLoading}
-            isError={nextActions.isError}
-            error={nextActions.error}
-            onRetry={() => void nextActions.refetch()}
-          />
-          {!!nextActions.data?.blocked?.length && (
-            <div className="mt-4">
-              <BlockedList items={nextActions.data.blocked} />
-            </div>
           )}
         </section>
 

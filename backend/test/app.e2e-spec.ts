@@ -2701,6 +2701,14 @@ describe('Yadavar API (e2e)', () => {
       const capabilities = await request(http).get('/api/v1/agent/capabilities').set(auth()).expect(200);
       expect(capabilities.body.data.external).toMatchObject({ configured: true, model: 'stub-large' });
 
+      // Changing the URL without re-entering the key would send the old key to a new host.
+      const moved = await request(http)
+        .put('/api/v1/ai/provider')
+        .set(auth())
+        .send({ base_url: 'https://api.example.com/v1', model: 'stub-large' })
+        .expect(400);
+      expect(moved.body.error.code).toBe('PROVIDER_KEY_REQUIRED');
+
       const removed = await request(http).delete('/api/v1/ai/provider').set(auth()).expect(200);
       expect(removed.body.data.source).toBe('none');
 

@@ -188,7 +188,13 @@ test('the workbench runs an analysis from Settings', async ({ page, request }) =
     await expect(result).toBeVisible({ timeout: 20_000 });
     await expect(result).toContainText(/اطمینان/);
   } finally {
-    await request.patch(`${API}/ai/settings`, { headers: auth, data: { enabled: before.data.enabled } });
+    // A throttled or failed read leaves `before.data` undefined; restoring with
+    // `undefined` would throw inside the finally and turn an honest skip into a
+    // failure of the test that follows it.
+    const wasEnabled = before?.data?.enabled;
+    if (typeof wasEnabled === 'boolean') {
+      await request.patch(`${API}/ai/settings`, { headers: auth, data: { enabled: wasEnabled } });
+    }
   }
 });
 

@@ -68,6 +68,6 @@ import { ReactExecutorService } from './plans/react-executor.service';
     AgentConverseConsentService,
     ReactExecutorService,
   ],
-  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService],
+  exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService],
 })
 export class AgentModule {}

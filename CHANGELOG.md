@@ -53,6 +53,14 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 درون‌پروسه‌ای فعلی با شماره خط، نبود زمان‌بند برای retention پلن‌ها، جدول `schedules` بی‌استفاده،
 `ai_entitlements` بدون gate، و پیش‌نویس حداقلی (tick داخلی + systemd timer + قفل Redis) با چهار تصمیم باز.
 
+**زمان‌بند A5 (PR #79).** `POST /internal/scheduler/tick` بیرون از پیشوند `/api/v1` (nginx پروکسی نمی‌کند) با
+هدر `x-scheduler-token` (مقایسهٔ constant-time؛ بدون توکن ۵۰۳). هر tick چهار job نگهداری را با قفل Redis
+(`SET NX PX`) اجرا می‌کند و شمارش هرکدام را برمی‌گرداند: `planRetention.sweep()`، `auditOutbox.drain()`،
+`webhooks.drain()`، `proactive.runOnce()`. `deploy/yadavar-agent.timer` هر ۱۰ دقیقه آن را صدا می‌زند و
+`deploy/install.sh` توکن و تایمر را نصب می‌کند. اولین اجرای واقعی ۱۱ پلن قدیمی را که هیچ زمان‌بندی
+پاکشان نمی‌کرد حذف کرد (`retention: {expired:0, deleted:11}`). ۶ تست واحد + ۳ e2e؛ entitlement gate و
+«اجرای پلن در زمان» آگاهانه باز ماندند.
+
 ## [0.35.0] — 2026-12-19 — «اعمال» و «بازگردانی»: پیشنهاد به اقدام قابل تأیید
 
 هر پیشنهاد فعال حالا plan قابل تأیید خودش را حمل می‌کند: یک کلیک «اعمال»، یک کلیک «بازگردانی».

@@ -67,6 +67,7 @@ ENV=/srv/yadavar/backend/.env
 if [ ! -f \$ENV ]; then
   JWT=\$(openssl rand -hex 32)
   KEY=\$(openssl rand -hex 32)
+  SCHED=\$(openssl rand -hex 24)
   cat > \$ENV <<EOF
 DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/${DB_NAME}?schema=public
 REDIS_URL=redis://127.0.0.1:6379
@@ -77,6 +78,7 @@ NODE_ENV=production
 PORT=3000
 STORAGE_DIR=/srv/yadavar/var/uploads
 NOTES_ENCRYPTION_KEY=\$KEY
+SCHEDULER_TOKEN=\$SCHED
 EOF
   chmod 600 \$ENV
 fi
@@ -111,6 +113,15 @@ test -f dist/main.js'
 say "systemd unit"
 incus file push "$REPO/deploy/yadavar-api.service" "$C/etc/systemd/system/yadavar-api.service" >/dev/null
 incus exec "$C" -- bash -lc 'systemctl daemon-reload && systemctl enable yadavar-api >/dev/null && systemctl restart yadavar-api'
+
+say "scheduler timer (A5)"
+# An older env file predates SCHEDULER_TOKEN; add one rather than fail the timer.
+incus exec "$C" -- bash -lc 'set -e
+ENV=/srv/yadavar/backend/.env
+grep -q "^SCHEDULER_TOKEN=" \$ENV || echo "SCHEDULER_TOKEN=\$(openssl rand -hex 24)" >> \$ENV'
+incus file push "$REPO/deploy/yadavar-agent.service" "$C/etc/systemd/system/yadavar-agent.service" >/dev/null
+incus file push "$REPO/deploy/yadavar-agent.timer" "$C/etc/systemd/system/yadavar-agent.timer" >/dev/null
+incus exec "$C" -- bash -lc 'systemctl daemon-reload && systemctl enable --now yadavar-agent.timer >/dev/null'
 
 say "health"
 incus exec "$C" -- bash -lc 'for i in $(seq 1 40); do

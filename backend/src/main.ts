@@ -22,7 +22,7 @@ async function bootstrap() {
     });
     next();
   });
-  app.setGlobalPrefix('api/v1', { exclude: ['health', 'metrics'] });
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'metrics', 'internal/scheduler/tick'] });
   app.enableCors({ origin: corsOrigin(app.get(ConfigService)), credentials: true });
   app.useGlobalInterceptors(
     new UuidParamsInterceptor(),

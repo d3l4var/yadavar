@@ -4708,6 +4708,52 @@ paths:
   # CONTRACT COMPLETION — health, register, calendar views, check-ins,
   # ranking, daily review, brain dump, execution events
   # ============================================================
+  /internal/scheduler/tick:
+    post:
+      tags: [Internal]
+      summary: اجرای زمان‌بند پس‌زمینه (A5)
+      description: >-
+        بدون احراز هویت کاربر؛ فقط با هدر x-scheduler-token (مقدار SCHEDULER_TOKEN در env) از
+        127.0.0.1 و تایمر کانتینر. بیرون از پیشوند /api/v1 است و nginx آن را پروکسی نمی‌کند.
+      security: []
+      operationId: schedulerTick
+      parameters:
+        - name: x-scheduler-token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: گزارش اجرای هر job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      ran_at:
+                        type: string
+                        format: date-time
+                      jobs:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          properties:
+                            ran:
+                              type: boolean
+                            result: {}
+                            error:
+                              type: string
+        '403':
+          description: توکن نامعتبر یا غایب
+        '503':
+          description: SCHEDULER_TOKEN تنظیم نشده است
   /health:
     get:
       tags: [Health]

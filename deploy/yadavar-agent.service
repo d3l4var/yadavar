@@ -1,0 +1,9 @@
+[Unit]
+Description=Yadavar background tick (plan retention, audit outbox, webhooks, proactive sweep)
+After=network.target postgresql.service redis-server.service yadavar-api.service
+
+[Service]
+Type=oneshot
+# A5 — the only caller of POST /internal/scheduler/tick. The token lives in the
+# API's env file; only 127.0.0.1:3000 is called, so nginx never proxies this.
+ExecStart=/usr/bin/bash -c 'set -a; . /srv/yadavar/backend/.env; set +a; test -n "$SCHEDULER_TOKEN" || { echo "SCHEDULER_TOKEN missing from backend/.env"; exit 1; }; curl -fsS -m 90 -X POST -H "x-scheduler-token: $SCHEDULER_TOKEN" http://127.0.0.1:3000/internal/scheduler/tick'

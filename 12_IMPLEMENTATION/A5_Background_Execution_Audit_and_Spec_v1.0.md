@@ -2,7 +2,7 @@
 
 | فیلد | مقدار |
 |---|---|
-| وضعیت | **ممیزی + پیش‌نویس — منتظر تصمیم** (هیچ کدی تغییر نکرده) |
+| وضعیت | **پیاده‌سازی شد (PR #79)** — A5.1 + A5.2 با پیش‌فرض‌های پیشنهادی؛ gate entitlement و اجرای پلن زمان‌بندی‌شده باز ماندند |
 | تاریخ | ۲۰۲۶-۱۲-۲۲ · پس از PR #76/#77 |
 | پیش‌نیاز roadmap | A4 سبز ✓ · entitlement مستقل (هنوز gate ندارد) |
 | خطوط مبنای roadmap | `12_IMPLEMENTATION/AI_Agent_A0_A1_Roadmap_v1.0.md` §۵ (ردیف A5) |
@@ -79,3 +79,22 @@ counts را با DB مقایسه می‌کند؛ و `deploy/yadavar-agent.timer`
 ۴. **قفل:** Redis `SET NX` (پیشنهاد) یا اکتفا به idempotent بودن jobها؟
 
 تا پاسخ این چهار مورد، این سند فقط ممیزی است.
+
+## ۵. نتیجه (PR #79)
+
+۲ تصمیم اول با پیش‌فرض بسته شد و دو تای دیگر آگاهانه باز ماندند:
+
+- **زمان‌بند بیرونی:** `POST /internal/scheduler/tick` (بیرون از پیشوند `/api/v1`، پس nginx پروکسی نمی‌کند؛
+  محافظت با هدر `x-scheduler-token` و مقایسهٔ constant-time؛ بدون `SCHEDULER_TOKEN` → ۵۰۳).
+  `deploy/yadavar-agent.timer` هر ۱۰ دقیقه `deploy/yadavar-agent.service` را صدا می‌زند (oneshot، `curl`
+  به `127.0.0.1:3000` با توکن از `backend/.env`). `deploy/install.sh` توکن را در env قدیمی هم اضافه و
+  تایمر را نصب می‌کند.
+- **دامنه:** فقط نگهداری — `planRetention.sweep()`، `auditOutbox.drain()`، `webhooks.drain()`،
+  `proactive.runOnce()`. هر job قفل Redis (`SET NX PX`، آزادسازی compare-and-delete) دارد؛ خطای یک job
+  گزارش می‌شود و بقیه ادامه می‌دهند.
+- **باز مانده (تصمیم ۳ و ۴):** gate entitlement از `ai_entitlements` و «اجرای پلن در زمان» — بدون کد.
+
+شاهد زنده (اجرای واقعی تایمر در کانتینر، ۲۰۲۶-۱۲-۲۲): `retention: {expired:0, deleted:11}` — یعنی ۱۱ پلن
+قدیمی که هیچ زمان‌بندی پاکشان نمی‌کرد؛ `outbox: {dispatched:0}`، `webhooks: {attempted:0}`،
+`proactive: {emitted:0, skipped:7}`. `POST` بدون توکن ۴۰۳، با توکن غلط ۴۰۳، از nginx ۴۰۵، با پیشوند
+`/api/v1` ۴۰۴. تست‌ها: ۶ واحد (`scheduler.service.spec.ts`) + ۳ e2e.

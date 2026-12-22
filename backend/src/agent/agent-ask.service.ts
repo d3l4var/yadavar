@@ -340,7 +340,7 @@ export class AgentAskService {
     return {
       run_id: ctx.runId,
       correlation_id: ctx.correlationId,
-      planner: fallback ? `rule-based+${this.llm.model ?? 'llm'}` : plannerUsed,
+      planner: fallback ? `rule-based+${(await this.llm.modelFor(user.userId)) ?? 'llm'}` : plannerUsed,
       intent: plan.intent,
       answer: text,
       /** Converse — the shape of the question: one/many requests, a continuation, or a chat turn. */

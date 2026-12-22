@@ -1154,15 +1154,24 @@ describe('Yadavar API (e2e)', () => {
       await prisma.webhook_deliveries.deleteMany({ where: { subscription_id: webhookId } });
 
       await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'Webhook trigger task' }).expect(201);
-      // the bus is synchronous, so the delivery row exists by the time the create returns
-      const afterCreate = await prisma.webhook_deliveries.findMany({ where: { subscription_id: webhookId } });
+      // Dispatch is fire-and-forget on purpose — a webhook must never slow the
+      // request that triggered it — so the row lands a tick after the create
+      // returns. Wait for it instead of assuming the insert won the race.
+      const deliveries = async () => prisma.webhook_deliveries.findMany({ where: { subscription_id: webhookId } });
+      let afterCreate = await deliveries();
+      for (let i = 0; i < 100 && afterCreate.length === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        afterCreate = await deliveries();
+      }
       expect(afterCreate).toHaveLength(1);
       expect(afterCreate[0].event_type).toBe('task.created');
       expect((afterCreate[0].payload as { data: { title: string } }).data.title).toBe('Webhook trigger task');
 
       // an event this subscription did not ask for must not queue anything
       await request(http).post('/api/v1/notes').set(auth()).send({ content: 'a note nobody subscribed to' }).expect(201);
-      const afterNote = await prisma.webhook_deliveries.findMany({ where: { subscription_id: webhookId } });
+      // give an unwanted delivery the same window to appear before saying it did not
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const afterNote = await deliveries();
       expect(afterNote).toHaveLength(1);
     });
 

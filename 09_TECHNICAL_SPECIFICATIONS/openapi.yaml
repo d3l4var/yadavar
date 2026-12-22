@@ -4744,6 +4744,72 @@ paths:
         '409':
           description: plan در وضعیت قابل تأیید نیست یا منقضی شده
 
+  /agent/followups:
+    get:
+      tags: [Agent]
+      summary: پرسش‌های جزئیات ناقص (فعالیت‌ها)
+      description: >-
+        شکاف‌های بازی که تیک پس‌زمینهٔ `followups` یا گفتگو ثبت کرده و هنوز پر نشده‌اند
+        (حداکثر ۵ مورد)؛ هر مورد با کلید پرسش، نوع پاسخ (`date`/`enum`/`number`/`text`/`folder`)
+        و گزینه‌ها. هر شکاف پیش از نمایش دوباره با موجودیت زنده سنجیده می‌شود.
+      operationId: listAgentFollowups
+      responses:
+        '200':
+          description: فهرست کارت‌های پرسش
+        '401':
+          description: بدون احراز هویت
+  /agent/followups/{id}/answer:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: پاسخ به پرسش جزئیات
+      description: >-
+        مقدار را بر اساس فیلد اعتبارسنجی و از طریق سرویس همان موجودیت اعمال می‌کند
+        (اعتبارسنجی و مالکیت همان مسیر ویرایش مستقیم است) و شکاف را ANSWERED می‌کند.
+      operationId: answerAgentFollowup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  oneOf:
+                    - type: string
+                    - type: number
+      responses:
+        '201':
+          description: پاسخ اعمال شد
+        '400':
+          description: مقدار برای این فیلد نامعتبر است
+        '404':
+          description: شکاف باز پیدا نشد
+  /agent/followups/{id}/dismiss:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Agent]
+      summary: نادیده گرفتن پرسش جزئیات
+      description: این فیلد برای این موجودیت دیگر پرسیده نمی‌شود و نوتیفیکیشن آن بسته می‌شود.
+      operationId: dismissAgentFollowup
+      responses:
+        '201':
+          description: شکاف DISMISSED شد
+        '404':
+          description: شکاف باز پیدا نشد
   /agent/plans/{id}/schedule:
     parameters:
       - name: id

@@ -322,7 +322,7 @@ export class CalendarService {
     // Overlap, not containment — an entry spanning the range boundary counts.
     const rows = await this.prisma.calendar_entries.findMany({
       where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: end }, end_at: { gt: start } },
-      select: { id: true, entry_type: true, title: true, start_at: true, end_at: true },
+      select: { id: true, entry_type: true, title: true, start_at: true, end_at: true, all_day: true },
       orderBy: { start_at: 'asc' },
     });
 
@@ -343,7 +343,7 @@ export class CalendarService {
         entry_count: number;
         busy_minutes: number;
         by_type: Record<string, number>;
-        ranges: Array<{ start: string; end: string; title: string }>;
+        ranges: Array<{ start: string; end: string; title: string; all_day: boolean }>;
       }
     >();
     const ensure = (key: string) => {
@@ -405,8 +405,16 @@ export class CalendarService {
         bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
         bucket.busy_minutes += acc.minutes;
         // Keep a few concrete time ranges so every view can show *when* things happen.
+        // `all_day` travels with the range: an all-day entry is stored as UTC
+        // midnights, which in Tehran print as «03:30–03:30». The view says
+        // «تمام روز» instead of a clock time the entry never had.
         if (bucket.ranges.length < 4) {
-          bucket.ranges.push({ start: new Date(acc.start).toISOString(), end: new Date(acc.end).toISOString(), title: row.title });
+          bucket.ranges.push({
+            start: new Date(acc.start).toISOString(),
+            end: new Date(acc.end).toISOString(),
+            title: row.title,
+            all_day: row.all_day,
+          });
         }
       }
     }

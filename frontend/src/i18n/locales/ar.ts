@@ -503,6 +503,21 @@ const ar = {
     fa: 'فارسی',
     en: 'English',
     ar: 'العربية',
+    autonomyChanges: {
+      FIXED_CHANGE: 'تغيير التزام ثابت',
+      TASK_SPLIT: 'تجزئة مهمة',
+      TIME_ADJUST: 'تعديل الوقت',
+      DELETE: 'حذف',
+      FIXED_RESCHEDULE: 'إعادة جدولة التزام ثابت',
+      FLOATING_MOVE: 'تحريك مهمة مرنة',
+      PROTECTED_CHANGE: 'تغيير وقت محمي',
+    },
+    autonomyLevels: {
+      AUTO: 'تلقائي',
+      SUGGEST: 'اقتراح',
+      USER_APPROVAL: 'بانتظار موافقتك',
+      FORBIDDEN: 'ممنوع',
+    },
   },
   appearance: {
     title: 'المظهر واللوحة الموسمية',
@@ -553,6 +568,7 @@ const ar = {
     goalsNoProgress: 'لا مهام مرتبطة',
     goalsProgress: '{{done}} من {{total}} مهام',
     monthGoalCellAria: '{{key}} — داخل هدف · {{count}} كتل',
+    allDay: 'طوال اليوم',
   },
   errors: {
     network: 'تعذّر الاتصال بالخادم. تحقق من اتصال الشبكة.',

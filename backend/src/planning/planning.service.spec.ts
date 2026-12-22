@@ -260,4 +260,65 @@ describe('PlanningService', () => {
       await expect(service.applyAuto(USER, CS)).rejects.toMatchObject({ code: 'CHANGE_SET_PENDING', status: 422 });
     });
   });
+
+  describe('context (capacity the cards read)', () => {
+    const withFakeNow = (iso: string) => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(iso));
+    };
+
+    const baseMocks = () => {
+      prisma.users.findUnique.mockResolvedValue({ id: USER, timezone: 'UTC' });
+      prisma.tasks.count.mockResolvedValue(0);
+      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+      prisma.tasks.groupBy.mockResolvedValue([]);
+    };
+
+    afterEach(() => jest.useRealTimers());
+
+    it('reports the remaining working time, not 16h minus everything', async () => {
+      withFakeNow('2026-12-22T10:00:00Z'); // Tuesday 10:00 UTC, inside the 09:00–11:00 window
+      baseMocks();
+      prisma.planning_rules.findFirst.mockResolvedValue({
+        rule_value: { days: { tue: [{ start: '09:00', end: '11:00' }] } },
+      });
+
+      const result = await service.context(USER, {});
+
+      expect(result.capacity_context).toMatchObject({
+        free_minutes_today: 60,
+        capacity_source: 'WORKING_HOURS',
+      });
+      expect(result.time_context.time_of_day).toBe('morning');
+    });
+
+    it('falls back to the labelled 8h assumption when there is no working-hours rule', async () => {
+      withFakeNow('2026-12-22T10:00:00Z');
+      baseMocks();
+      prisma.planning_rules.findFirst.mockResolvedValue(null);
+
+      const result = await service.context(USER, {});
+
+      expect(result.capacity_context).toMatchObject({
+        free_minutes_today: 480,
+        capacity_source: 'DEFAULT_ASSUMPTION',
+      });
+    });
+
+    it('bounds the day in the user’s timezone and reads the day part from the local clock', async () => {
+      // 21:00Z on the 22nd is 00:30 on the 23rd in Tehran.
+      withFakeNow('2026-12-22T21:00:00Z');
+      baseMocks();
+      prisma.users.findUnique.mockResolvedValue({ id: USER, timezone: 'Asia/Tehran' });
+      prisma.planning_rules.findFirst.mockResolvedValue(null);
+
+      const result = await service.context(USER, {});
+
+      const where = prisma.calendar_entries.findMany.mock.calls[0][0].where;
+      expect(where.start_at.lt.toISOString()).toBe('2026-12-23T20:30:00.000Z');
+      expect(where.end_at.gt.toISOString()).toBe('2026-12-22T20:30:00.000Z');
+      expect(result.time_context.time_of_day).toBe('morning');
+    });
+  });
 });

@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, Flame } from 'lucide-react';
-import { durationLabel } from '../lib/format';
+import { durationLabel, entryLabel } from '../lib/format';
 import { intlLocale } from '../i18n';
 import { GoalSection, goalDayColors, type CalendarGoal } from './goals/GoalSection';
 
@@ -12,8 +12,16 @@ export interface SummaryBucket {
   entry_count: number;
   busy_minutes: number;
   by_type: Record<string, number>;
-  ranges: Array<{ start: string; end: string; title: string }>;
+  ranges: Array<{ start: string; end: string; title: string; all_day?: boolean }>;
 }
+
+/**
+ * A range that came from an all-day entry has no clock time to show: the stored
+ * instants are UTC midnights, which in Tehran read «03:30–03:30». It says
+ * «تمام روز» instead of printing a time nobody has.
+ */
+export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string) =>
+  range.all_day ? allDayLabel : timeRange(range.start, range.end);
 
 /**
  * Consistent time display in every view: "10:00–11:00".
@@ -153,7 +161,7 @@ export function MonthView({
                   <span className="w-full space-y-0.5 text-[10px] leading-tight text-ink-500">
                     {(bucket.ranges ?? []).slice(0, 2).map((range) => (
                       <span key={range.start} className="block truncate" dir="ltr">
-                        {timeRange(range.start, range.end)}
+                        {rangeText(range, t('calendarViews.allDay'))}
                       </span>
                     ))}
                     {bucket.entry_count > 2 && <span className="block text-ink-400">+{bucket.entry_count - 2}</span>}
@@ -220,14 +228,14 @@ export function SeasonView({
               <div className="mt-1.5 space-y-0.5 text-[10px] text-ink-500">
                 {(bucket.ranges ?? []).slice(0, 3).map((range) => (
                   <p key={range.start} className="truncate">
-                    <span dir="ltr">{timeRange(range.start, range.end)}</span> — {range.title}
+                    <span dir="ltr">{rangeText(range, t('calendarViews.allDay'))}</span> — {range.title}
                   </p>
                 ))}
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
                 {Object.entries(bucket.by_type).map(([type, count]) => (
                   <span key={type} className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] text-ink-600">
-                    {type}: {count}
+                    {entryLabel(type)}: {count}
                   </span>
                 ))}
               </div>
@@ -286,7 +294,7 @@ export function YearView({
               <p className="text-[10px] text-ink-500">{durationLabel(bucket.busy_minutes)}</p>
               {bucket.ranges?.[0] && (
                 <p className="mt-1 truncate text-[10px] text-ink-400" dir="ltr">
-                  {timeRange(bucket.ranges[0].start, bucket.ranges[0].end)}
+                  {rangeText(bucket.ranges[0], t('calendarViews.allDay'))}
                 </p>
               )}
             </button>

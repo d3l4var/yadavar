@@ -1,24 +1,26 @@
-import { format, isToday, isTomorrow, parseISO } from 'date-fns';
-import { ar as arLocale, enUS, faIR } from 'date-fns/locale';
+import { isToday, isTomorrow, parseISO } from 'date-fns';
 import i18n, { currentLang, intlLocale } from '../i18n';
 import type { EnergyLevel, EntryType, LabelFamily, PriorityLevel, TaskStatus } from './types';
 
-const dateFnsLocale = () => {
-  const lang = currentLang();
-  if (lang === 'fa') return faIR;
-  if (lang === 'ar') return arLocale;
-  return enUS;
+export const fmtTime = (iso?: string | null): string => {
+  if (!iso) return '—';
+  const d = parseISO(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-export const fmtTime = (iso?: string | null): string => (iso ? format(parseISO(iso), 'HH:mm') : '—');
-
+/**
+ * Dates follow the active language's own calendar: `fa-IR` formats in the
+ * Jalali calendar (دی), `en-US` in the Gregorian one (December).
+ *
+ * date-fns' `faIR` locale formats *Gregorian* months with Persian names, so a
+ * note written on ۱ دی showed «22 دسامبر» beside the calendar's «1 دی» — one
+ * screen, two calendars. Intl with the locale does what the language asks for.
+ */
 export const fmtDate = (iso?: string | null): string =>
-  iso ? format(parseISO(iso), 'd MMMM', { locale: dateFnsLocale() }) : '—';
+  iso ? new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'long' }).format(parseISO(iso)) : '—';
 
 export const fmtDateTime = (iso?: string | null): string =>
-  iso
-    ? format(parseISO(iso), currentLang() === 'en' ? 'd MMM, HH:mm' : 'd MMM، HH:mm', { locale: dateFnsLocale() })
-    : '—';
+  iso ? `${fmtDate(iso)}${currentLang() === 'en' ? ', ' : '، '}${fmtTime(iso)}` : '—';
 
 export const fmtWeekday = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { weekday: 'long' }).format(date);
 

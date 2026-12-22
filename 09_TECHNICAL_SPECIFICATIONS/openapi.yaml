@@ -669,6 +669,19 @@ paths:
                 $ref: '#/components/schemas/CalendarEntry'
         '409':
           $ref: '#/components/responses/ConflictTime'
+    delete:
+      tags: [Tasks]
+      summary: حذف زمان‌بندی تقویمی وظیفه
+      description: >-
+        بلوک تقویمی‌ای که با POST /tasks/{id}/schedule ساخته شده حذف می‌شود،
+        scheduled_slot_id خالی و وظیفهٔ SCHEDULED به READY برمی‌گردد — راه بازگشت
+        از حالت «شروع و پایان» به حالت «موعد».
+      operationId: unscheduleTask
+      responses:
+        '200':
+          description: وظیفه از تقویم خارج شد
+        '404':
+          description: وظیفه پیدا نشد
   /tasks/{id}/breakdown:
     parameters:
       - $ref: '#/components/parameters/taskId'

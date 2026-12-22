@@ -63,11 +63,16 @@ export const TaskBulkSchema = z
     path: ['status'],
   });
 
-export const ScheduleTaskSchema = z.object({
-  calendar_id: z.string().uuid(),
-  start_at: z.coerce.date(),
-  end_at: z.coerce.date(),
-});
+export const ScheduleTaskSchema = z
+  .object({
+    calendar_id: z.string().uuid(),
+    start_at: z.coerce.date(),
+    end_at: z.coerce.date(),
+  })
+  .refine((value) => value.end_at.getTime() > value.start_at.getTime(), {
+    message: 'end_at must be after start_at',
+    path: ['end_at'],
+  });
 
 export const BreakdownSchema = z.object({
   mode: z.enum(['manual', 'ai_suggested']),
@@ -327,23 +332,75 @@ export class TasksService {
     return this.update(userId, id, { status: 'IN_PROGRESS' });
   }
 
+  /**
+   * A task is scheduled one of two ways: a due date (`due_date`, "موعد") or a
+   * calendar block with a start and an end (this endpoint, "شروع و پایان").
+   *
+   * Scheduling an already-scheduled task moves its block instead of stacking a
+   * second one: same calendar → the linked entry is updated in place; a different
+   * calendar → the old entry is deleted and a new one created there.
+   */
   async schedule(userId: string, id: string, dto: z.infer<typeof ScheduleTaskSchema>) {
     const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!task) throw AppError.notFound('Task', id);
-    const entry = await this.calendar.createEntry(userId, {
-      calendar_id: dto.calendar_id,
-      entry_type: 'FLEXIBLE_ACTIVITY',
-      title: task.title,
-      start_at: dto.start_at,
-      end_at: dto.end_at,
-      description: task.description ?? undefined,
+
+    let entryId: string;
+    // Only a block this endpoint created points back at the task; getEntry also
+    // enforces that the calendar belongs to the caller.
+    let linked: { id: string; calendar_id: string } | null = null;
+    if (task.scheduled_slot_id) {
+      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
+      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) linked = entry;
+    }
+    if (linked && linked.calendar_id === dto.calendar_id) {
+      await this.calendar.updateEntry(userId, linked.id, {
+        title: task.title,
+        start_at: dto.start_at,
+        end_at: dto.end_at,
+      });
+      entryId = linked.id;
+    } else {
+      if (linked) await this.calendar.deleteEntry(userId, linked.id);
+      const entry = await this.calendar.createEntry(userId, {
+        calendar_id: dto.calendar_id,
+        entry_type: 'FLEXIBLE_ACTIVITY',
+        title: task.title,
+        start_at: dto.start_at,
+        end_at: dto.end_at,
+        description: task.description ?? undefined,
+      });
+      await this.prisma.calendar_entries.update({
+        where: { id: entry.id },
+        data: { source_entity_type: 'TASK', source_entity_id: task.id },
+      });
+      entryId = entry.id;
+    }
+    const updated = await this.prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: entryId, status: 'SCHEDULED' } });
+    return { task: await this.get(userId, updated.id), calendar_entry: await this.calendar.getEntry(userId, entryId) };
+  }
+
+  /**
+   * Take the task out of the calendar: only a block this endpoint created (the
+   * entry points back at the task) is deleted; the slot is cleared and a
+   * SCHEDULED task returns to READY so it can be given a due date instead.
+   */
+  async unschedule(userId: string, id: string) {
+    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+    if (!task) throw AppError.notFound('Task', id);
+    if (task.scheduled_slot_id) {
+      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
+      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
+        await this.calendar.deleteEntry(userId, entry.id);
+      }
+    }
+    const updated = await this.prisma.tasks.update({
+      where: { id },
+      data: {
+        scheduled_slot_id: null,
+        ...(task.status === 'SCHEDULED' ? { status: 'READY' } : {}),
+      },
     });
-    await this.prisma.calendar_entries.update({
-      where: { id: entry.id },
-      data: { source_entity_type: 'TASK', source_entity_id: task.id },
-    });
-    const updated = await this.prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: entry.id, status: 'SCHEDULED' } });
-    return { task: await this.get(userId, updated.id), calendar_entry: await this.calendar.getEntry(userId, entry.id) };
+    return this.get(userId, updated.id);
   }
 
   // ---------- Breakdown (F03) ----------

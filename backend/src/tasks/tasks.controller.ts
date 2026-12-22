@@ -90,6 +90,13 @@ export class TasksController {
     return this.tasks.schedule(user.userId, id, body);
   }
 
+  /** Take the task out of the calendar (the other scheduling mode is a due date). */
+  @Scopes('tasks.write')
+  @Delete(':id/schedule')
+  unschedule(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tasks.unschedule(user.userId, id);
+  }
+
   @Scopes('tasks.write')
   @Post(':id/breakdown')
   breakdown(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(BreakdownSchema)) body: z.infer<typeof BreakdownSchema>) {

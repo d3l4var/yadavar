@@ -39,6 +39,10 @@ const UndoSchema = z.object({
   undo_token: z.string().uuid(),
 });
 
+const ScheduleSchema = z.object({
+  scheduled_for: z.string().trim().min(10).max(40),
+});
+
 const SetConsentSchema = z.object({
   enabled: z.boolean(),
 });
@@ -143,6 +147,24 @@ export class AgentPlansController {
       throw AppError.validation('Invalid request body');
     }
     return this.execution.approve(user.userId, id, parsed.data.step_indices);
+  }
+
+  /**
+   * A5.4 — approve a plan "to run at a time": the click is the authorization,
+   * the clock is only the trigger. Needs BACKGROUND_EXECUTION (403 otherwise).
+   */
+  @Scopes('tasks.write')
+  @Post('plans/:id/schedule')
+  async schedule(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = ScheduleSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation('scheduled_for is required (ISO date-time)');
+    }
+    return this.execution.schedule(user.userId, id, parsed.data.scheduled_for);
   }
 
   @Scopes('tasks.write')

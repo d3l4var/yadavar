@@ -15,6 +15,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { ToolRouterService } from '../tool-router.service';
 import { AgentRunService } from '../agent-run.service';
 import { AgentProposalsService } from '../agent-proposals.service';
+import { ModelResolverService } from '../../ai/registry/resolver.service';
 
 // --- Fakes ------------------------------------------------------------------
 
@@ -159,6 +160,10 @@ async function makeService(fakes: { prisma: FakePrisma; router: FakeRouter; runs
       { provide: ToolRouterService, useValue: fakes.router },
       { provide: AgentRunService, useValue: fakes.runs },
       { provide: AgentProposalsService, useValue: fakes.proposals },
+      {
+        provide: ModelResolverService,
+        useValue: { entitlementFor: async () => ({ plan_code: 'STANDARD', allowed_capabilities: ['BACKGROUND_EXECUTION'] }) },
+      },
     ],
   }).compile();
   return module.get(PlanExecutionService);

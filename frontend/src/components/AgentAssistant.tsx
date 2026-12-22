@@ -162,6 +162,10 @@ export function AgentAssistant() {
   const [lastQuestion, setLastQuestion] = useState('');
   const [captured, setCaptured] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  /** A5.4 — approve the plan to run at a chosen time (needs BACKGROUND_EXECUTION). */
+  const [scheduleAt, setScheduleAt] = useState('');
+  const [scheduleOutcome, setScheduleOutcome] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
   /**
    * A3.2 — the previous turn's entity, kept in the browser so a pronoun ("این رو
    * تبدیل کن") resolves. The server stores no conversation text; this is a hint the
@@ -273,6 +277,7 @@ export function AgentAssistant() {
     setPlan(null);
     setReact(null);
     setPlanDecision(null);
+    setScheduleOutcome(null);
     try {
       if (mode === 'plan' && converseOn) {
         setPlan(await post<CreatePlanResult>('/agent/plans', { message: trimmed, locale: locale() }));
@@ -314,6 +319,23 @@ export function AgentAssistant() {
       void queryClient.invalidateQueries();
     } catch {
       setPlanDecision({ kind: 'failed' });
+    }
+  };
+
+  /** A5.4 — approve the plan to run later; the click is the authorization, the clock the trigger. */
+  const schedulePlan = async () => {
+    if (!plan?.plan_id || !scheduleAt || scheduling) return;
+    setScheduling(true);
+    try {
+      const when = new Date(scheduleAt);
+      await post(`/agent/plans/${plan.plan_id}/schedule`, { scheduled_for: when.toISOString() });
+      setScheduleOutcome(t('agent.scheduleOutcome'));
+      void queryClient.invalidateQueries();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setScheduleOutcome(code === 'ENTITLEMENT_REQUIRED' ? t('agent.scheduleNeedsCap') : t('agent.scheduleFailed'));
+    } finally {
+      setScheduling(false);
     }
   };
 
@@ -435,6 +457,31 @@ export function AgentAssistant() {
                         </li>
                       ))}
                     </ol>
+                    {!planDecision && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="agent-plan-schedule-box">
+                        <input
+                          type="datetime-local"
+                          className="input text-xs"
+                          data-testid="agent-plan-schedule-at"
+                          value={scheduleAt}
+                          onChange={(event) => setScheduleAt(event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-ghost px-3 py-1 text-xs"
+                          data-testid="agent-plan-schedule"
+                          disabled={!scheduleAt || scheduling}
+                          onClick={() => void schedulePlan()}
+                        >
+                          {t('agent.scheduleButton')}
+                        </button>
+                      </div>
+                    )}
+                    {scheduleOutcome && (
+                      <p className="mt-1 text-xs text-ink-600" data-testid="agent-plan-schedule-outcome">
+                        {scheduleOutcome}
+                      </p>
+                    )}
                     {planDecision ? (
                       <p className="mt-2 text-xs text-ink-600" data-testid="agent-plan-outcome">
                         {planDecision.kind === 'approved' && t('agent.planApplied')}

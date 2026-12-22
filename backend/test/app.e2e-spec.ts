@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import * as fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
@@ -2589,7 +2590,7 @@ describe('Yadavar API (e2e)', () => {
         .expect(200);
 
       const jobs = res.body.data.jobs;
-      expect(Object.keys(jobs).sort()).toEqual(['outbox', 'proactive', 'retention', 'webhooks']);
+      expect(Object.keys(jobs).sort()).toEqual(['outbox', 'proactive', 'retention', 'scheduled', 'webhooks']);
       for (const name of Object.keys(jobs)) {
         expect(jobs[name].ran).toBe(true);
         expect(jobs[name].error).toBeUndefined();
@@ -2802,6 +2803,110 @@ describe('Yadavar API (e2e)', () => {
 
     it('requires an authenticated caller', async () => {
       await request(http).post('/api/v1/agent/converse').send({ message: 'سلام سلام' }).expect(401);
+    });
+  });
+
+  describe('scheduled plans (A5.3/A5.4)', () => {
+    let planCounter = 0;
+
+    /** Seed a PENDING two-step plan (one read, one write) for a user, without a provider. */
+    const seedPlan = async (owner: string, marker: string): Promise<string> => {
+      planCounter += 1;
+      const id = randomUUID();
+      const body = {
+        steps: [
+          { tool: 'tasks.list', input_shape: {}, input: {}, why: 'list tasks', kind: 'read', needs_data: true },
+          { tool: 'tasks.create', input_shape: { title: 'string' }, input: { title: marker }, why: 'create task', kind: 'write', needs_data: true },
+        ],
+      };
+      await prisma.$executeRaw`
+        INSERT INTO agent_plans (id, user_id, conversation_id, intent, message_digest, plan, status, expires_at)
+        VALUES (
+          ${id}::uuid, ${owner}::uuid, ${randomUUID()}::uuid, 'MULTI_STEP_PLAN',
+          ${'b'.repeat(64)}, ${JSON.stringify(body)}::jsonb, 'PENDING',
+          ${new Date(Date.now() + 1_800_000)}
+        )
+      `;
+      return id;
+    };
+
+    const planRow = async (id: string) =>
+      prisma.$queryRaw<Array<{ status: string; scheduled_for: Date | null; expires_at: Date }>>`
+        SELECT status::text AS status, scheduled_for, expires_at FROM agent_plans WHERE id = ${id}::uuid
+      `;
+
+    it('refuses to schedule for a user without the BACKGROUND_EXECUTION capability', async () => {
+      // No entitlement row yet: the caller is on FREE (decision 3 fails closed).
+      const planId = await seedPlan(userId, `کار زمان‌بندی ${Date.now()}`);
+      const res = await request(http)
+        .post(`/api/v1/agent/plans/${planId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: new Date(Date.now() + 3_600_000).toISOString() })
+        .expect(403);
+      expect(res.body.error.code).toBe('ENTITLEMENT_REQUIRED');
+      expect((await planRow(planId))[0].status).toBe('PENDING');
+    });
+
+    it('schedules a plan, runs it when due through the tick, and can approve or reject directly', async () => {
+      // Grant STANDARD (BACKGROUND_EXECUTION) to the caller of this suite.
+      await prisma.$executeRaw`
+        INSERT INTO ai_entitlements (user_id, plan_code, effective_from)
+        VALUES (${userId}::uuid, 'STANDARD', now())
+        ON CONFLICT (user_id) DO UPDATE SET plan_code = 'STANDARD', effective_from = now(), effective_to = NULL
+      `;
+
+      // 1. schedule -> SCHEDULED, TTL stretched, direct approve still executes
+      const directId = await seedPlan(userId, `کار مستقیم ${Date.now()}`);
+      const when = new Date(Date.now() + 3_600_000);
+      const scheduled = await request(http)
+        .post(`/api/v1/agent/plans/${directId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: when.toISOString() })
+        .expect(201);
+      expect(scheduled.body.data).toMatchObject({ id: directId, status: 'SCHEDULED', scheduled_for: when.toISOString() });
+      const stored = (await planRow(directId))[0];
+      expect(stored.status).toBe('SCHEDULED');
+      expect(new Date(stored.expires_at).getTime()).toBeGreaterThan(when.getTime());
+
+      const approved = await request(http).post(`/api/v1/agent/plans/${directId}/approve`).set(auth()).send({}).expect(201);
+      expect(approved.body.data.status).toBe('COMPLETED');
+
+      // 2. a scheduled plan that is due runs on the tick
+      const dueId = await seedPlan(userId, `کار زمان‌بندی‌شده ${Date.now()}`);
+      await request(http)
+        .post(`/api/v1/agent/plans/${dueId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: new Date(Date.now() + 3_600_000).toISOString() })
+        .expect(201);
+      await prisma.$executeRaw`
+        UPDATE agent_plans SET scheduled_for = ${new Date(Date.now() - 60_000)} WHERE id = ${dueId}::uuid
+      `;
+      const tick = await request(http)
+        .post('/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(200);
+      expect(tick.body.data.jobs.scheduled.result).toMatchObject({ executed: 1 });
+      expect((await planRow(dueId))[0].status).toBe('COMPLETED');
+
+      // 3. reject cancels a SCHEDULED plan
+      const cancelId = await seedPlan(userId, `کار لغوشده ${Date.now()}`);
+      await request(http)
+        .post(`/api/v1/agent/plans/${cancelId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: new Date(Date.now() + 3_600_000).toISOString() })
+        .expect(201);
+      const rejected = await request(http).post(`/api/v1/agent/plans/${cancelId}/reject`).set(auth()).send({}).expect(201);
+      expect(rejected.body.data.status).toBe('REJECTED');
+      expect((await planRow(cancelId))[0].status).toBe('REJECTED');
+    });
+
+    it('rejects a schedule time in the past', async () => {
+      const planId = await seedPlan(userId, `کار گذشته ${Date.now()}`);
+      await request(http)
+        .post(`/api/v1/agent/plans/${planId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: new Date(Date.now() - 60_000).toISOString() })
+        .expect(400);
     });
   });
 });

@@ -1115,6 +1115,8 @@ enum ai_capability {
   TOOL_CALLING
   VISION
   EMBEDDING
+  // A5 — background (scheduled) execution is its own capability.
+  BACKGROUND_EXECUTION
 }
 
 enum ai_capability_support {
@@ -1754,6 +1756,8 @@ model agent_plans {
   approved_at     DateTime?         @db.Timestamptz(6)
   approved_steps  Int[]
   expires_at      DateTime          @db.Timestamptz(6)
+  /// A5 — when a SCHEDULED plan is due; the tick runs it then.
+  scheduled_for   DateTime?         @db.Timestamptz(6)
   completed_at    DateTime?         @db.Timestamptz(6)
   model           String?           @db.VarChar(100)
   tokens_used     Int?
@@ -1774,6 +1778,7 @@ enum agent_plan_status {
   PENDING
   APPROVED
   REJECTED
+  SCHEDULED
   EXECUTING
   PARTIAL
   COMPLETED

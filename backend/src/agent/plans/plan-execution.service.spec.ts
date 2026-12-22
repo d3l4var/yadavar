@@ -17,6 +17,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { ToolRouterService } from '../tool-router.service';
 import { AgentRunService } from '../agent-run.service';
 import { AgentProposalsService } from '../agent-proposals.service';
+import { ModelResolverService } from '../../ai/registry/resolver.service';
 
 // --- Fakes ------------------------------------------------------------------
 
@@ -36,8 +37,10 @@ class FakePrisma {
       const ownerId = plan ? (values.find((v) => typeof v === 'string' && v === plan.user_id) as string | undefined) : undefined;
       if (!plan || !ownerId) return 0;
 
-      // Check the conditions in the SQL: status = 'PENDING' AND expires_at > now
-      if (sql.includes("status = 'pending'")) {
+      // Check the conditions in the SQL: status window AND expires_at > now
+      if (sql.includes("status in ('pending', 'scheduled')")) {
+        if (plan.status !== 'PENDING' && plan.status !== 'SCHEDULED') return 0;
+      } else if (sql.includes("status = 'pending'")) {
         if (plan.status !== 'PENDING') return 0;
       }
       if (sql.includes('expires_at >')) {
@@ -45,7 +48,19 @@ class FakePrisma {
       }
 
       // Apply the update
-      if (sql.includes("'executing'")) {
+      if (sql.includes("'scheduled'") && sql.includes('scheduled_for')) {
+        plan.status = 'SCHEDULED';
+        strings.forEach((chunk, index) => {
+          const low = chunk.toLowerCase();
+          if (low.includes('scheduled_for =')) plan.scheduled_for = values[index];
+          if (low.includes('expires_at = greatest')) plan.expires_at = (values[index] as Date).toISOString();
+        });
+      } else if (sql.includes('execution_result') && !sql.includes("'executing'")) {
+        // The post-execution status update passes the status as a parameter.
+        const settled = values.find((v) => typeof v === 'string' && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(v));
+        if (typeof settled === 'string') plan.status = settled;
+        plan.completed_at = new Date();
+      } else if (sql.includes("'executing'")) {
         plan.status = 'EXECUTING';
         plan.approved_at = new Date();
       } else if (sql.includes("'rejected'")) {
@@ -67,6 +82,21 @@ class FakePrisma {
   });
 
   $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const allSql = strings.join('?').toLowerCase();
+    // A5 tick — SCHEDULED plans whose scheduled_for <= now
+    if (allSql.includes('from agent_plans') && allSql.includes("status = 'scheduled'")) {
+      const now = values.find((v) => v instanceof Date) as Date | undefined;
+      if (!now) return [];
+      return [...this.plans.values()]
+        .filter(
+          (plan) =>
+            plan.status === 'SCHEDULED' &&
+            plan.scheduled_for instanceof Date &&
+            (plan.scheduled_for as Date) <= now &&
+            new Date(plan.expires_at as string) > now,
+        )
+        .map((plan) => ({ id: plan.id, user_id: plan.user_id }));
+    }
     // SELECT plan, status, expires_at WHERE id = ? AND user_id = ?
     const planId = values.find((v) => typeof v === 'string' && this.plans.has(v)) as string | undefined;
     const plan = planId ? this.plans.get(planId) : undefined;
@@ -144,7 +174,28 @@ function makePlan(overrides: Partial<Record<string, unknown>> = {}): Record<stri
   };
 }
 
-async function makeService(fakes: { prisma: FakePrisma; router: FakeRouter; runs: FakeRuns; proposals: FakeProposals }) {
+class FakeResolver {
+  public capabilities: string[] = ['BACKGROUND_EXECUTION'];
+  public planCode = 'STANDARD';
+  entitlementFor = jest.fn(async () => ({
+    plan_code: this.planCode,
+    funding_source: 'SUBSCRIPTION',
+    allows_external: true,
+    allowed_capabilities: this.capabilities,
+    daily_call_quota: null,
+    monthly_token_quota: null,
+    calls_today: 0,
+    tokens_this_month: 0,
+  }));
+}
+
+async function makeService(fakes: {
+  prisma: FakePrisma;
+  router: FakeRouter;
+  runs: FakeRuns;
+  proposals: FakeProposals;
+  resolver?: FakeResolver;
+}) {
   const module = await Test.createTestingModule({
     providers: [
       PlanExecutionService,
@@ -152,6 +203,7 @@ async function makeService(fakes: { prisma: FakePrisma; router: FakeRouter; runs
       { provide: ToolRouterService, useValue: fakes.router },
       { provide: AgentRunService, useValue: fakes.runs },
       { provide: AgentProposalsService, useValue: fakes.proposals },
+      { provide: ModelResolverService, useValue: fakes.resolver ?? new FakeResolver() },
     ],
   }).compile();
   return module.get(PlanExecutionService);
@@ -164,12 +216,14 @@ describe('PlanExecutionService', () => {
   let router: FakeRouter;
   let runs: FakeRuns;
   let proposals: FakeProposals;
+  let resolver: FakeResolver;
 
   beforeEach(() => {
     prisma = new FakePrisma();
     router = new FakeRouter();
     runs = new FakeRuns();
     proposals = new FakeProposals();
+    resolver = new FakeResolver();
   });
 
   // --- approve: happy path ---------------------------------------------------
@@ -385,6 +439,93 @@ describe('PlanExecutionService', () => {
       const result = await service.approve('user-1', 'plan-1');
 
       expect(result.final_answer).toContain('انجام شد');
+    });
+  });
+
+  // --- A5.3/A5.4: scheduled execution ---------------------------------------
+
+  describe('schedule (A5)', () => {
+    it('moves a PENDING plan to SCHEDULED with the requested time and a stretched TTL', async () => {
+      const plan = makePlan();
+      prisma.plans.set('plan-1', plan);
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+      const when = new Date(Date.now() + 3_600_000);
+
+      const result = await service.schedule('user-1', 'plan-1', when.toISOString());
+
+      expect(result).toEqual({ id: 'plan-1', status: 'SCHEDULED', scheduled_for: when.toISOString() });
+      expect(plan.status).toBe('SCHEDULED');
+      expect((plan.scheduled_for as Date).getTime()).toBe(when.getTime());
+      expect(new Date(plan.expires_at as string).getTime()).toBeGreaterThan(when.getTime());
+    });
+
+    it('refuses a time in the past or more than 30 days ahead', async () => {
+      const plan = makePlan();
+      prisma.plans.set('plan-1', plan);
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+
+      await expect(service.schedule('user-1', 'plan-1', new Date(Date.now() - 60_000).toISOString())).rejects.toThrow(/future/);
+      await expect(
+        service.schedule('user-1', 'plan-1', new Date(Date.now() + 31 * 86_400_000).toISOString()),
+      ).rejects.toThrow(/30 days/);
+      expect(plan.status).toBe('PENDING');
+    });
+
+    it('needs the BACKGROUND_EXECUTION capability (403 ENTITLEMENT_REQUIRED)', async () => {
+      const plan = makePlan();
+      prisma.plans.set('plan-1', plan);
+      resolver.capabilities = ['SUMMARY', 'PLANNING'];
+      resolver.planCode = 'FREE';
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+
+      await expect(
+        service.schedule('user-1', 'plan-1', new Date(Date.now() + 3_600_000).toISOString()),
+      ).rejects.toMatchObject({ code: 'ENTITLEMENT_REQUIRED', status: 403 });
+      expect(plan.status).toBe('PENDING');
+    });
+  });
+
+  describe('runDueScheduled (A5 tick)', () => {
+    const scheduledPlan = (overrides: Record<string, unknown> = {}) =>
+      makePlan({
+        status: 'SCHEDULED',
+        scheduled_for: new Date(Date.now() - 60_000),
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        ...overrides,
+      });
+
+    it('executes a due SCHEDULED plan through approve()', async () => {
+      const plan = scheduledPlan();
+      prisma.plans.set('plan-1', plan);
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+
+      const report = await service.runDueScheduled();
+
+      expect(report).toEqual({ due: 1, executed: 1, skipped: 0, failed: 0 });
+      expect(plan.status).toBe('COMPLETED');
+    });
+
+    it('skips a due plan when the capability was withdrawn, and leaves it for a later tick', async () => {
+      const plan = scheduledPlan();
+      prisma.plans.set('plan-1', plan);
+      resolver.capabilities = [];
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+
+      const report = await service.runDueScheduled();
+
+      expect(report).toEqual({ due: 1, executed: 0, skipped: 1, failed: 0 });
+      expect(plan.status).toBe('SCHEDULED');
+    });
+
+    it('ignores a schedule that is not due yet', async () => {
+      const plan = scheduledPlan({ scheduled_for: new Date(Date.now() + 3_600_000) });
+      prisma.plans.set('plan-1', plan);
+      const service = await makeService({ prisma, router, runs, proposals, resolver });
+
+      const report = await service.runDueScheduled();
+
+      expect(report.due).toBe(0);
+      expect(plan.status).toBe('SCHEDULED');
     });
   });
 });

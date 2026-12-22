@@ -251,4 +251,5 @@ export const PROFILE_FOR_CAPABILITY: Record<AiCapability, string> = {
   TOOL_CALLING: 'quick_capture_parse',
   VISION: 'note_summarization',
   EMBEDDING: 'semantic_indexing',
+  BACKGROUND_EXECUTION: 'note_summarization',
 };

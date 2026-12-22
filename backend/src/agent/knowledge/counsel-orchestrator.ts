@@ -185,7 +185,7 @@ export class CounselOrchestrator {
     const template = localCounsel(tasks, entries, persian);
 
     // 2. Check if the provider is available and consented.
-    if (!this.llmGate.configured) {
+    if (!(await this.llmGate.configuredFor(userId))) {
       return this.templateResult(template, 'PROVIDER_NOT_CONFIGURED');
     }
     if (!(await this.llmGate.allowed(userId))) {
@@ -236,7 +236,7 @@ export class CounselOrchestrator {
     //    the llm module, and a failure here falls back to the template.
     let llmResponse: LlmTextResponse | null = null;
     try {
-      llmResponse = await this.llmGate.generateResponse(prompt);
+      llmResponse = await this.llmGate.generateResponseFor(userId, prompt);
     } catch (error) {
       this.logger.warn(`counsel LLM call failed: ${(error as Error).message}`);
       return this.templateResult(template, LlmGateService.isLlmError(error) ? error.code : 'LLM_CALL_FAILED');

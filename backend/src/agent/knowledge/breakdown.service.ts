@@ -75,7 +75,7 @@ export class BreakdownService {
     });
     if (!task) throw AppError.notFound('Task', taskId);
 
-    if (!this.llmGate.configured) return this.withoutSteps('PROVIDER_NOT_CONFIGURED', userId, params.runId);
+    if (!(await this.llmGate.configuredFor(userId))) return this.withoutSteps('PROVIDER_NOT_CONFIGURED', userId, params.runId);
     if (!(await this.llmGate.allowed(userId))) return this.withoutSteps('NO_CONSENT', userId, params.runId);
 
     const shape: BreakdownShape = {
@@ -106,7 +106,7 @@ export class BreakdownService {
     let model: string;
     let tokensUsed: number | null = null;
     try {
-      const response = await this.llmGate.generateResponse(prompt);
+      const response = await this.llmGate.generateResponseFor(userId, prompt);
       text = response.text;
       model = response.model;
       tokensUsed = response.tokensUsed;

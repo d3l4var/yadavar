@@ -45,7 +45,7 @@ function harness(changeSet: { id?: string; status?: string; change_set_items?: u
     },
   };
   void changeSet;
-  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, chooseTool: async () => null, model: null } as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never)), proposed };
+  return { service: new AgentAskService(router as never, runs as never, proposals as never, { configured: false, allowed: async () => false, configuredFor: async () => false, chooseToolFor: async () => null, chooseTool: async () => null, model: null } as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false, configuredFor: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never)), proposed };
 }
 
 describe('assistant — planning', () => {

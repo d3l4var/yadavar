@@ -144,15 +144,18 @@ export class AgentController {
    */
   @Scopes('tasks.read')
   @Get('capabilities')
-  capabilities(@CurrentUser() user: AuthUser) {
+  async capabilities(@CurrentUser() user: AuthUser) {
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
     const read = this.router.list(scopes, 'read');
     const write = this.router.list(scopes, 'write');
+    // BYOK — the caller's own provider counts as configured, and its model is the one named.
+    const configured = await this.llm.configuredFor(user.userId);
+    const model = await this.llm.modelFor(user.userId);
     return {
       planner: 'rule-based',
       external: {
-        configured: this.llm.configured,
-        model: this.llm.model,
+        configured,
+        model,
         // Named plainly: this is the whole of what a provider receives.
         sends: 'question + tool names',
       },

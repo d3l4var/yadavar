@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import * as fs from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
@@ -2606,6 +2607,109 @@ describe('Yadavar API (e2e)', () => {
       // the token is the only thing that passes.
       const res = await request(http).post('/internal/scheduler/tick').set('authorization', 'Bearer nope').expect(403);
       expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+  });
+
+  describe('ai provider (BYOK)', () => {
+    const KEY_TEST = 'test-key-0123456789';
+    let stub: Server;
+    let stubUrl = '';
+
+    beforeAll(async () => {
+      stub = createServer((req, res) => {
+        if (req.headers.authorization !== `Bearer ${KEY_TEST}`) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'bad key' } }));
+          return;
+        }
+        if (req.url === '/v1/models') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ data: [{ id: 'stub-small' }, { id: 'stub-large' }] }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+      const address = stub.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      stubUrl = `http://127.0.0.1:${port}/v1`;
+    });
+
+    afterAll(async () => {
+      await new Promise<void>((resolve) => stub.close(() => resolve()));
+    });
+
+    it('discovers the provider models with the given key and refuses a wrong one', async () => {
+      const ok = await request(http)
+        .get('/api/v1/ai/provider/models')
+        .set(auth())
+        .query({ base_url: stubUrl, api_key: KEY_TEST })
+        .expect(200);
+      expect(ok.body.data.models).toEqual(['stub-large', 'stub-small']);
+
+      const bad = await request(http)
+        .get('/api/v1/ai/provider/models')
+        .set(auth())
+        .query({ base_url: stubUrl, api_key: 'wrong-key-0123456789' })
+        .expect(422);
+      expect(bad.body.error.code).toBe('PROVIDER_KEY_REJECTED');
+    });
+
+    it('refuses a model the provider does not list, a private host, and plain http', async () => {
+      const unknown = await request(http)
+        .put('/api/v1/ai/provider')
+        .set(auth())
+        .send({ base_url: stubUrl, api_key: KEY_TEST, model: 'not-a-model' })
+        .expect(422);
+      expect(unknown.body.error.code).toBe('PROVIDER_MODEL_UNKNOWN');
+      expect(unknown.body.error.details.models).toEqual(['stub-large', 'stub-small']);
+
+      const priv = await request(http)
+        .put('/api/v1/ai/provider')
+        .set(auth())
+        .send({ base_url: 'https://10.0.0.5/v1', api_key: KEY_TEST, model: 'x' })
+        .expect(422);
+      expect(priv.body.error.code).toBe('PROVIDER_URL_FORBIDDEN');
+
+      const insecure = await request(http)
+        .put('/api/v1/ai/provider')
+        .set(auth())
+        .send({ base_url: 'http://api.example.com/v1', api_key: KEY_TEST, model: 'x' })
+        .expect(422);
+      expect(insecure.body.error.code).toBe('PROVIDER_URL_INSECURE');
+    });
+
+    it('saves the provider, never echoes the key, and makes the gate see it', async () => {
+      const saved = await request(http)
+        .put('/api/v1/ai/provider')
+        .set(auth())
+        .send({ base_url: stubUrl, api_key: KEY_TEST, model: 'stub-large' })
+        .expect(200);
+      expect(saved.body.data).toMatchObject({
+        source: 'user',
+        base_url: stubUrl,
+        model: 'stub-large',
+        key_hint: '6789',
+      });
+      expect(JSON.stringify(saved.body)).not.toContain(KEY_TEST);
+
+      // The picker can now work with the stored key alone.
+      const models = await request(http).get('/api/v1/ai/provider/models').set(auth()).expect(200);
+      expect(models.body.data.models).toEqual(['stub-large', 'stub-small']);
+
+      const capabilities = await request(http).get('/api/v1/agent/capabilities').set(auth()).expect(200);
+      expect(capabilities.body.data.external).toMatchObject({ configured: true, model: 'stub-large' });
+
+      const removed = await request(http).delete('/api/v1/ai/provider').set(auth()).expect(200);
+      expect(removed.body.data.source).toBe('none');
+
+      const after = await request(http).get('/api/v1/agent/capabilities').set(auth()).expect(200);
+      expect(after.body.data.external.configured).toBe(false);
+    });
+
+    it('requires an authenticated caller', async () => {
+      await request(http).get('/api/v1/ai/provider').expect(401);
     });
   });
 });

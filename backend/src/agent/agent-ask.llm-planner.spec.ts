@@ -59,6 +59,8 @@ function harness(options: {
       consulted.push(question);
       return options.choice ?? null;
     },
+    configuredFor: async () => llm.configured,
+    chooseToolFor: async (_userId: string, question: string) => llm.chooseTool(question),
   };
   const llmPlanner =
     options.wirePlanner === false
@@ -76,7 +78,7 @@ function harness(options: {
       runs as never,
       proposals as never,
       llm as never,
-      new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never),
+      new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false, configuredFor: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never),
       llmPlanner as never,
     ),
     consulted,

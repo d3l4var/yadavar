@@ -361,7 +361,7 @@ export class AgentAskService {
     user: { userId: string; scopes: string[] },
     question: string,
   ): Promise<{ tool: string; input: Record<string, unknown> } | null> {
-    if (!this.llm.configured) return null;
+    if (!(await this.llm.configuredFor(user.userId))) return null;
     if (!(await this.llm.allowed(user.userId))) {
       this.logger.debug('external provider skipped: no consent');
       return null;
@@ -370,7 +370,7 @@ export class AgentAskService {
     try {
       // Only names and descriptions go out — never data.
       const tools = this.router.list(user.scopes).map((tool) => ({ name: tool.name, description: tool.description }));
-      const choice = await this.llm.chooseTool(question, tools);
+      const choice = await this.llm.chooseToolFor(user.userId, question, tools);
       return choice ?? null;
     } catch (error) {
       // A provider failure is not an answer: keep the local refusal, which is honest.

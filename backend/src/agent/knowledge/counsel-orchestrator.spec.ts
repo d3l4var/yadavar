@@ -153,7 +153,7 @@ describe('CounselOrchestrator — usage log', () => {
   }
 
   it('logs a template answer as not accepted, with the reason, and no entry ids', async () => {
-    const { orchestrator, recorded } = harness({ configured: false, allowed: async () => false });
+    const { orchestrator, recorded } = harness({ configured: false, allowed: async () => false, configuredFor: async () => false });
     const result = await orchestrator.counsel({
       userId: 'u1',
       runId: 'r1',
@@ -198,6 +198,8 @@ describe('CounselOrchestrator — usage log', () => {
       configured: true,
       allowed: async () => true,
       generateResponse: async () => ({ text: 'خستگی واقعی است؛ یک کار کوچک بردار.', tokensUsed: 120, model: 'deepseek-v4-flash' }),
+      configuredFor: async () => true,
+      generateResponseFor: async () => gate.generateResponse(),
     };
     const { orchestrator, recorded } = harness(gate, kb);
     const result = await orchestrator.counsel({

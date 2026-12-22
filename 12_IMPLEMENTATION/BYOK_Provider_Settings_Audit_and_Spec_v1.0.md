@@ -2,7 +2,7 @@
 
 | فیلد | مقدار |
 |---|---|
-| وضعیت | **ممیزی + پیش‌نویس** (پیش از پیاده‌سازی) |
+| وضعیت | **پیاده‌سازی شد (PR #82 بک‌اند، PR #83 رابط)** — چهار تصمیم با پیش‌فرض‌های این سند |
 | تاریخ | ۲۰۲۶-۱۲-۲۲ |
 | خواستهٔ کاربر | «یک مسیر url و api key ایجاد کن تا کاربر بتونه تعویض خدمات‌دهندهٔ AI داشته باشه تا فقط gapgpt نباشه؛ مدل‌های ارائه‌دهنده هم شناسایی بشن تا کاربر بدونه چه مدلی انتخاب کنه» |
 
@@ -63,3 +63,14 @@ Playwright برای وجود بخش و پیام خطای URL نامعتبر؛ op
 ۲. مدل: قید `PINNED_MODEL` برای provider سرور بماند و فقط BYOK آزاد باشد (پیشنهاد)؟
 ۳. اجازهٔ http محلی فقط با env تست (پیشنهاد) یا اجازهٔ http برای همه؟
 ۴. ارائه‌دهنده‌های سازگار با OpenAI فقط (پیشنهاد) یا فرمت‌های دیگر هم؟
+
+## ۴. نتیجه (PR #82 / #83)
+
+- جدول `user_ai_providers` (migration `0023_user_ai_providers`) — تصمیم ۱ با جدول جدا.
+- `GET/PUT/DELETE /ai/provider` و `GET /ai/provider/models` در `src/ai/provider/`؛ کلید رمزشده + `key_hint`؛
+  گارد URL در `provider-url.ts` (https، `/v1`، بدون میزبان خصوصی، loopback فقط با opt-in تست)؛ مدل باید در
+  فهرست `/models` باشد.
+- `LlmGateService`: `configuredFor/userFor/chooseToolFor/generateResponseFor/completeJsonFor/modelFor`؛ کلاینت
+  کاربر با کش هش (سقف ۳۲)؛ `PINNED_MODEL` فقط برای کلاینت سرور می‌ماند (تصمیم ۲).
+- رابط در `AiSettingsCard.tsx` (بخش `ai-provider-form`)؛ `apiPut` به `lib/api.ts`.
+- تست‌ها: `provider-url.spec.ts` (۱۴ تست)، ۴ e2e با stub روی 127.0.0.1، `e2e/ai-provider.spec.ts`.

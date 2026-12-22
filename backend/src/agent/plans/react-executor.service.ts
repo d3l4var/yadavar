@@ -24,6 +24,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ToolRouterService } from '../tool-router.service';
 import { AgentRunService } from '../agent-run.service';
 import { ToolRegistry } from '../tool-registry';
+import { formatRead } from '../agent-ask.service';
 import {
   needsReactLoop,
   isReactStepValid,
@@ -102,7 +103,7 @@ export class ReactExecutorService {
     const iterations: ReactIteration[] = [];
 
     // The local planner decides the first step from the message
-    let currentStep = this.planFirstStep(req.message, readToolNames);
+    let currentStep = this.planFirstStep(req.message, readToolNames, persian);
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       if (!currentStep) break;
@@ -183,26 +184,36 @@ export class ReactExecutorService {
    * question and picks the most relevant read tool. This keeps all data
    * on the server and avoids the cost/latency of an external LLM call.
    */
-  private planFirstStep(message: string, availableTools: string[]): ReactStep {
+  private planFirstStep(message: string, availableTools: string[], persian: boolean): ReactStep {
     const lower = message.toLowerCase();
 
     // Simple keyword → tool mapping
     if ((lower.includes('task') || message.includes('وظیفه')) && availableTools.includes('tasks.list')) {
-      return { type: 'call', tool: 'tasks.list', input: {}, reason: 'list user tasks' };
+      return { type: 'call', tool: 'tasks.list', input: {}, reason: persian ? 'فهرست کارها' : 'list user tasks' };
     }
     if ((lower.includes('note') || message.includes('یادداشت')) && availableTools.includes('notes.search')) {
-      return { type: 'call', tool: 'notes.search', input: this.defaultInput('notes.search', message), reason: 'search notes' };
+      return {
+        type: 'call',
+        tool: 'notes.search',
+        input: this.defaultInput('notes.search', message),
+        reason: persian ? 'جست‌وجوی یادداشت‌ها' : 'search notes',
+      };
     }
     if ((lower.includes('calendar') || message.includes('تقویم') || message.includes('برنامه')) && availableTools.includes('calendar.entries')) {
-      return { type: 'call', tool: 'calendar.entries', input: this.defaultInput('calendar.entries', message), reason: 'read calendar entries' };
+      return {
+        type: 'call',
+        tool: 'calendar.entries',
+        input: this.defaultInput('calendar.entries', message),
+        reason: persian ? 'خواندن تقویم' : 'read calendar entries',
+      };
     }
 
     // Default: list tasks (most common)
     if (availableTools.includes('tasks.list')) {
-      return { type: 'call', tool: 'tasks.list', input: {}, reason: 'start with tasks' };
+      return { type: 'call', tool: 'tasks.list', input: {}, reason: persian ? 'شروع از کارها' : 'start with tasks' };
     }
 
-    return { type: 'done', answer: 'No relevant tool found for this question.' };
+    return { type: 'done', answer: persian ? 'ابزار مرتبطی برای این پرسش پیدا نشد.' : 'No relevant tool found for this question.' };
   }
 
   /**
@@ -226,11 +237,7 @@ export class ReactExecutorService {
     // If we have 3+ tool calls, stop and summarize
     const callCount = iterations.filter((it) => it.step.type === 'call').length;
     if (callCount >= 3) {
-      const result = lastCall.result;
-      const summary = persian
-        ? `بر اساس بررسی‌ها: ${JSON.stringify(result).slice(0, 200)}`
-        : `Based on checks: ${JSON.stringify(result).slice(0, 200)}`;
-      return { type: 'answer', answer: summary };
+      return { type: 'answer', answer: this.summarize(lastCall.step.tool ?? '', lastCall.result, persian) };
     }
 
     // Try the next relevant tool that hasn't been called yet
@@ -238,12 +245,33 @@ export class ReactExecutorService {
     const remaining = availableTools.filter((t) => !calledTools.has(t));
 
     if (remaining.length === 0) {
-      // All tools called — summarize
-      return { type: 'answer', answer: persian ? 'بررسی کامل شد.' : 'Checks complete.' };
+      // All tools called — answer from the last result, in prose.
+      return { type: 'answer', answer: this.summarize(lastCall.step.tool ?? '', lastCall.result, persian) };
     }
 
     // Call the next remaining tool
-    return { type: 'call', tool: remaining[0], input: this.defaultInput(remaining[0], message), reason: `check ${remaining[0]}` };
+    return {
+      type: 'call',
+      tool: remaining[0],
+      input: this.defaultInput(remaining[0], message),
+      reason: persian ? `بررسی ${remaining[0]}` : `check ${remaining[0]}`,
+    };
+  }
+
+  /**
+   * Turn a tool result into the same deterministic sentence /agent/ask prints.
+   * The loop used to answer with `JSON.stringify(result)` — «بر اساس بررسی‌ها:
+   * {"labels":[],"count":0}» — which is a log line, not an answer. formatRead
+   * builds the prose from the templates, so the two surfaces sound the same.
+   */
+  private summarize(tool: string, result: unknown, persian: boolean): string {
+    try {
+      const formatted = formatRead(tool, result, persian);
+      if (formatted.answer) return formatted.answer;
+    } catch {
+      // A tool shape the template does not know: fall through to the neutral line.
+    }
+    return persian ? 'بررسی کامل شد.' : 'Checks complete.';
   }
 
   /**

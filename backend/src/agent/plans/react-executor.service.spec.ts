@@ -163,6 +163,26 @@ describe('ReactExecutorService', () => {
 
       expect(['completed', 'max_iterations']).toContain(result.status);
     });
+
+    it('answers in prose, never with the raw tool JSON', async () => {
+      const service = await makeService({ router, runs });
+
+      const result = await service.execute('user-1', { message: 'if there are tasks, tell me' });
+
+      expect(result.final_answer).not.toMatch(/[{}"]/);
+      expect(result.final_answer).not.toContain('Based on checks');
+      expect(result.final_answer).not.toContain('بر اساس بررسی‌ها:');
+    });
+
+    it('labels each step in Persian when the question is Persian', async () => {
+      const service = await makeService({ router, runs });
+
+      const result = await service.execute('user-1', { message: 'اگر کاری عقب افتاده بگو' });
+
+      const reasons = result.iterations.map((it) => it.step.reason ?? '').join(' ');
+      expect(reasons.length).toBeGreaterThan(0);
+      expect(reasons).not.toMatch(/start with tasks|check |list user tasks/);
+    });
   });
 
   describe('max iterations', () => {

@@ -55,6 +55,7 @@ function harness(options: {
       return options.choice ?? null;
     },
     configuredFor: async () => llm.configured,
+    modelFor: async () => llm.model,
     chooseToolFor: async (_userId: string, question: string) => llm.chooseTool(question),
   };
 

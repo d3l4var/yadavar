@@ -100,7 +100,7 @@ export class AgentPlansService {
     // --- Call the provider ----------------------------------------------------
     let llmResult: { text: string; tokensUsed: number | null; model: string } | null = null;
     try {
-      llmResult = await this.llm.generateResponse({ system: prompt.system, user: prompt.user, sources: [] });
+      llmResult = await this.llm.generateResponseFor(userId, { system: prompt.system, user: prompt.user, sources: [] });
     } catch (error) {
       this.logger.warn(`plan: LLM call failed: ${(error as Error).message}`);
     }

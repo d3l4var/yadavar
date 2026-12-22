@@ -84,7 +84,21 @@ class FakeLlmGate {
     return this.allowedResult;
   }
 
+  public usedLegacy = false;
+  public lastUserId: string | null = null;
+
   async generateResponse(_prompt: { system: string; user: string }): Promise<{ text: string; tokensUsed: number | null; model: string }> {
+    this.usedLegacy = true;
+    return this.generateResponseFor('user', _prompt);
+  }
+
+  /**
+   * BYOK — the gate's per-caller call; the planner must use this one, or a user
+   * who plugged in their own provider would be planned on the server key (or not
+   * at all when the server has none).
+   */
+  async generateResponseFor(userId: string, _prompt: { system: string; user: string }): Promise<{ text: string; tokensUsed: number | null; model: string }> {
+    this.lastUserId = userId;
     if (!this.response) throw new Error('LLM error');
     return this.response;
   }
@@ -146,7 +160,16 @@ describe('AgentPlansService', () => {
   // --- 1. consent gate -------------------------------------------------------
 
   describe('consent gate', () => {
-    it('returns template fallback when provider is not allowed', async () => {
+    it('calls the provider through the per-caller gate method (BYOK)', async () => {
+      const service = await makeService({ prisma, llm });
+
+      await service.create('user-1', { message: 'show me tasks' });
+
+      expect(llm.lastUserId).toBe('user-1');
+      expect(llm.usedLegacy).toBe(false);
+    });
+
+  it('returns template fallback when provider is not allowed', async () => {
       llm.allowedResult = false;
       const service = await makeService({ prisma, llm });
 

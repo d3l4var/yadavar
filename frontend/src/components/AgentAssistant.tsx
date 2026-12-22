@@ -61,6 +61,10 @@ interface AskResponse {
   proposal: Proposal | null;
   /** Converse — the shape of this turn: many requests, a continuation, or a chat turn. */
   turn?: TurnShape;
+  /** A4/converse — the mode the server took, the batch of proposals, and a stored plan. */
+  mode?: 'ANSWER' | 'TOOLS' | 'CLARIFY' | 'PLAN' | 'FALLBACK';
+  proposals?: Array<{ id: string; tool: string; summary: string; expires_at: string }>;
+  plan?: { id: string; status: string; expires_at: string | null; steps: number; reads: number; writes: number } | null;
 }
 
 /** Converse — mirrors `backend/src/agent/converse/turn-shape.ts`. */
@@ -214,12 +218,16 @@ export function AgentAssistant() {
   const locale = () => (i18n.language === 'en' ? 'en' : 'fa');
 
   const ask = async (trimmed: string) => {
-    const result = await post<AskResponse>('/agent/ask', {
-      question: trimmed,
+    const payload = {
       locale: locale(),
       ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
       ...(history.length ? { history: history.slice(-6) } : {}),
-    });
+    };
+    // A4 — with the converse consent the turn goes to the unified endpoint; the
+    // server degrades to the ask pipeline itself when no provider is usable.
+    const result = converseOn
+      ? await post<AskResponse>('/agent/converse', { message: trimmed, ...payload })
+      : await post<AskResponse>('/agent/ask', { question: trimmed, ...payload });
     setAnswer(result);
     setLastQuestion(trimmed);
     setCaptured(false);
@@ -280,16 +288,16 @@ export function AgentAssistant() {
     }
   };
 
-  /** AX-2/AX-3 — approve or reject the plan on screen; the server owns the claim. */
-  const decidePlan = async (action: 'approve' | 'reject') => {
-    if (!plan?.plan_id) return;
+  /** AX-2/AX-3 — approve or reject a plan on screen; the server owns the claim. */
+  const decidePlanFor = async (planId: string | null | undefined, action: 'approve' | 'reject') => {
+    if (!planId) return;
     try {
       if (action === 'approve') {
-        const result = await post<ApproveResult>(`/agent/plans/${plan.plan_id}/approve`, {});
+        const result = await post<ApproveResult>(`/agent/plans/${planId}/approve`, {});
         setPlanDecision({ kind: 'approved', undoToken: result.undo_token ?? null });
         void queryClient.invalidateQueries();
       } else {
-        await post(`/agent/plans/${plan.plan_id}/reject`, {});
+        await post(`/agent/plans/${planId}/reject`, {});
         setPlanDecision({ kind: 'rejected' });
       }
     } catch (e) {
@@ -298,16 +306,19 @@ export function AgentAssistant() {
     }
   };
 
-  const undoPlan = async () => {
-    if (!plan?.plan_id || planDecision?.kind !== 'approved' || !planDecision.undoToken) return;
+  const undoplanFor = async (planId: string | null | undefined, undoToken: string | null | undefined) => {
+    if (!planId || !undoToken) return;
     try {
-      await post(`/agent/plans/${plan.plan_id}/undo`, { undo_token: planDecision.undoToken });
+      await post(`/agent/plans/${planId}/undo`, { undo_token: undoToken });
       setPlanDecision({ kind: 'undone' });
       void queryClient.invalidateQueries();
     } catch {
       setPlanDecision({ kind: 'failed' });
     }
   };
+
+  const decidePlan = (action: 'approve' | 'reject') => decidePlanFor(plan?.plan_id, action);
+  const undoPlan = () => undoplanFor(plan?.plan_id, planDecision?.kind === 'approved' ? planDecision.undoToken : null);
 
   return (
     <>
@@ -493,6 +504,64 @@ export function AgentAssistant() {
             {answer && (
               <div className="space-y-3" data-testid="agent-answer">
                 <p className="whitespace-pre-line text-sm text-ink-900">{answer.answer}</p>
+
+                {answer.proposals && answer.proposals.length > 1 && (
+                  <div className="rounded-lg border border-primary-200 bg-primary-50 p-2" data-testid="agent-proposals">
+                    <h3 className="text-xs font-semibold text-primary-800">{t('agent.proposalsTitle')}</h3>
+                    <ul className="mt-1 space-y-0.5 text-xs text-ink-800">
+                      {answer.proposals.map((proposal) => (
+                        <li key={proposal.id}>{proposal.summary}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {answer.plan && (
+                  <div className="rounded-lg border border-primary-200 bg-primary-50 p-2" data-testid="agent-converse-plan">
+                    <h3 className="text-xs font-semibold text-primary-800">{t('agent.planTitle')}</h3>
+                    <p className="mt-1 text-xs text-ink-800">
+                      {t('agent.planMeta', { steps: answer.plan.steps, writes: answer.plan.writes })}
+                    </p>
+                    {planDecision ? (
+                      <p className="mt-2 text-xs text-ink-600" data-testid="agent-converse-plan-outcome">
+                        {planDecision.kind === 'approved' && t('agent.planApplied')}
+                        {planDecision.kind === 'rejected' && t('agent.planRejectedOutcome')}
+                        {planDecision.kind === 'undone' && t('agent.planUndone')}
+                        {planDecision.kind === 'expired' && t('agent.planExpired')}
+                        {planDecision.kind === 'failed' && t('agent.planFailed')}
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          className="btn-primary px-3 py-1 text-xs"
+                          data-testid="agent-converse-plan-approve"
+                          onClick={() => void decidePlanFor(answer.plan?.id, 'approve')}
+                        >
+                          {t('agent.planApprove')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost px-3 py-1 text-xs"
+                          data-testid="agent-converse-plan-reject"
+                          onClick={() => void decidePlanFor(answer.plan?.id, 'reject')}
+                        >
+                          {t('agent.reject')}
+                        </button>
+                      </div>
+                    )}
+                    {planDecision?.kind === 'approved' && planDecision.undoToken && (
+                      <button
+                        type="button"
+                        className="btn-ghost mt-2 px-3 py-1 text-xs"
+                        data-testid="agent-converse-plan-undo"
+                        onClick={() => void undoplanFor(answer.plan?.id, planDecision.undoToken)}
+                      >
+                        {t('agent.planUndo')}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {answer.turn?.companionship && (
                   <div className="flex items-center gap-2" data-testid="agent-capture-note">

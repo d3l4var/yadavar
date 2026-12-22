@@ -118,9 +118,9 @@ export function DailyReviewPanel() {
         <p className="text-sm leading-6 text-ink-700">{data.message}</p>
         <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
           {[
-            { key: 'completed', label: t('review.done'), value: data.stats.completed, tone: 'text-emerald-700' },
+            { key: 'completed', label: t('review.done'), value: data.stats.completed, tone: 'text-emerald-700 dark:text-emerald-300' },
             { key: 'open', label: t('review.open'), value: data.stats.open, tone: 'text-ink-700' },
-            { key: 'overdue', label: t('review.overdue'), value: data.stats.overdue, tone: 'text-amber-700' },
+            { key: 'overdue', label: t('review.overdue'), value: data.stats.overdue, tone: 'text-amber-700 dark:text-amber-300' },
           ].map((stat) => (
             <div key={stat.key} className="rounded-xl bg-ink-50 p-2" data-testid={`review-stat-${stat.key}`}>
               <dt className="text-[10px] text-ink-500">{stat.label}</dt>

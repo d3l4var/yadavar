@@ -225,7 +225,8 @@ export default function Events() {
                   {event.title}
                 </button>
                 <p className="text-[11px] text-ink-400">
-                  {fmtDateTime(event.start_at)} · {event.event_type} · {event.location ?? '—'}
+                  {fmtDateTime(event.start_at)} · {t(`events.types.${event.event_type}`, { defaultValue: event.event_type })} ·{' '}
+                  {event.location ?? '—'}
                 </p>
                 {!!event.labels?.length && (
                   <p className="mt-1 flex flex-wrap gap-1">

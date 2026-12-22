@@ -295,6 +295,13 @@ const en = {
   },
   events: {
     title: 'Events',
+    types: {
+      MEETING: 'Meeting',
+      CLASS: 'Class',
+      SOCIAL: 'Social',
+      APPOINTMENT: 'Appointment',
+      OTHER: 'Other',
+    },
     subtitle: 'Commitments and happenings — separate from the calendar, yet connected',
     newEvent: 'Event',
     discovery: 'Discover opportunities',
@@ -416,6 +423,11 @@ const en = {
     undone: 'Reverted',
     selectChangeAria: 'Select change {{type}}',
     confidence: 'Confidence {{value}}%',
+    impact: {
+      LOW: 'Low',
+      MEDIUM: 'Medium',
+      HIGH: 'High',
+    },
     approveN: 'Approve {{count}} changes',
     approveAll: 'Approve and apply all',
     reject: 'Reject',

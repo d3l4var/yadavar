@@ -295,6 +295,13 @@ const ar = {
   },
   events: {
     title: 'الأحداث',
+    types: {
+      MEETING: 'اجتماع',
+      CLASS: 'حصة',
+      SOCIAL: 'لقاء',
+      APPOINTMENT: 'موعد',
+      OTHER: 'أخرى',
+    },
     subtitle: 'الالتزامات والأحداث — منفصلة عن التقويم لكنها متصلة به',
     newEvent: 'حدث',
     discovery: 'اكتشاف الفرص',
@@ -416,6 +423,11 @@ const ar = {
     undone: 'أُعيد',
     selectChangeAria: 'اختيار التغيير {{type}}',
     confidence: 'الثقة {{value}}%',
+    impact: {
+      LOW: 'منخفض',
+      MEDIUM: 'متوسط',
+      HIGH: 'مرتفع',
+    },
     approveN: 'تأكيد {{count}} تغييرات',
     approveAll: 'تأكيد وتطبيق الكل',
     reject: 'رفض',

@@ -295,6 +295,13 @@ const fa = {
   },
   events: {
     title: 'رویدادها',
+    types: {
+      MEETING: 'جلسه',
+      CLASS: 'کلاس',
+      SOCIAL: 'دورهمی',
+      APPOINTMENT: 'قرار',
+      OTHER: 'سایر',
+    },
     subtitle: 'تعهدات و اتفاقات — جدا از تقویم، اما متصل به آن',
     newEvent: 'رویداد',
     discovery: 'کشف فرصت‌ها',
@@ -416,6 +423,11 @@ const fa = {
     undone: 'بازگردانده‌شده',
     selectChangeAria: 'انتخاب تغییر {{type}}',
     confidence: 'اطمینان {{value}}%',
+    impact: {
+      LOW: 'کم',
+      MEDIUM: 'متوسط',
+      HIGH: 'زیاد',
+    },
     approveN: 'تأیید {{count}} تغییر',
     approveAll: 'تأیید و اعمال همه',
     reject: 'رد',

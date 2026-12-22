@@ -128,7 +128,11 @@ export function PlanningDrawer({ open, onClose }: { open: boolean; onClose: () =
           </div>
           <div className="rounded-xl bg-ink-50 p-2.5">
             <p className="text-[10px] text-ink-500">{t('planning.suggestedStyle')}</p>
-            <p className="text-sm font-bold">{style.data?.suggested_method ?? '—'}</p>
+            <p className="text-sm font-bold">
+              {style.data?.suggested_method
+                ? t(`method.type.${style.data.suggested_method}`, { defaultValue: style.data.suggested_method })
+                : '—'}
+            </p>
             <p className="line-clamp-2 text-[10px] text-ink-400">{style.data?.reasons?.[0] ?? t('planning.analyzing')}</p>
           </div>
         </div>
@@ -251,7 +255,7 @@ export function PlanningDrawer({ open, onClose }: { open: boolean; onClose: () =
                                 {fmtTime(typeof change.to_state?.start_at === 'string' ? change.to_state.start_at : null)}
                               </span>
                               <Badge tone={change.impact_level === 'LOW' ? 'green' : change.impact_level === 'MEDIUM' ? 'amber' : 'red'}>
-                                {change.impact_level}
+                                {t(`planning.impact.${change.impact_level}`, { defaultValue: change.impact_level })}
                               </Badge>
                               <span className="text-ink-400">{t('planning.confidence', { value: Math.round((change.confidence ?? 0) * 100) })}</span>
                             </div>

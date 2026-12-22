@@ -416,6 +416,11 @@ const en = {
     undone: 'Reverted',
     selectChangeAria: 'Select change {{type}}',
     confidence: 'Confidence {{value}}%',
+    impact: {
+      LOW: 'Low',
+      MEDIUM: 'Medium',
+      HIGH: 'High',
+    },
     approveN: 'Approve {{count}} changes',
     approveAll: 'Approve and apply all',
     reject: 'Reject',

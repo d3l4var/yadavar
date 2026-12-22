@@ -416,6 +416,11 @@ const fa = {
     undone: 'بازگردانده‌شده',
     selectChangeAria: 'انتخاب تغییر {{type}}',
     confidence: 'اطمینان {{value}}%',
+    impact: {
+      LOW: 'کم',
+      MEDIUM: 'متوسط',
+      HIGH: 'زیاد',
+    },
     approveN: 'تأیید {{count}} تغییر',
     approveAll: 'تأیید و اعمال همه',
     reject: 'رد',

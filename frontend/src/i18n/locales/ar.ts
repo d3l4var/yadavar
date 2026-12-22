@@ -416,6 +416,11 @@ const ar = {
     undone: 'أُعيد',
     selectChangeAria: 'اختيار التغيير {{type}}',
     confidence: 'الثقة {{value}}%',
+    impact: {
+      LOW: 'منخفض',
+      MEDIUM: 'متوسط',
+      HIGH: 'مرتفع',
+    },
     approveN: 'تأكيد {{count}} تغييرات',
     approveAll: 'تأكيد وتطبيق الكل',
     reject: 'رفض',

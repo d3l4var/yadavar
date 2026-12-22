@@ -143,6 +143,7 @@ const DYNAMIC_PREFIXES = [
   'nextAction.confidenceLevels.',
   'origin.',
   'priority.',
+  'planning.impact.',
   'privacy.',
   'reasons.',
   'recovery.reason.',

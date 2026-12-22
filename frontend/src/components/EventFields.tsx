@@ -48,7 +48,7 @@ export default function EventFields({ value, onChange, autoFocus, hint }: Props)
           <select className="input" value={value.event_type} onChange={(event) => set('event_type', event.target.value)}>
             {EVENT_TYPES.map((type) => (
               <option key={type} value={type}>
-                {type}
+                {t(`events.types.${type}`, { defaultValue: type })}
               </option>
             ))}
           </select>

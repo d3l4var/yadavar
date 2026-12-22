@@ -135,6 +135,7 @@ const DYNAMIC_PREFIXES = [
   'entryDetail.action.',
   'entryDetail.origin.',
   'eventStatus.',
+  'events.types.',
   'family.',
   'feedbackReasons.',
   'insight.days.',

@@ -295,6 +295,13 @@ const fa = {
   },
   events: {
     title: 'رویدادها',
+    types: {
+      MEETING: 'جلسه',
+      CLASS: 'کلاس',
+      SOCIAL: 'دورهمی',
+      APPOINTMENT: 'قرار',
+      OTHER: 'سایر',
+    },
     subtitle: 'تعهدات و اتفاقات — جدا از تقویم، اما متصل به آن',
     newEvent: 'رویداد',
     discovery: 'کشف فرصت‌ها',

@@ -295,6 +295,13 @@ const en = {
   },
   events: {
     title: 'Events',
+    types: {
+      MEETING: 'Meeting',
+      CLASS: 'Class',
+      SOCIAL: 'Social',
+      APPOINTMENT: 'Appointment',
+      OTHER: 'Other',
+    },
     subtitle: 'Commitments and happenings — separate from the calendar, yet connected',
     newEvent: 'Event',
     discovery: 'Discover opportunities',

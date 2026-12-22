@@ -295,6 +295,13 @@ const ar = {
   },
   events: {
     title: 'الأحداث',
+    types: {
+      MEETING: 'اجتماع',
+      CLASS: 'حصة',
+      SOCIAL: 'لقاء',
+      APPOINTMENT: 'موعد',
+      OTHER: 'أخرى',
+    },
     subtitle: 'الالتزامات والأحداث — منفصلة عن التقويم لكنها متصلة به',
     newEvent: 'حدث',
     discovery: 'اكتشاف الفرص',

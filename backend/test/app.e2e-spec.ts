@@ -2766,4 +2766,34 @@ describe('Yadavar API (e2e)', () => {
       expect(bad.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
+
+  describe('converse (A4)', () => {
+    it('degrades to the ask pipeline when no provider is configured, and reports the turn shape', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/converse')
+        .set(auth())
+        .send({ message: 'کارهای امروز را نشان بده', locale: 'fa' })
+        .expect(201);
+
+      expect(res.body.data.mode).toBe('FALLBACK');
+      expect(res.body.data.planner).toBe('rule-based');
+      expect(res.body.data.answer.length).toBeGreaterThan(2);
+      expect(res.body.data.turn).toMatchObject({ kind: 'single_request', requests: 1 });
+      expect(Array.isArray(res.body.data.proposals)).toBe(true);
+      expect(res.body.data.plan).toBeNull();
+    });
+
+    it('rejects a message that is too short', async () => {
+      const res = await request(http)
+        .post('/api/v1/agent/converse')
+        .set(auth())
+        .send({ message: 'x' })
+        .expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('requires an authenticated caller', async () => {
+      await request(http).post('/api/v1/agent/converse').send({ message: 'سلام سلام' }).expect(401);
+    });
+  });
 });

@@ -176,6 +176,36 @@ export class AgentPlansService {
   }
 
   /**
+   * A4 converse — store a plan the provider authored inside one chat turn.
+   *
+   * `create()` builds its own plan from the message; a converse turn already
+   * validated the steps in its decision, so this is the persistence half alone:
+   * same table, same PENDING status, same TTL, same digest.
+   */
+  async storeAuthored(
+    userId: string,
+    input: { message: string; plan: PlanBody; model: string | null; conversationId?: string; tokensUsed?: number | null },
+  ): Promise<{ id: string; expires_at: string }> {
+    const conversationId = input.conversationId ?? randomUUID();
+    const expiresAt = new Date(Date.now() + PLAN_TTL_MINUTES * 60_000);
+    const planId = randomUUID();
+
+    await this.prisma.$executeRaw`
+      INSERT INTO agent_plans (
+        id, user_id, conversation_id, intent, message_digest,
+        plan, status, expires_at, model, tokens_used
+      ) VALUES (
+        ${planId}::uuid, ${userId}::uuid, ${conversationId}::uuid,
+        'MULTI_STEP_PLAN', ${messageDigest(input.message)},
+        ${JSON.stringify(input.plan)}::jsonb, 'PENDING',
+        ${expiresAt}, ${input.model}, ${input.tokensUsed ?? null}
+      )
+    `;
+
+    return { id: planId, expires_at: expiresAt.toISOString() };
+  }
+
+  /**
    * List the caller's plans, optionally filtered by status.
    * Owner scoping is in the WHERE clause — no other user's plans are visible.
    */

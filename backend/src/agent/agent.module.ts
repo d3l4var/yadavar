@@ -22,6 +22,7 @@ import { BreakdownService } from './knowledge/breakdown.service';
 import { RankingModule } from '../ranking/ranking.module';
 import { AgentPlansController } from './plans/agent-plans.controller';
 import { AgentPlansService } from './plans/agent-plans.service';
+import { ConverseService } from './converse/converse.service';
 import { PlanExecutionService } from './plans/plan-execution.service';
 import { PlanRetentionService } from './plans/plan-retention.service';
 import { AgentConverseConsentService } from './plans/agent-converse-consent.service';
@@ -67,6 +68,7 @@ import { ReactExecutorService } from './plans/react-executor.service';
     PlanRetentionService,
     AgentConverseConsentService,
     ReactExecutorService,
+    ConverseService,
   ],
   exports: [ToolRegistry, ToolRouterService, AgentRunService, AgentAskService, AgentProposalsService, PlanRetentionService],
 })

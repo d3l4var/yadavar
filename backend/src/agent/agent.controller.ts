@@ -5,6 +5,8 @@ import { Scopes } from '../common/auth/scopes.decorator';
 import { AppError } from '../common/http/app-error';
 import { NotesService } from '../notes/notes.service';
 import { AgentAskService } from './agent-ask.service';
+import { ConverseService } from './converse/converse.service';
+import { ConverseRequestSchema } from './converse/converse-contract';
 import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
 import { ToolRouterService } from './tool-router.service';
@@ -98,6 +100,7 @@ export class AgentController {
     private readonly explainer: ExplainService,
     private readonly breaker: BreakdownService,
     private readonly notes: NotesService,
+    private readonly converseService: ConverseService,
   ) {}
 
   /**
@@ -249,6 +252,26 @@ export class AgentController {
     }
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
     return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale, parsed.data.context, parsed.data.history);
+  }
+
+  /**
+   * A4 — converse: chat as the interface.
+   *
+   * With a provider and consent, one model call reads the conversation and the
+   * tool catalogue and decides: answer, run tools (reads now, writes as
+   * proposals or one plan), ask back, or lay out a plan. Without either, this
+   * IS `/agent/ask` — same planner, same templates, same refusals — so the
+   * route is additive and a client can call it for every turn.
+   */
+  @Scopes('tasks.read')
+  @Post('converse')
+  async converse(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const parsed = ConverseRequestSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation('message must be between 2 and 500 characters');
+    }
+    const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
+    return this.converseService.converse({ userId: user.userId, scopes }, parsed.data);
   }
 
   /**

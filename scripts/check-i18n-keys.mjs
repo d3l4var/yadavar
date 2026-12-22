@@ -124,6 +124,7 @@ for (const [key, faText] of reference) {
 //    cannot silently mask a key nobody uses. A stale prefix fails too.
 const DYNAMIC_PREFIXES = [
   'ai.modules.',
+  'agent.modes.',
   'changeStatus.',
   'changeType.',
   'checkin.focusLevels.',

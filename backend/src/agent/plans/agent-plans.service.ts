@@ -213,7 +213,7 @@ export class AgentPlansService {
     const rows = await this.prisma.$queryRaw<PlanRow[]>`
       SELECT
         id::text, conversation_id::text, intent, status,
-        plan::text as plan, expires_at::text, model,
+        plan::text as plan, expires_at::text, scheduled_for::text as scheduled_for, model,
         tokens_used, created_at::text
       FROM agent_plans
       WHERE user_id = ${userId}::uuid
@@ -236,7 +236,7 @@ export class AgentPlansService {
     const rows = await this.prisma.$queryRaw<PlanRow[]>`
       SELECT
         id::text, conversation_id::text, intent, status,
-        plan::text as plan, expires_at::text, model,
+        plan::text as plan, expires_at::text, scheduled_for::text as scheduled_for, model,
         tokens_used, created_at::text
       FROM agent_plans
       WHERE id = ${planId}::uuid AND user_id = ${userId}::uuid

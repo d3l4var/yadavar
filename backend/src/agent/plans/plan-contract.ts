@@ -84,7 +84,7 @@ export const CreatePlanRequestSchema = z.object({
 export type CreatePlanRequest = z.infer<typeof CreatePlanRequestSchema>;
 
 export const ListPlansQuerySchema = z.object({
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'EXECUTING', 'PARTIAL', 'COMPLETED', 'FAILED', 'EXPIRED', 'UNDONE']).optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SCHEDULED', 'EXECUTING', 'PARTIAL', 'COMPLETED', 'FAILED', 'EXPIRED', 'UNDONE']).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
@@ -99,6 +99,8 @@ export interface PlanRow {
   status: string;
   plan: PlanBody;
   expires_at: string;
+  /** A5.4 — when a SCHEDULED plan is due; null for every other plan. */
+  scheduled_for: string | null;
   model: string | null;
   tokens_used: number | null;
   created_at: string;

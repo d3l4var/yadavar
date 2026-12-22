@@ -2868,6 +2868,12 @@ describe('Yadavar API (e2e)', () => {
       expect(stored.status).toBe('SCHEDULED');
       expect(new Date(stored.expires_at).getTime()).toBeGreaterThan(when.getTime());
 
+      // the status filter knows SCHEDULED and the row carries scheduled_for
+      const listed = await request(http).get('/api/v1/agent/plans?status=SCHEDULED').set(auth()).expect(200);
+      const row = listed.body.data.find((plan: { id: string }) => plan.id === directId);
+      expect(row).toBeTruthy();
+      expect(row.scheduled_for).toBeTruthy();
+
       const approved = await request(http).post(`/api/v1/agent/plans/${directId}/approve`).set(auth()).send({}).expect(201);
       expect(approved.body.data.status).toBe('COMPLETED');
 
@@ -2907,6 +2913,28 @@ describe('Yadavar API (e2e)', () => {
         .set(auth())
         .send({ scheduled_for: new Date(Date.now() - 60_000).toISOString() })
         .expect(400);
+    });
+
+    it('expires a SCHEDULED plan whose window passed instead of leaving it stranded', async () => {
+      const planId = await seedPlan(userId, `کار منقضی ${Date.now()}`);
+      await request(http)
+        .post(`/api/v1/agent/plans/${planId}/schedule`)
+        .set(auth())
+        .send({ scheduled_for: new Date(Date.now() + 3_600_000).toISOString() })
+        .expect(201);
+      await prisma.$executeRaw`
+        UPDATE agent_plans
+           SET scheduled_for = ${new Date(Date.now() - 7_200_000)},
+               expires_at = ${new Date(Date.now() - 3_600_000)}
+         WHERE id = ${planId}::uuid
+      `;
+
+      const tick = await request(http)
+        .post('/internal/scheduler/tick')
+        .set('x-scheduler-token', process.env.SCHEDULER_TOKEN!)
+        .expect(200);
+      expect(tick.body.data.jobs.scheduled.result).toMatchObject({ executed: 0 });
+      expect((await planRow(planId))[0].status).toBe('EXPIRED');
     });
   });
 });

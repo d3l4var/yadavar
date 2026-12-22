@@ -9,7 +9,7 @@ import { applyEstimate, estimateModel } from './estimates';
 import { activeMethod, shapePlan } from './methods';
 import { buildPatterns } from './patterns';
 import { RankingService } from '../ranking/ranking.service';
-import { localParts, minutesOf, parseWorkingHours, wallClockToUtc } from '../ranking/capacity';
+import { localParts, minutesOf, parseWorkingHours, timeCapacity, wallClockToUtc } from '../ranking/capacity';
 import { TasksService } from '../tasks/tasks.service';
 import { AiAuditService } from '../ai/audit.service';
 
@@ -854,15 +854,28 @@ export class PlanningService {
   }
 
   // ---------- Context snapshot (F09/F14) ----------
+  /**
+   * The day's snapshot.
+   *
+   * Bounds and capacity come from the user's own timezone and the active
+   * working-hours rule, so «زمان آزاد امروز» means what the planner means by it.
+   * It used to be a hard-coded 16h minus every entry of the server's day — 16h
+   * free on the card next to «۶۰ دقیقه وقت واقعی» on the disruption card below
+   * it — and `now.setHours(0, 0, 0, 0)` mutated the `now` that `time_of_day`
+   * was read from, so the day part was always «morning».
+   */
   async context(userId: string, q: Record<string, string | undefined>) {
     const now = new Date();
     const user = await this.prisma.users.findUnique({ where: { id: userId } });
-    const endOfDay = new Date(now);
-    endOfDay.setHours(23, 59, 59, 999);
+    const timezone = user?.timezone ?? 'Asia/Tehran';
+    const parts = localParts(now, timezone);
+    const dayStart = new Date(wallClockToUtc(parts, 0));
+    const dayEnd = new Date(wallClockToUtc(parts, 24 * 60));
+    const localHour = Math.floor(parts.minutesOfDay / 60);
 
-    const [urgent, upcoming, todayEntries, energyCounts] = await Promise.all([
+    const [urgent, upcoming, todayEntries, energyCounts, workingHours] = await Promise.all([
       this.prisma.tasks.count({
-        where: { user_id: userId, deleted_at: null, status: { in: ['READY', 'INBOX', 'SCHEDULED', 'IN_PROGRESS'] }, due_date: { lte: endOfDay } },
+        where: { user_id: userId, deleted_at: null, status: { in: ['READY', 'INBOX', 'SCHEDULED', 'IN_PROGRESS'] }, due_date: { lte: dayEnd } },
       }),
       this.prisma.tasks.findMany({
         where: { user_id: userId, deleted_at: null, due_date: { not: null, gte: now }, status: { notIn: ['COMPLETED', 'CANCELED', 'ARCHIVED'] } },
@@ -870,7 +883,7 @@ export class PlanningService {
         take: 5,
       }),
       this.prisma.calendar_entries.findMany({
-        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: new Date(now.setHours(0, 0, 0, 0)), lte: endOfDay } },
+        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: dayEnd }, end_at: { gt: dayStart } },
         orderBy: { start_at: 'asc' },
       }),
       this.prisma.tasks.groupBy({
@@ -878,16 +891,41 @@ export class PlanningService {
         where: { user_id: userId, deleted_at: null, status: { in: ['INBOX', 'READY'] } },
         _count: { _all: true },
       }),
+      this.prisma.planning_rules.findFirst({
+        where: { rule_type: 'WORKING_HOURS', planning_profiles: { user_id: userId, is_active: true } },
+        select: { rule_value: true },
+      }),
     ]);
 
-    const busyMinutes = todayEntries.reduce((sum, e) => sum + Math.max(0, (e.end_at.getTime() - e.start_at.getTime()) / 60000), 0);
-    const dayMinutes = 16 * 60;
+    // Same calculation the planner runs (ranking.buildContext → timeCapacity):
+    // remaining working hours, minus elapsed time, fixed commitments inside those
+    // hours and breaks. No rule → the labelled 8h assumption, never «16h».
+    const capacity = timeCapacity({
+      rule: parseWorkingHours(workingHours?.rule_value),
+      now,
+      timezone,
+      busy: todayEntries
+        .filter((entry) => entry.entry_type === 'FIXED_COMMITMENT' || entry.entry_type === 'SHARED_COMMITMENT')
+        .map((entry) => ({ start: entry.start_at, end: entry.end_at })),
+    });
+
+    const busyMinutes = todayEntries.reduce(
+      (sum, entry) =>
+        sum +
+        Math.max(
+          0,
+          Math.min(entry.end_at.getTime(), dayEnd.getTime()) - Math.max(entry.start_at.getTime(), dayStart.getTime()),
+        ) /
+          60000,
+      0,
+    );
+
     return {
       time_context: {
         current_time: now.toISOString(),
-        time_of_day: now.getHours() < 12 ? 'morning' : now.getHours() < 17 ? 'afternoon' : 'evening',
+        time_of_day: localHour < 12 ? 'morning' : localHour < 17 ? 'afternoon' : 'evening',
         day_of_week: now.getDay(),
-        timezone: user?.timezone ?? 'Asia/Tehran',
+        timezone,
       },
       energy_context: { current_energy_level: q.energy_level?.toUpperCase() ?? null },
       priority_context: {
@@ -896,9 +934,10 @@ export class PlanningService {
       },
       environment_context: { location: q.location ?? null },
       capacity_context: {
-        free_minutes_today: Math.max(0, dayMinutes - busyMinutes),
+        free_minutes_today: capacity.time_minutes,
         busy_minutes_today: Math.round(busyMinutes),
         today_entries: todayEntries.length,
+        capacity_source: capacity.source,
       },
       energy_distribution: energyCounts.map((e) => ({ energy_level: e.energy_level, count: e._count._all })),
     };

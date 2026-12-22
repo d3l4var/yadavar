@@ -89,6 +89,8 @@ describe('ExplainService', () => {
       configured: true,
       allowed: async () => true,
       generateResponse: async () => ({ text: 'این کار اول است چون مهلتش نزدیک است.', tokensUsed: 140, model: 'deepseek-v4-flash' }),
+      configuredFor: async () => true,
+      generateResponseFor: async () => gate.generateResponse(),
     };
     const { service, recorded } = harness(gate);
     const result = await service.explain({ userId: 'u1', taskId: 't1', persian: true });
@@ -101,7 +103,7 @@ describe('ExplainService', () => {
   });
 
   it('returns no prose — and says why — when the gate is closed', async () => {
-    const { service, recorded } = harness({ configured: false, allowed: async () => false });
+    const { service, recorded } = harness({ configured: false, allowed: async () => false, configuredFor: async () => false });
     const result = await service.explain({ userId: 'u1', taskId: 't1', persian: true });
 
     expect(result.answer).toBeNull();
@@ -113,7 +115,7 @@ describe('ExplainService', () => {
   });
 
   it('refuses a task that is not among the caller’s ready work, without confirming it exists', async () => {
-    const { service } = harness({ configured: false, allowed: async () => false });
+    const { service } = harness({ configured: false, allowed: async () => false, configuredFor: async () => false });
     await expect(service.explain({ userId: 'u1', taskId: 'someone-elses', persian: true })).rejects.toMatchObject({
       status: 404,
     });

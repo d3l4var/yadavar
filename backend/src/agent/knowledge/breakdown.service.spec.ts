@@ -91,6 +91,8 @@ describe('BreakdownService', () => {
       configured: true,
       allowed: async () => true,
       generateResponse: async () => ({ text: 'فایل را باز کن\nعنوان را بنویس\nیک خط اضافه کن', tokensUsed: 90, model: 'deepseek-v4-flash' }),
+      configuredFor: async () => true,
+      generateResponseFor: async () => gate.generateResponse(),
     };
     const { service, recorded } = harness(gate);
     const result = await service.breakdown({ userId: 'u1', taskId: 't1', persian: true });
@@ -102,7 +104,7 @@ describe('BreakdownService', () => {
   });
 
   it('returns no steps — and says why — when the gate is closed', async () => {
-    const { service, recorded } = harness({ configured: false, allowed: async () => false });
+    const { service, recorded } = harness({ configured: false, allowed: async () => false, configuredFor: async () => false });
     const result = await service.breakdown({ userId: 'u1', taskId: 't1', persian: true });
 
     expect(result.steps).toBeNull();
@@ -115,6 +117,8 @@ describe('BreakdownService', () => {
       configured: true,
       allowed: async () => true,
       generateResponse: async () => ({ text: 'فقط یک قدم', tokensUsed: 20, model: 'deepseek-v4-flash' }),
+      configuredFor: async () => true,
+      generateResponseFor: async () => gate.generateResponse(),
     };
     const { service } = harness(gate);
     const result = await service.breakdown({ userId: 'u1', taskId: 't1', persian: true });
@@ -123,7 +127,7 @@ describe('BreakdownService', () => {
   });
 
   it('404s a task the caller does not own', async () => {
-    const { service } = harness({ configured: false, allowed: async () => false }, null);
+    const { service } = harness({ configured: false, allowed: async () => false, configuredFor: async () => false }, null);
     await expect(service.breakdown({ userId: 'u1', taskId: 't2', persian: true })).rejects.toMatchObject({ status: 404 });
   });
 });

@@ -17,6 +17,9 @@ process.env.NODE_ENV = 'test';
  * test that fails on the machine that happens to hold a key.
  */
 process.env.LLM_API_KEY = '';
+// BYOK — the e2e suite starts a stub provider on 127.0.0.1; nothing else may opt in.
+process.env.LLM_ALLOW_LOCAL_PROVIDER = '1';
+process.env.LLM_BASE_URL = '';
 
 // A5 — the internal tick is token-guarded; the e2e app gets a known token.
 process.env.SCHEDULER_TOKEN ??= 'e2e-scheduler-token-0123456789abcdef';

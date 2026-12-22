@@ -54,10 +54,12 @@ function harness(options: {
       if (options.throws) throw new Error('Provider answered 500');
       return options.choice ?? null;
     },
+    configuredFor: async () => llm.configured,
+    chooseToolFor: async (_userId: string, question: string) => llm.chooseTool(question),
   };
 
   return {
-    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never)),
+    service: new AgentAskService(router as never, runs as never, proposals as never, llm as never, new CounselOrchestrator({ retrieve: async () => [] } as never, { configured: false, allowed: async () => false, configuredFor: async () => false } as never, { record: async () => undefined, summary: async () => ({ total: 0, grounded: 0, entries: 0 }) } as never)),
     consulted,
     invoked,
     proposed,

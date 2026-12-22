@@ -33,6 +33,9 @@ function harness(options: { configured?: boolean; allowed?: boolean; raw?: unkno
       if (options.error) throw options.error;
       return options.raw;
     },
+    configuredFor: async () => gate.configured,
+    completeJsonFor: async (_userId: string, system: string, userContent: string, opts?: { maxTokens?: number }) =>
+      gate.completeJson(system, userContent, opts),
   };
   const router = { list: (_scopes: string[]) => CATALOG };
   const service = new LlmPlannerService(gate as never, router as never);

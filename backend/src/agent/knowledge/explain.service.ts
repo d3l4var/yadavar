@@ -71,7 +71,7 @@ export class ExplainService {
 
     const base = { reasons: scored.reasons, rank: scored.rank };
 
-    if (!this.llmGate.configured) {
+    if (!(await this.llmGate.configuredFor(userId))) {
       return this.withoutProse(base, 'PROVIDER_NOT_CONFIGURED', userId, params.runId);
     }
     if (!(await this.llmGate.allowed(userId))) {
@@ -111,7 +111,7 @@ export class ExplainService {
     let model: string;
     let tokensUsed: number | null = null;
     try {
-      const response = await this.llmGate.generateResponse(prompt);
+      const response = await this.llmGate.generateResponseFor(userId, prompt);
       text = response.text;
       model = response.model;
       tokensUsed = response.tokensUsed;

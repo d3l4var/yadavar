@@ -159,7 +159,7 @@ export class LlmPlannerService {
     now: Date,
     opts: { locale?: 'fa' | 'en'; context?: LlmPlannerContext } = {},
   ): Promise<LlmPlannerResult> {
-    if (!this.gate.configured) return { plan: null, reason: 'not_allowed' };
+    if (!(await this.gate.configuredFor(user.userId))) return { plan: null, reason: 'not_allowed' };
     if (!(await this.gate.allowed(user.userId))) {
       this.logger.debug('llm planner skipped: no consent');
       return { plan: null, reason: 'not_allowed' };
@@ -185,7 +185,7 @@ export class LlmPlannerService {
 
     let raw: unknown;
     try {
-      raw = await this.gate.completeJson(PLANNER_SYSTEM_PROMPT, JSON.stringify(payload), { maxTokens: 600 });
+      raw = await this.gate.completeJsonFor(user.userId, PLANNER_SYSTEM_PROMPT, JSON.stringify(payload), { maxTokens: 600 });
     } catch (error) {
       const code = LlmGateService.isLlmError(error) ? error.code : 'UNKNOWN';
       this.logger.warn(`llm planner provider failure: ${code} — ${(error as Error).message}`);

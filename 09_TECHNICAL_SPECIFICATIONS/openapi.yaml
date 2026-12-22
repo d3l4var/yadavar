@@ -2265,6 +2265,107 @@ paths:
                 $ref: '#/components/schemas/AiSettings'
         '400':
           description: بدنهٔ نامعتبر
+  /ai/provider:
+    get:
+      tags: [AI]
+      summary: ارائه‌دهندهٔ شخصی AI کاربر (BYOK)
+      description: >-
+        `source` یعنی `user` (ردیف خود کاربر)، `server` (کلید استقرار) یا `none`.
+        کلید هرگز برگردانده نمی‌شود؛ فقط `key_hint` (چهار رقم آخر).
+      operationId: getAiProvider
+      responses:
+        '200':
+          description: نمای ارائه‌دهنده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source:
+                    type: string
+                    enum: [user, server, none]
+                  base_url:
+                    type: string
+                  model:
+                    type: string
+                  key_hint:
+                    type: string
+                  verified_at:
+                    type: string
+                    format: date-time
+                  server_configured:
+                    type: boolean
+    put:
+      tags: [AI]
+      summary: ذخیرهٔ ارائه‌دهندهٔ شخصی (URL، کلید، مدل)
+      description: >-
+        URL باید https و به `/v1` ختم شود و میزبان خصوصی نباشد (SSRF). مدل باید در
+        فهرست `/models` همان ارائه‌دهنده باشد وگرنه ۴۲۲ `PROVIDER_MODEL_UNKNOWN`.
+        `api_key` در درخواست بعدی اختیاری است و کلید ذخیره‌شده استفاده می‌شود.
+      operationId: putAiProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_url, model]
+              properties:
+                base_url:
+                  type: string
+                api_key:
+                  type: string
+                model:
+                  type: string
+      responses:
+        '200':
+          description: ارائه‌دهندهٔ ذخیره‌شده
+        '400':
+          description: بدنه یا URL نامعتبر
+        '422':
+          description: URL ممنوع/ناامن، کلید ردشده، یا مدل ناشناخته
+    delete:
+      tags: [AI]
+      summary: حذف ارائه‌دهندهٔ شخصی و بازگشت به ارائه‌دهندهٔ سرور
+      operationId: deleteAiProvider
+      responses:
+        '200':
+          description: نمای ارائه‌دهنده پس از حذف
+  /ai/provider/models:
+    get:
+      tags: [AI]
+      summary: کشف مدل‌های ارائه‌دهنده
+      description: >-
+        با `base_url` و `api_key` داده‌شده (یا کلید ذخیره‌شده) `GET {base_url}/models`
+        را صدا می‌زند و فهرست شناسه‌ها را برمی‌گرداند.
+      operationId: listAiProviderModels
+      parameters:
+        - name: base_url
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: api_key
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: فهرست مدل‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          description: URL یا کلید لازم نیست
+        '422':
+          description: ارائه‌دهنده در دسترس نیست، کلید رد شد یا پاسخ نامعتبر بود
   /notes/{id}/analyze:
     parameters:
       - $ref: '#/components/parameters/noteId'

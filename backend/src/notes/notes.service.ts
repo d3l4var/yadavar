@@ -156,7 +156,7 @@ export class NotesService {
       const folder = await this.ensureDailyFolder(userId);
       folderId = folder.id;
       template = 'JOURNAL';
-      title = title ?? `یادداشت روزانه ${await this.todayKeyFor(userId)}`;
+      title = title ?? (await this.todayDailyTitle(userId));
     }
     if (!title) title = this.extractTitle(dto.content);
 
@@ -381,8 +381,15 @@ export class NotesService {
   async daily(userId: string, date: string) {
     if (!this.isDateKey(date)) throw AppError.validation('date must be a valid YYYY-MM-DD calendar date', { date });
     const folder = await this.ensureDailyFolder(userId);
-    const title = `یادداشت روزانه ${date}`;
-    const existing = await this.prisma.notes.findFirst({ where: { user_id: userId, folder_id: folder.id, title } });
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { locale: true } });
+    const title = this.dailyTitle(date, user?.locale);
+    // Notes written before the title followed the account calendar kept the ISO
+    // key («یادداشت روزانه 2026-12-22»); match both so opening today's note does
+    // not create a second one beside it.
+    const legacyTitle = `یادداشت روزانه ${date}`;
+    const existing = await this.prisma.notes.findFirst({
+      where: { user_id: userId, folder_id: folder.id, title: { in: [...new Set([title, legacyTitle])] } },
+    });
     if (existing) {
       // Asking for today's note is a request to work on it. If the note was archived
       // earlier, returning it archived is a dead end: the list hides it, so the user
@@ -460,11 +467,57 @@ export class NotesService {
     return first.length > 120 ? `${first.slice(0, 117)}...` : first;
   }
 
+  /**
+   * A preview, not the source: markdown markers out and whitespace collapsed so
+   * the list reads «یادداشت روزانه ۱ دی ۱۴۰۵ امروز …» instead of «# یادداشت … ##».
+   */
+  private plain(content: string): string {
+    return content
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s{0,3}>\s?/gm, '')
+      .replace(/^\s{0,3}[-*+]\s+/gm, '')
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')
+      .replace(/(\*|_)(.*?)\1/g, '$2')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   private snippet(content: string, q: string): string {
-    const idx = content.toLowerCase().indexOf(q.toLowerCase());
-    if (idx < 0) return content.slice(0, 160);
+    const text = this.plain(content);
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx < 0) return text.slice(0, 160);
     const start = Math.max(0, idx - 60);
-    return `${start > 0 ? '…' : ''}${content.slice(start, idx + q.length + 100)}…`;
+    return `${start > 0 ? '…' : ''}${text.slice(start, idx + q.length + 100)}…`;
+  }
+
+  /**
+   * The title a daily note carries: the account's own calendar for Persian
+   * («یادداشت روزانه ۱ دی ۱۴۰۵»), the ISO key otherwise. The note title is read
+   * by a person; «2026-12-22» beside a Jalali calendar was the last Gregorian
+   * date left on the screen.
+   */
+  private dailyTitle(dateKey: string, locale: string | null | undefined): string {
+    if ((locale ?? 'fa') === 'fa') {
+      try {
+        const [year, month, day] = dateKey.split('-').map(Number);
+        const label = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' }).format(
+          new Date(Date.UTC(year, month - 1, day, 12)),
+        );
+        return `یادداشت روزانه ${label}`;
+      } catch {
+        // A broken Intl must not fail a note; the ISO key is still a title.
+      }
+    }
+    return `یادداشت روزانه ${dateKey}`;
+  }
+
+  private async todayDailyTitle(userId: string): Promise<string> {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { locale: true, timezone: true } });
+    return this.dailyTitle(this.dateKeyIn(user?.timezone), user?.locale);
   }
 
   /** True only for real calendar dates in YYYY-MM-DD form (rejects 2026-02-31). */
@@ -474,16 +527,20 @@ export class NotesService {
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }
 
-  /** Today's date key in the user's timezone (users.timezone), not the server's UTC day. */
-  async todayKeyFor(userId: string): Promise<string> {
-    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
-    const timeZone = user?.timezone || 'UTC';
+  /** Today's date key in the given timezone, not the server's UTC day. */
+  private dateKeyIn(timeZone: string | null | undefined): string {
     try {
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
       const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
       return `${get('year')}-${get('month')}-${get('day')}`;
     } catch {
       return new Date().toISOString().slice(0, 10);
     }
+  }
+
+  /** Today's date key in the user's timezone (users.timezone). */
+  async todayKeyFor(userId: string): Promise<string> {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    return this.dateKeyIn(user?.timezone);
   }
 }

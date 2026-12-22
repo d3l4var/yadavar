@@ -45,6 +45,9 @@ export const agentKeys = {
       planFailed: 'اجرای پلن ناموفق بود.',
       planUndo: 'بازگردانی',
       reactMeta: '{{calls}} ابزار خوانده شد · {{iterations}} گام',
+      captureNote: 'ثبت در یادداشت',
+      noteCaptured: 'در یادداشت خصوصی ثبت شد.',
+      noteCaptureFailed: 'ثبت در یادداشت ناموفق بود.',
     },
   },
   en: {
@@ -85,6 +88,9 @@ export const agentKeys = {
       planFailed: 'The plan could not run.',
       planUndo: 'Undo',
       reactMeta: '{{calls}} tools read · {{iterations}} steps',
+      captureNote: 'Save as note',
+      noteCaptured: 'Saved as a private note.',
+      noteCaptureFailed: 'Could not save the note.',
     },
   },
   ar: {
@@ -125,6 +131,9 @@ export const agentKeys = {
       planFailed: 'تعذّر تنفيذ الخطة.',
       planUndo: 'إرجاع',
       reactMeta: '{{calls}} أداة قُرئت · {{iterations}} خطوة',
+      captureNote: 'حفظ في ملاحظة',
+      noteCaptured: 'حُفظ في ملاحظة خاصة.',
+      noteCaptureFailed: 'تعذّر حفظ الملاحظة.',
     },
   },
 };

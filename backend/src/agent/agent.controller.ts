@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Scopes } from '../common/auth/scopes.decorator';
 import { AppError } from '../common/http/app-error';
+import { NotesService } from '../notes/notes.service';
 import { AgentAskService } from './agent-ask.service';
 import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
@@ -41,6 +42,25 @@ const AskSchema = z.object({
         .optional(),
     })
     .optional(),
+  /**
+   * Converse — the client's recent turns (max 6). Used only to read the shape of
+   * this turn (`continuation`, `multi_request`, `companionship`); never stored,
+   * never sent to a provider.
+   */
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        text: z.string().trim().min(1).max(400),
+      }),
+    )
+    .max(6)
+    .optional(),
+});
+
+const CaptureNoteSchema = z.object({
+  message: z.string().trim().min(2).max(2000),
+  locale: z.enum(['fa', 'en']).optional(),
 });
 
 const ExplainSchema = z.object({
@@ -77,6 +97,7 @@ export class AgentController {
     private readonly llm: LlmGateService,
     private readonly explainer: ExplainService,
     private readonly breaker: BreakdownService,
+    private readonly notes: NotesService,
   ) {}
 
   /**
@@ -227,7 +248,30 @@ export class AgentController {
       throw AppError.validation('question must be between 2 and 500 characters');
     }
     const scopes = (user as { scopes?: string[] }).scopes ?? allScopes();
-    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale, parsed.data.context);
+    return this.asker.ask({ userId: user.userId, scopes }, parsed.data.question, parsed.data.locale, parsed.data.context, parsed.data.history);
+  }
+
+  /**
+   * Converse — "put this in a note", with the user's click.
+   *
+   * A companionship turn is a reply, not a command: nothing is written until the
+   * caller confirms by calling this. The note is PRIVATE (encrypted) like every
+   * journal, and the title comes from the first line as any note's does.
+   */
+  @Scopes('notes.write')
+  @Post('notes/capture')
+  @HttpCode(201)
+  async captureNote(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const parsed = CaptureNoteSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation('message must be between 2 and 2000 characters');
+    }
+    const note = await this.notes.create(user.userId, {
+      content: parsed.data.message,
+      privacy_level: 'PRIVATE',
+      template_type: 'JOURNAL',
+    });
+    return { id: note.id, title: note.title, privacy_level: note.privacy_level };
   }
 
   /** What this caller may use, filtered by the scopes they actually hold. */

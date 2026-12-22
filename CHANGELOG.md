@@ -102,7 +102,7 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 شمارش فراخوانی مسیرها) و فهرست دستهٔ دو پیشنهاد را می‌سنجد. ۲ تست تازه؛ Playwright ۱۲۹ در ۳۲ فایل.
 
 **اجرای زمان‌بندی‌شدهٔ پلن‌ها (A5.3/A5.4، PR #90).** دو تصمیم باز A5 بسته شد:
-(۳) قابلیت تازهٔ `BACKGROUND_EXECUTION` در `ai_capability` (migration 0024) به طرح‌های STANDARD و PREMIUM
+(۳) قابلیت تازهٔ `BACKGROUND_EXECUTION` در `ai_capability` (migration 0024؛ اعطا به طرح‌ها در 0025) به طرح‌های STANDARD و PREMIUM
 داده شد و `schedule` از `ModelResolverService.entitlementFor` می‌خواند؛ کاربر بدون ردیف `ai_entitlements`
 روی FREE است و ۴۰۳ `ENTITLEMENT_REQUIRED` می‌گیرد. (۴) «تأیید برای اجرا در زمان»: وضعیت `SCHEDULED` +
 ستون `scheduled_for`؛ `POST /agent/plans/:id/schedule` (پنجرهٔ ۱ دقیقه تا ۳۰ روز، کشیدن TTL تا بعد از زمان

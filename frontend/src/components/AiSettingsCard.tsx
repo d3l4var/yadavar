@@ -148,7 +148,12 @@ export default function AiSettingsCard() {
         server's own configuration, so it cannot drift from what the service does.
       */}
       <p
-        className={clsx('mt-1 text-[11px]', capabilities.data?.external.configured ? 'text-amber-700' : 'text-emerald-700')}
+        className={clsx(
+          'mt-1 text-[11px]',
+          capabilities.data?.external.configured
+            ? 'text-amber-700 dark:text-amber-300'
+            : 'text-emerald-700 dark:text-emerald-300',
+        )}
         data-testid="ai-external"
       >
         {capabilities.data?.external.configured

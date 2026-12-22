@@ -41,6 +41,13 @@ export class CalendarController {
     return this.calendar.summary(user.userId, q);
   }
 
+  /** Goals (هدف) — the period's all-day commitments, for the aggregate views. */
+  @Scopes('calendar.read')
+  @Get('goals')
+  goals(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {
+    return this.calendar.goals(user.userId, q);
+  }
+
   @Scopes('calendar.read')
   @Get('entries')
   entries(@CurrentUser() user: AuthUser, @Query() q: Record<string, string | undefined>) {

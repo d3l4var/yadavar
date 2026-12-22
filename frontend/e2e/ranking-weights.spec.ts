@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
  */
 
 test('the ranking card shows the active weights and where they come from', async ({ page }) => {
-  await page.goto('/ai');
+  await page.goto('/settings');
 
   const card = page.getByTestId('ranking-weights');
   await expect(card).toBeVisible({ timeout: 20_000 });

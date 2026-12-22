@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
 import { RelationsPanel } from '../components/RelationsPanel';
+import { DailyReviewPanel } from '../components/review/DailyReviewPanel';
 import {
+  CalendarCheck,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -97,6 +99,9 @@ export default function Tasks() {
   const [selecting, setSelecting] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<TaskStatus | ''>('');
   const [createOpen, setCreateOpen] = useState(searchParams.get('new') === '1');
+  // The end-of-day review is a panel of this page now, opened on demand: the
+  // list is the daily surface, the review is the closing ritual.
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('task'));
   const [edit, setEdit] = useState<TaskEdit | null>(null);
   const [stepTitle, setStepTitle] = useState('');
@@ -396,9 +401,20 @@ export default function Tasks() {
         title={t('tasks.title')}
         subtitle={t('tasks.subtitle')}
         actions={
-          <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
-            <Plus size={16} /> {t('tasks.newTask')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className={clsx('btn-ghost', reviewOpen && 'bg-primary-50 text-primary-700')}
+              onClick={() => setReviewOpen((current) => !current)}
+              aria-expanded={reviewOpen}
+              data-testid="review-toggle"
+              type="button"
+            >
+              <CalendarCheck size={16} /> {t('tasks.openReview')}
+            </button>
+            <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
+              <Plus size={16} /> {t('tasks.newTask')}
+            </button>
+          </div>
         }
       />
 
@@ -465,6 +481,12 @@ export default function Tasks() {
           </button>
         )}
       </div>
+
+      {reviewOpen && (
+        <div className="mb-4">
+          <DailyReviewPanel />
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* `min-w-0` on the grid children: a grid item defaults to min-width:auto,

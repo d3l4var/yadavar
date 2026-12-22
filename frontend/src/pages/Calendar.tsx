@@ -10,6 +10,7 @@ import {
   List,
   ListTodo,
   Plus,
+  Sparkles,
   StickyNote,
   Sun,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
 } from '../components/ui';
 import EntryFields, { type EntryDraft } from '../components/EntryFields';
 import EntryDetailPanel from '../components/EntryDetailPanel';
+import { PlanningDrawer } from '../components/planning/PlanningDrawer';
 import { FIVE_NEUTRAL_COLORS, UNLABELED_COLOR } from '../lib/palette';
 import { chipTint, labelColor } from '../lib/color';
 import { intlLocale } from '../i18n';
@@ -47,6 +49,7 @@ import {
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
+import type { CalendarGoal } from '../components/goals/GoalSection';
 
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
@@ -127,6 +130,9 @@ export default function CalendarPage() {
   // The block drawer: the week stays behind it, so reading a block no longer
   // throws the calendar away.
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Planning opens over the calendar: its change sets move the very blocks the
+  // user is looking at, so the preview belongs here, not on another page.
+  const [planningOpen, setPlanningOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rangeStart = view === 'week' ? startOfWeek(anchor) : startOfDay(anchor);
@@ -142,6 +148,16 @@ export default function CalendarPage() {
     queryFn: () =>
       get<CalendarSummary>(
         `/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
+      ),
+    enabled: isAggregate,
+  });
+  // هدف — what the period is *for*. The same anchor/calendar system as the
+  // summary, so the goal section answers the grid's question, not another one.
+  const goals = useQuery({
+    queryKey: ['calendar-goals', view, anchor.toISOString().slice(0, 10), calendarSystem],
+    queryFn: () =>
+      get<{ view: string; label: string; goals: CalendarGoal[] }>(
+        `/calendar/goals?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
       ),
     enabled: isAggregate,
   });
@@ -345,6 +361,16 @@ export default function CalendarPage() {
             <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label={t('calendar.next')} data-testid="cal-next" type="button">
               <ChevronLeft size={18} />
             </button>
+            <button
+              className={clsx('btn-ghost', planningOpen && 'bg-primary-50 text-primary-700')}
+              onClick={() => setPlanningOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={planningOpen}
+              data-testid="cal-planning-toggle"
+              type="button"
+            >
+              <Sparkles size={16} /> {t('calendar.planning')}
+            </button>
             <button className="btn-primary" onClick={() => openCreate()} type="button">
               <Plus size={16} /> {t('calendar.block')}
             </button>
@@ -382,6 +408,7 @@ export default function CalendarPage() {
           view === 'month' ? (
             <MonthView
               summary={summary.data}
+              goals={goals.data?.goals ?? []}
               onPickDay={(iso) => {
                 setAnchor(new Date(iso));
                 setView('day');
@@ -390,6 +417,7 @@ export default function CalendarPage() {
           ) : view === 'season' ? (
             <SeasonView
               summary={summary.data}
+              goals={goals.data?.goals ?? []}
               onPickMonth={(iso) => {
                 setAnchor(new Date(iso));
                 setView('month');
@@ -398,6 +426,7 @@ export default function CalendarPage() {
           ) : (
             <YearView
               summary={summary.data}
+              goals={goals.data?.goals ?? []}
               onPickMonth={(iso) => {
                 setAnchor(new Date(iso));
                 setView('month');
@@ -592,6 +621,8 @@ export default function CalendarPage() {
       </Modal>
 
       {detailId && <EntryDetailPanel id={detailId} onClose={() => setDetailId(null)} />}
+
+      <PlanningDrawer open={planningOpen} onClose={() => setPlanningOpen(false)} />
     </div>
   );
 }

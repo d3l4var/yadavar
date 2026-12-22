@@ -189,7 +189,7 @@ test('every main route renders without console errors', async ({ page }) => {
     if (response.status() === 429) throttled.push(`${response.request().method()} ${response.url()}`);
   });
 
-  for (const route of ['/today', '/calendar', '/tasks', '/notes', '/events', '/labels', '/planning', '/settings']) {
+  for (const route of ['/today', '/calendar', '/tasks', '/notes', '/events', '/labels', '/settings']) {
     await page.goto(route);
     await expect(page.locator('main')).toBeVisible({ timeout: 10_000 });
   }

@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
  * This is the regression net for the seasonal palettes: when a palette or a
  * component changes, an unreadable pair shows up here instead of in review.
  */
-const ROUTES = ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/planning', '/settings'];
+const ROUTES = ['/', '/tasks', '/notes', '/calendar', '/events', '/labels', '/settings'];
 
 // 8 routes x 2 themes, each walking every text node in the DOM. That is minutes of
 // work on a loaded machine, and the default 45s budget turned a slow test into a

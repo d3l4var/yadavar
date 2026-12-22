@@ -142,4 +142,59 @@ describe('CalendarService', () => {
       expect(where.deleted_at).toBeNull();
     });
   });
+  describe('goals', () => {
+    const goalRow = (over: Record<string, unknown> = {}) => ({
+      id: ENTRY,
+      title: 'هفتهٔ امتحان',
+      description: null,
+      entry_type: 'FIXED_COMMITMENT',
+      start_at: new Date('2026-12-01T00:00:00Z'),
+      end_at: new Date('2026-12-06T23:59:59Z'),
+      ...over,
+    });
+
+    it('returns the period all-day entries with their label chips', async () => {
+      prisma.calendar_entries.findMany.mockResolvedValue([goalRow()]);
+      labels.labelsFor.mockResolvedValue(new Map([[ENTRY, [{ id: 'l1', name: 'تحصیل', color: '#C0392B' }]]]));
+
+      const result = await service.goals(USER, { view: 'month', anchor: '2026-12-15' });
+
+      expect(result.view).toBe('month');
+      expect(result.label).toBe('2026-12');
+      expect(result.goals).toHaveLength(1);
+      expect(result.goals[0].title).toBe('هفتهٔ امتحان');
+      expect(result.goals[0].labels).toHaveLength(1);
+      // No tasks attached: progress is honestly null, not a fake zero.
+      expect(result.goals[0].tasks).toBeNull();
+      const where = prisma.calendar_entries.findMany.mock.calls[0][0].where;
+      expect(where.all_day).toBe(true);
+      expect(where.calendars).toEqual({ user_id: USER });
+    });
+
+    it('counts completed tasks scheduled into the goal block', async () => {
+      prisma.calendar_entries.findMany.mockResolvedValue([goalRow()]);
+      prisma.tasks.findMany.mockResolvedValue([
+        { scheduled_slot_id: ENTRY, status: 'COMPLETED' },
+        { scheduled_slot_id: ENTRY, status: 'READY' },
+      ]);
+
+      const result = await service.goals(USER, { view: 'month', anchor: '2026-12-15' });
+
+      expect(result.goals[0].tasks).toEqual({ total: 2, completed: 1 });
+    });
+
+    it('rejects an unknown view', async () => {
+      await expect(service.goals(USER, { view: 'decade' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    });
+
+    it('resolves the Persian year the same way summary does', async () => {
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+      labels.labelsFor.mockResolvedValue(new Map());
+
+      const result = await service.goals(USER, { view: 'year', anchor: '2026-03-21', calendar: 'persian' });
+
+      expect(result.label).toBe('1405');
+      expect(result.goals).toEqual([]);
+    });
+  });
 });

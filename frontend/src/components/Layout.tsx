@@ -3,7 +3,6 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Brain,
-  CalendarCheck,
   CalendarDays,
   CheckSquare,
   FileText,
@@ -14,7 +13,6 @@ import {
   Tag,
   Ticket,
   Zap,
-  Bot,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuth } from '../store/auth';
@@ -32,9 +30,6 @@ const NAV = [
   { to: '/notes', labelKey: 'nav.notes', icon: FileText },
   { to: '/events', labelKey: 'nav.events', icon: Ticket },
   { to: '/labels', labelKey: 'nav.labels', icon: Tag },
-  { to: '/planning', labelKey: 'nav.planning', icon: Sparkles },
-  { to: '/review', labelKey: 'nav.review', icon: CalendarCheck },
-  { to: '/ai', labelKey: 'nav.ai', icon: Bot },
   { to: '/settings', labelKey: 'nav.settings', icon: Settings },
 ];
 

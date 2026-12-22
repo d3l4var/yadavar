@@ -139,25 +139,25 @@ test('a day with an all-day plan keeps a coloured border, and every day opens th
   }
 });
 
-test('the AI page is a workbench, and Settings does not duplicate it', async ({ page }) => {
-  await page.goto('/ai');
+test('AI lives in Settings: workbench, consent and trail are on the settings page, and /ai is gone', async ({ page }) => {
+  // The standalone AI page folded into Settings — its controls are settings, and
+  // the assistant floats on every page. /ai now redirects home.
+  await page.goto('/settings');
 
   await expect(page.getByRole('heading', { name: /هوش مصنوعی/ }).first()).toBeVisible({ timeout: 15_000 });
-  // The consent switch lives here, not only in Settings.
+  // The consent switch lives here now, and it is the only home it has.
   await expect(page.getByTestId('ai-settings')).toBeVisible();
   // What it does, in the user's words.
   await expect(page.getByText(/خلاصهٔ یادداشت/)).toBeVisible();
   // And the trail of what it has actually seen.
   await expect(page.getByTestId('audit-log-panel')).toBeVisible({ timeout: 15_000 });
 
-  // Settings points here instead of holding a second copy.
-  await page.goto('/settings');
-  await expect(page.getByTestId('ai-settings')).toHaveCount(0);
-  await expect(page.getByTestId('audit-log-panel')).toHaveCount(0);
-  await expect(page.getByTestId('settings-ai-link')).toBeVisible();
+  // The old route is gone: it redirects home instead of rendering a page.
+  await page.goto('/ai');
+  await expect(page).not.toHaveURL(/\/ai$/);
 });
 
-test('the workbench runs an analysis from the AI page', async ({ page, request }) => {
+test('the workbench runs an analysis from Settings', async ({ page, request }) => {
   // Consent defaults to off, and CI seeds a fresh demo account — the picker only
   // exists once analysis is allowed. Turn it on for this test and put it back.
   const auth = await demoAuth(request);
@@ -165,7 +165,7 @@ test('the workbench runs an analysis from the AI page', async ({ page, request }
   await request.patch(`${API}/ai/settings`, { headers: auth, data: { enabled: true } });
 
   try {
-    await page.goto('/ai');
+    await page.goto('/settings');
     await expect(page.getByTestId('ai-workbench')).toBeVisible({ timeout: 15_000 });
 
     const select = page.getByTestId('ai-note-select');
@@ -192,12 +192,13 @@ test('the workbench runs an analysis from the AI page', async ({ page, request }
   }
 });
 
-test('the AI page is reachable from the navigation', async ({ page }) => {
+test('the assistant is reachable from the navigation, and the settings hold its switches', async ({ page }) => {
   await page.goto('/');
-  const link = page.getByRole('link', { name: /هوش مصنوعی/ }).first();
-  await expect(link).toBeVisible({ timeout: 15_000 });
-  await link.click();
-  await expect(page).toHaveURL(/\/ai$/);
+  // The floating assistant is the AI door the nav offers now.
+  await expect(page.getByTestId('agent-open')).toBeVisible({ timeout: 15_000 });
+  // The settings page holds the switches, not a nav item.
+  await page.goto('/settings');
+  await expect(page.getByTestId('ai-settings')).toBeVisible({ timeout: 15_000 });
 });
 
 test('a plain day is hoverable and the whole cell opens it', async ({ page }) => {

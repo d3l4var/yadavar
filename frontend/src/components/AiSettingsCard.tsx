@@ -1,10 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EyeOff, ShieldCheck, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
-import { errorMessage, get, patch, post } from '../lib/api';
+import { del, errorMessage, get, patch, post, put, qs } from '../lib/api';
 import { useToast } from './ui';
+
+/**
+ * BYOK — the caller's own AI provider as the server describes it.
+ * `source: 'user'` is their row, `'server'` the deployment key, `'none'` neither.
+ * The key itself never arrives here; only its last four characters.
+ */
+interface ProviderView {
+  source: 'user' | 'server' | 'none';
+  base_url?: string;
+  model?: string;
+  key_hint?: string;
+  verified_at?: string;
+  server_configured?: boolean;
+}
 
 /**
  * P2.6 consent, P3.3 the switches underneath it, and A3.1 the proactive
@@ -136,6 +150,72 @@ export default function AiSettingsCard() {
   const enabled = pending ?? settings.data?.enabled ?? false;
   const proactive = proactivePending ?? settings.data?.proactive ?? false;
   const converseOn = conversePending ?? converse.data?.enabled ?? false;
+
+  // --- BYOK: the user's own provider -----------------------------------------
+  const provider = useQuery({
+    queryKey: ['ai-provider'],
+    queryFn: () => get<ProviderView>('/ai/provider'),
+  });
+  const [providerUrl, setProviderUrl] = useState('');
+  const [providerKey, setProviderKey] = useState('');
+  const [providerModel, setProviderModel] = useState('');
+  const [providerModelOptions, setProviderModelOptions] = useState<string[]>([]);
+  const [providerError, setProviderError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (provider.data?.source === 'user' && provider.data.base_url && !providerUrl) {
+      setProviderUrl(provider.data.base_url);
+    }
+    if (provider.data?.source === 'user' && provider.data.model && !providerModel) {
+      setProviderModel(provider.data.model);
+    }
+  }, [provider.data, providerUrl, providerModel]);
+
+  const modelsMutation = useMutation({
+    mutationFn: () =>
+      get<{ models: string[] }>(
+        `/ai/provider/models${qs({ base_url: providerUrl.trim(), api_key: providerKey.trim() })}`,
+      ),
+    onSuccess: (result) => {
+      setProviderModelOptions(result.models);
+      setProviderError(null);
+      if (!result.models.includes(providerModel)) setProviderModel(result.models[0] ?? '');
+      notify(t('ai.providerModelsFound', { count: result.models.length }), 'success');
+    },
+    onError: (error) => {
+      setProviderModelOptions([]);
+      setProviderError(errorMessage(error));
+    },
+  });
+
+  const saveProvider = useMutation({
+    mutationFn: () =>
+      put<ProviderView>('/ai/provider', {
+        base_url: providerUrl.trim(),
+        api_key: providerKey.trim() || undefined,
+        model: providerModel,
+      }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['ai-provider'], result);
+      setProviderKey('');
+      setProviderError(null);
+      notify(t('ai.providerSaved'), 'success');
+    },
+    onError: (error) => setProviderError(errorMessage(error)),
+  });
+
+  const removeProvider = useMutation({
+    mutationFn: () => del<ProviderView>('/ai/provider'),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['ai-provider'], result);
+      setProviderModelOptions([]);
+      setProviderError(null);
+      notify(t('ai.providerRemoved'), 'success');
+    },
+    onError: (error) => setProviderError(errorMessage(error)),
+  });
+
+  const providerSource = provider.data?.source ?? 'none';
   const modules = settings.data?.modules;
   const stats = dashboard.data;
 
@@ -287,6 +367,98 @@ export default function AiSettingsCard() {
           {t('ai.converseConsent')}
         </label>
         {!enabled && <p className="mt-2 text-[10px] text-ink-500">{t('ai.converseNeedsAi')}</p>}
+      </fieldset>
+
+      <fieldset className="mt-4 rounded-xl border border-ink-200 p-3" data-testid="ai-provider-form">
+        <legend className="px-1 text-xs text-ink-600">{t('ai.providerTitle')}</legend>
+        <p className="mb-2 text-[10px] leading-4 text-ink-500">{t('ai.providerHint')}</p>
+        <p className="mb-2 text-[11px] text-ink-600" data-testid="ai-provider-source">
+          {providerSource === 'user'
+            ? t('ai.providerSourceUser', { hint: provider.data?.key_hint ?? '', model: provider.data?.model ?? '' })
+            : providerSource === 'server'
+              ? t('ai.providerSourceServer')
+              : t('ai.providerSourceNone')}
+        </p>
+        <div className="grid gap-2">
+          <label className="text-[10px] text-ink-500" htmlFor="provider-url">
+            {t('ai.providerUrlLabel')}
+          </label>
+          <input
+            id="provider-url"
+            data-testid="provider-url"
+            className="input text-xs"
+            dir="ltr"
+            placeholder="https://api.openrouter.ai/api/v1"
+            value={providerUrl}
+            onChange={(event) => setProviderUrl(event.target.value)}
+          />
+          <label className="text-[10px] text-ink-500" htmlFor="provider-key">
+            {t('ai.providerKeyLabel')}
+          </label>
+          <input
+            id="provider-key"
+            data-testid="provider-key"
+            className="input text-xs"
+            dir="ltr"
+            type="password"
+            autoComplete="off"
+            placeholder={providerSource === 'user' ? t('ai.providerKeyKeep') : 'sk-...'}
+            value={providerKey}
+            onChange={(event) => setProviderKey(event.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn-ghost px-3 py-1 text-xs"
+              data-testid="provider-models-button"
+              disabled={!providerUrl.trim() || !providerKey.trim() || modelsMutation.isPending}
+              onClick={() => modelsMutation.mutate()}
+            >
+              {t('ai.providerFetchModels')}
+            </button>
+            {providerModelOptions.length > 0 && (
+              <select
+                data-testid="provider-model"
+                className="input text-xs"
+                dir="ltr"
+                value={providerModel}
+                onChange={(event) => setProviderModel(event.target.value)}
+              >
+                <option value="">{t('ai.providerModelPlaceholder')}</option>
+                {providerModelOptions.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-primary px-3 py-1 text-xs"
+              data-testid="provider-save"
+              disabled={!providerUrl.trim() || !providerModel || saveProvider.isPending}
+              onClick={() => saveProvider.mutate()}
+            >
+              {t('ai.providerSave')}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost px-3 py-1 text-xs"
+              data-testid="provider-remove"
+              disabled={providerSource !== 'user' || removeProvider.isPending}
+              onClick={() => removeProvider.mutate()}
+            >
+              {t('ai.providerRemove')}
+            </button>
+          </div>
+          {providerError && (
+            <p className="text-[10px] text-red-600" data-testid="provider-error">
+              {providerError}
+            </p>
+          )}
+        </div>
       </fieldset>
 
       {stats && (

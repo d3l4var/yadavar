@@ -332,6 +332,55 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
+  test('cancelling an event releases its calendar block and refuses rescheduling', async ({ page, request }) => {
+    const start = new Date(Date.now() + 7 * 86_400_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد لغو ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+    const attached = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(attached.ok(), await attached.text()).toBeTruthy();
+    const entryId = (await attached.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('event-cancel').click();
+
+    // The drawer turns read-only for the event, and the slot is handed back.
+    await expect(page.getByTestId('event-cancel')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId('event-confirm')).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+        return (await fetched.json()).data.calendar_entry_id;
+      })
+      .toBeNull();
+
+    const gone = await request.get(`${API}/calendar/entries/${entryId}`, { headers: auth(session) });
+    expect(gone.status()).toBe(404);
+    const again = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(again.status()).toBe(400);
+
+    // Back on the board the event stays visible, struck through.
+    await page.goto('/events');
+    const card = page.getByTestId(`event-card-${id}`);
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.line-through')).toBeVisible();
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

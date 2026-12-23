@@ -41,7 +41,7 @@ test.describe('OAuth client registration', () => {
   });
 
   test('an app can be registered, its secret shown once, and then deleted', async ({ page, request }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=integrations');
     const section = page.getByTestId('oauth-clients-settings');
     await expect(section).toBeVisible();
     await expect(page.getByTestId('oauth-client-list')).toContainText('هنوز اپی ثبت نشده است.');

@@ -167,7 +167,7 @@ export default function Today() {
           )}
         </section>
 
-        <section className="card p-5">
+        <section className="card p-5" data-testid="today-plan">
           <div className="mb-3 flex items-center gap-2">
             <Sun size={17} className="text-amber-500" />
             <h2 className="section-title">{t('today.todayPlan')}</h2>
@@ -178,15 +178,30 @@ export default function Today() {
             <ErrorState message={errorMessage(entries.error)} onRetry={() => void entries.refetch()} />
           ) : entryList.length ? (
             <ul className="space-y-2">
-              {entryList.map((entry) => (
-                <li key={entry.id} className="flex items-center gap-3 rounded-xl border border-ink-100 p-2.5">
-                  <span className="w-14 shrink-0 text-xs font-medium text-ink-500" dir="ltr">
-                    {fmtTime(entry.start_at)}
-                  </span>
-                  <span className="flex-1 truncate text-sm">{entry.title}</span>
-                  <Badge tone={ENTRY_TONES[entry.entry_type]}>{entryLabel(entry.entry_type)}</Badge>
-                </li>
-              ))}
+              {entryList.map((entry) => {
+                // An all-day block has no clock time, and a block that started
+                // yesterday only continues today — showing 00:00 or the start
+                // time alone reads as if the block began this morning.
+                const continued = new Date(entry.start_at).getTime() < startOfDay(now).getTime();
+                return (
+                  <li
+                    key={entry.id}
+                    className="flex items-center gap-3 rounded-xl border border-ink-100 p-2.5"
+                    data-testid={`today-row-${entry.id}`}
+                  >
+                    <span className="w-16 shrink-0 text-xs font-medium text-ink-500" dir={entry.all_day ? undefined : 'ltr'}>
+                      {entry.all_day ? t('calendar.allDay') : fmtTime(entry.start_at)}
+                    </span>
+                    <span className="flex-1 truncate text-sm">{entry.title}</span>
+                    {continued && (
+                      <Badge tone="ink">
+                        {t('today.continued')}
+                      </Badge>
+                    )}
+                    <Badge tone={ENTRY_TONES[entry.entry_type]}>{entryLabel(entry.entry_type)}</Badge>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <EmptyState

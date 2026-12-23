@@ -70,6 +70,7 @@ const ar = {
   },
   today: {
     title: 'اليوم',
+    continued: 'مستمر',
     addToCalendar: 'إضافة إلى التقويم',
     freeTime: 'الوقت الحر اليوم',
     hourUnit: 'ساعة',

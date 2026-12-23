@@ -393,6 +393,8 @@ export function extractActivity(text: string, options: ExtractOptions): Activity
   if (kind === 'note') {
     title = title.replace(/^(?:یادداشت کن|یادداشت|بنویس|ثبت کن|note|jot|write down)\s*[:،\-–]?\s*/i, '').trim();
   }
+  // "at 9am meeting with Sara": the clock phrase took its preposition with it.
+  title = title.replace(/^(?:at|in|on)\s+/i, '').replace(/\s+([،.,؛:!?])/g, '$1').trim();
   if (!title) title = original.replace(FILLER_PREFIX, '').trim();
   title = title.slice(0, 120);
 

@@ -3154,6 +3154,15 @@ describe('Yadavar API (e2e)', () => {
       expect(draft).toBeTruthy();
       expect(draft.missing).toEqual(['activity']);
 
+      // A pending draft must not hijack an unrelated question sent with it.
+      const query = await request(http)
+        .post('/api/v1/agent/ask')
+        .set(auth())
+        .send({ question: 'کارهای امروز را نشان بده', locale: 'fa', utc_offset_minutes: 210, activity_draft: draft })
+        .expect(201);
+      expect(query.body.data.intent).not.toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT)$/);
+      expect(query.body.data.activity_draft ?? null).toBeNull();
+
       const second = await request(http)
         .post('/api/v1/agent/ask')
         .set(auth())

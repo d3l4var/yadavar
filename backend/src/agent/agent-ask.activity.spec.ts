@@ -161,4 +161,49 @@ describe('activity details through /agent/ask', () => {
     expect(result.intent).not.toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT|CREATE_NOTE)$/);
     expect(proposed).toHaveLength(0);
   });
+
+  it('a pending draft does not hijack the next turn when it is a real question', async () => {
+    const { service, proposed } = harness();
+    const first = await ask(service, 'فردا ساعت ۹ صبح قرص بخورم');
+    const draft = first.activity_draft as ActivityShape;
+    expect(draft).toBeTruthy();
+
+    const query = await ask(service, 'کارهای امروز را نشان بده', draft);
+
+    // The planner read it as a query: the draft is neither merged nor echoed back.
+    expect(query.intent).not.toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT|CREATE_NOTE)$/);
+    expect(query.activity_draft ?? null).toBeNull();
+    expect(proposed).toHaveLength(0);
+  });
+
+  it('a draft with an unreadable when is sanitised instead of producing a bad proposal', async () => {
+    const { service, proposed } = harness();
+    const draft = {
+      kind: 'event' as const,
+      title: 'جلسه با علی',
+      activity: 'meeting' as const,
+      when: { start: 'not-a-date', end: 'also-not', all_day: false, date: 'x' },
+      where: 'دفتر',
+      duration_minutes: null,
+      missing: [] as ActivityShape['missing'],
+    };
+
+    const result = await ask(service, 'فردا ساعت ۵ عصر', draft);
+
+    // The bad time was dropped, the answer supplies a valid one.
+    expect(result.activity).toMatchObject({ kind: 'event', where: 'دفتر' });
+    expect(proposed[0].tool).toBe('events.create');
+    expect(new Date(String(proposed[0].input.start_at)).toString()).not.toBe('Invalid Date');
+  });
+
+  it('answers an English line in English', async () => {
+    const { service } = harness();
+    const result = await service.ask(user, 'tomorrow at 9am meeting with Sara at the office', 'en', undefined, undefined, {
+      utcOffsetMinutes: 210,
+    });
+
+    expect(result.intent).toMatch(/^(ACTIVITY|PROPOSE_TASK|CREATE_EVENT)$/);
+    expect(result.answer).toContain('Work: meeting with Sara');
+    expect(result.answer).toContain('The details are complete');
+  });
 });

@@ -21,6 +21,8 @@ interface TokenPayload {
 }
 
 const REFRESH_PREFIX = 'yadavar:refresh:';
+/** When the account last changed its password (epoch seconds) — old refresh tokens end cleanly. */
+const PWD_CHANGED_PREFIX = 'yadavar:pwdchanged:';
 const LOGIN_FAIL_PREFIX = 'yadavar:loginfail:';
 /** Progressive lockout after 5 consecutive failures (Security Architecture §5). */
 const LOCKOUT_DELAYS_MS = [1_000, 2_000, 5_000, 15_000];
@@ -178,8 +180,15 @@ export class AuthService {
     // GETDEL is atomic: exactly one concurrent request can consume the token.
     const consumed = await this.redis.takeOnce(key);
     if (!consumed) {
-      // A validly signed token that is no longer stored means it was already
-      // rotated — treat it as theft and revoke every session for that user.
+      // A validly signed token that is no longer stored was either rotated away
+      // (theft) or revoked by a password change. A password change is not theft:
+      // a device still holding its old refresh token must not sign out the device
+      // that just changed the password, so tokens issued before the change end
+      // with a plain 401 and no alarm. Anything newer is a reused token.
+      const changedAt = await this.redis.get(`${PWD_CHANGED_PREFIX}${payload.sub}`);
+      if (changedAt !== null && (payload.iat ?? 0) <= Number(changedAt)) {
+        throw new UnauthorizedException('Session ended by a password change');
+      }
       await this.redis.deleteByPattern(`${REFRESH_PREFIX}${payload.sub}:*`).catch(() => 0);
       throw new UnauthorizedException('Refresh token already used; all sessions revoked');
     }
@@ -187,6 +196,37 @@ export class AuthService {
     const user = await this.prisma.users.findUnique({ where: { id: payload.sub } });
     if (!user || user.deleted_at) throw new UnauthorizedException('User not found');
     return this.issueTokens(user);
+  }
+
+  /**
+   * Change the password of the signed-in account.
+   *
+   * The current password is verified with the same Argon2id hash as login; a
+   * wrong current password is a validation error with a machine reason so the
+   * client can say «رمز فعلی درست نیست» in the account's language. On success
+   * every refresh session is revoked (tokens live in Redis under
+   * `yadavar:refresh:<userId>:<jti>`) and a fresh token pair is issued so the
+   * device that changed the password stays signed in while other sessions die.
+   * The change is stamped under `yadavar:pwdchanged:<userId>` so an old token
+   * coming back later gets a clean 401 instead of tripping the reuse alarm.
+   */
+  async changePassword(userId: string, current: string, next: string) {
+    const user = await this.prisma.users.findUnique({ where: { id: userId } });
+    if (!user || user.deleted_at) throw AppError.notFound('User', userId);
+    const ok = await argon2.verify(user.password_hash, current).catch(() => false);
+    if (!ok) {
+      throw AppError.validation('current password is incorrect', { reason: 'INVALID_CURRENT_PASSWORD' });
+    }
+    if (current === next) {
+      throw AppError.validation('new password must differ from the current one', { reason: 'SAME_PASSWORD' });
+    }
+    const password_hash = await argon2.hash(next, { type: argon2.argon2id });
+    await this.prisma.users.update({ where: { id: user.id }, data: { password_hash } });
+    await this.redis.deleteByPattern(`${REFRESH_PREFIX}${user.id}:*`).catch(() => 0);
+    // Stamped so an old refresh token that shows up later is treated as «ended by a
+    // password change» rather than as a stolen token — see refresh().
+    await this.redis.setEx(`${PWD_CHANGED_PREFIX}${user.id}`, String(Math.floor(Date.now() / 1000)), this.refreshTtl);
+    return { user: this.publicUser(user), ...(await this.issueTokens(user)) };
   }
 
   async logout(userId: string, refreshToken?: string) {

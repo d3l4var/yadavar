@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { CalendarClock, LogOut, Palette, Plug, Sparkles, User as UserIcon } from 'lucide-react';
+import { CalendarClock, KeyRound, LogOut, Palette, Plug, Sparkles, User as UserIcon } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
-import { API_BASE, errorMessage, get, patch, signOut } from '../lib/api';
+import { API_BASE, ApiError, errorMessage, get, patch, post, signOut } from '../lib/api';
 import { ErrorState, Field, LoadingBlock, PageHeader, useToast } from '../components/ui';
 import AppearanceSettings from '../components/AppearanceSettings';
 import LanguageSettings from '../components/LanguageSettings';
@@ -49,7 +49,7 @@ export default function Settings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
-  const { user, setUser } = useAuth();
+  const { user, setUser, setSession } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('tab');
@@ -81,6 +81,30 @@ export default function Settings() {
       notify(t('settings.savedToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // Changing the password revokes every refresh session and returns a fresh token
+  // pair for this device; the store is updated so the current tab stays signed in.
+  const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
+  const passwordReady =
+    password.current.length > 0 && password.next.length >= 8 && password.next === password.confirm;
+  const changePassword = useMutation({
+    mutationFn: () =>
+      post<{ user: User; access_token: string; refresh_token: string }>('/auth/change-password', {
+        current_password: password.current,
+        new_password: password.next,
+      }),
+    onSuccess: (result) => {
+      setSession(result.access_token, result.refresh_token, result.user ?? user ?? null);
+      setPassword({ current: '', next: '', confirm: '' });
+      notify(t('settings.passwordChanged'), 'success');
+    },
+    onError: (error) => {
+      const reason = error instanceof ApiError ? (error.details as { reason?: string } | undefined)?.reason : undefined;
+      if (reason === 'INVALID_CURRENT_PASSWORD') notify(t('settings.wrongPassword'), 'error');
+      else if (reason === 'SAME_PASSWORD') notify(t('settings.samePassword'), 'error');
+      else notify(errorMessage(error), 'error');
+    },
   });
 
   // Tell the server, then leave. `signOut` clears local state even if the request
@@ -122,7 +146,8 @@ export default function Settings() {
 
       {tab === 'account' && (
         <div role="tabpanel" id="settings-panel-account" aria-labelledby="settings-tab-account" data-testid="settings-panel-account">
-          <section className="card max-w-2xl p-5">
+          <div className="max-w-2xl space-y-4">
+          <section className="card p-5">
             <h2 className="mb-3 section-title">{t('settings.profile')}</h2>
             {me.isLoading ? (
               <LoadingBlock />
@@ -166,6 +191,73 @@ export default function Settings() {
               </div>
             )}
           </section>
+
+          <section className="card p-5" data-testid="password-card">
+            <h2 className="mb-1 section-title">
+              <KeyRound size={15} className="inline-block align-text-bottom" aria-hidden /> {t('settings.passwordTitle')}
+            </h2>
+            <p className="mb-3 text-[11px] leading-5 text-ink-500">{t('settings.passwordHint')}</p>
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (passwordReady) changePassword.mutate();
+              }}
+            >
+              <Field label={t('settings.currentPassword')}>
+                <input
+                  className="input"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="current-password"
+                  data-testid="password-current"
+                  value={password.current}
+                  onChange={(event) => setPassword({ ...password, current: event.target.value })}
+                />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={t('settings.newPassword')} hint={t('settings.passwordMin')}>
+                  <input
+                    className="input"
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    data-testid="password-new"
+                    value={password.next}
+                    onChange={(event) => setPassword({ ...password, next: event.target.value })}
+                  />
+                </Field>
+                <Field label={t('settings.confirmPassword')}>
+                  <input
+                    className="input"
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    data-testid="password-confirm"
+                    value={password.confirm}
+                    onChange={(event) => setPassword({ ...password, confirm: event.target.value })}
+                  />
+                </Field>
+              </div>
+              {password.next.length > 0 && password.next.length < 8 && (
+                <p className="text-[11px] text-red-600" role="alert" data-testid="password-too-short">
+                  {t('settings.passwordMin')}
+                </p>
+              )}
+              {password.confirm.length > 0 && password.confirm !== password.next && (
+                <p className="text-[11px] text-red-600" role="alert" data-testid="password-mismatch">
+                  {t('settings.passwordMismatch')}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="btn-primary" type="submit" data-testid="password-save" disabled={!passwordReady || changePassword.isPending}>
+                  {t('settings.passwordSave')}
+                </button>
+                <span className="text-[11px] leading-5 text-ink-400">{t('settings.passwordOtherSessions')}</span>
+              </div>
+            </form>
+          </section>
+          </div>
         </div>
       )}
 

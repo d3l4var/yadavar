@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import type { z } from 'zod';
 import { AuthService } from './auth.service';
-import { LoginSchema, RefreshSchema, RegisterSchema } from './auth.schemas';
+import { ChangePasswordSchema, LoginSchema, RefreshSchema, RegisterSchema } from './auth.schemas';
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { Public } from '../common/auth/public.decorator';
@@ -35,6 +35,15 @@ export class AuthController {
   @Post('refresh')
   async refresh(@Body(new ZodValidationPipe(RefreshSchema)) body: { refresh_token: string }) {
     return this.auth.refresh(body.refresh_token);
+  }
+
+  @HttpCode(200)
+  @Post('change-password')
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ChangePasswordSchema)) body: z.infer<typeof ChangePasswordSchema>,
+  ) {
+    return this.auth.changePassword(user.userId, body.current_password, body.new_password);
   }
 
   @HttpCode(200)

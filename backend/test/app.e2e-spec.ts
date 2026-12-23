@@ -3307,4 +3307,68 @@ describe('Yadavar API (e2e)', () => {
         .expect(404);
     });
   });
+
+
+  describe('Change password (e2e)', () => {
+    const cpEmail = `chpw-${Date.now()}@yadavar.test`;
+    let cpToken = '';
+    let firstRefresh = '';
+
+    it('registers a fresh account', async () => {
+      const res = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: cpEmail, password: 'OldPassw0rd!123' })
+        .expect(201);
+      cpToken = res.body.data.access_token;
+      firstRefresh = res.body.data.refresh_token;
+    });
+
+    it('refuses a wrong current password and an unchanged password', async () => {
+      const wrong = await request(http)
+        .post('/api/v1/auth/change-password')
+        .set({ authorization: `Bearer ${cpToken}` })
+        .send({ current_password: 'not-my-password', new_password: 'NewPassw0rd!456' })
+        .expect(400);
+      expect(wrong.body.error.details.reason).toBe('INVALID_CURRENT_PASSWORD');
+
+      const same = await request(http)
+        .post('/api/v1/auth/change-password')
+        .set({ authorization: `Bearer ${cpToken}` })
+        .send({ current_password: 'OldPassw0rd!123', new_password: 'OldPassw0rd!123' })
+        .expect(400);
+      expect(same.body.error.details.reason).toBe('SAME_PASSWORD');
+    });
+
+    it('requires a signed-in caller', async () => {
+      await request(http)
+        .post('/api/v1/auth/change-password')
+        .send({ current_password: 'OldPassw0rd!123', new_password: 'NewPassw0rd!456' })
+        .expect(401);
+    });
+
+    it('changes the password, returns fresh tokens and revokes earlier refresh sessions', async () => {
+      const res = await request(http)
+        .post('/api/v1/auth/change-password')
+        .set({ authorization: `Bearer ${cpToken}` })
+        .send({ current_password: 'OldPassw0rd!123', new_password: 'NewPassw0rd!456' })
+        .expect(200);
+      expect(res.body.data.access_token).toBeTruthy();
+      expect(res.body.data.refresh_token).toBeTruthy();
+      expect(res.body.data.user.email).toBe(cpEmail);
+
+      // The old password no longer signs in, the new one does.
+      await request(http).post('/api/v1/auth/login').send({ email: cpEmail, password: 'OldPassw0rd!123' }).expect(401);
+      await request(http).post('/api/v1/auth/login').send({ email: cpEmail, password: 'NewPassw0rd!456' }).expect(200);
+
+      // Every refresh token issued before the change is dead — including the first one.
+      await request(http).post('/api/v1/auth/refresh').send({ refresh_token: firstRefresh }).expect(401);
+
+      // The fresh token pair from the change itself works.
+      const rotated = await request(http)
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: res.body.data.refresh_token })
+        .expect(200);
+      expect(rotated.body.data.access_token).toBeTruthy();
+    });
+  });
 });

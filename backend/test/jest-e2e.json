@@ -5,6 +5,7 @@
   "testRegex": ".e2e-spec.ts$",
   "transform": { "^.+\\.(t|j)s$": "ts-jest" },
   "setupFiles": ["<rootDir>/test/setup-env.ts"],
+  "setupFilesAfterEnv": ["<rootDir>/test/reset-throttle.ts"],
   "globalSetup": "<rootDir>/test/global-setup.ts",
   "testTimeout": 30000,
   "maxWorkers": 1

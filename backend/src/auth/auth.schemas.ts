@@ -17,5 +17,10 @@ export const RefreshSchema = z.object({
   refresh_token: z.string().min(10),
 });
 
+export const ChangePasswordSchema = z.object({
+  current_password: z.string().min(1).max(128),
+  new_password: z.string().min(8).max(128),
+});
+
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;

@@ -3544,4 +3544,52 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Event templates upsert (e2e)', () => {
+    it('enables, disables and lists preparation and follow-up templates', async () => {
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد قالب‌ها',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: new Date(Date.now() + 86_400_000).toISOString(),
+          end_at: new Date(Date.now() + 90_000_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+
+      const prep = await request(http)
+        .post(`/api/v1/events/${id}/preparations`)
+        .set(auth())
+        .send({ template_type: 'CHECKLIST' })
+        .expect(201);
+      expect(prep.body.data.is_enabled).toBe(true);
+
+      const disabled = await request(http)
+        .post(`/api/v1/events/${id}/preparations`)
+        .set(auth())
+        .send({ template_type: 'CHECKLIST', is_enabled: false })
+        .expect(201);
+      expect(disabled.body.data.is_enabled).toBe(false);
+
+      const followup = await request(http)
+        .post(`/api/v1/events/${id}/followups`)
+        .set(auth())
+        .send({ template_type: 'THANK_YOU' })
+        .expect(201);
+      expect(followup.body.data.is_enabled).toBe(true);
+
+      const event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.event_preparations).toHaveLength(1);
+      expect(event.body.data.event_preparations[0]).toMatchObject({ template_type: 'CHECKLIST', is_enabled: false });
+      expect(event.body.data.event_followups).toHaveLength(1);
+      expect(event.body.data.event_followups[0]).toMatchObject({ template_type: 'THANK_YOU', is_enabled: true });
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

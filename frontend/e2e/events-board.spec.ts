@@ -280,6 +280,58 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
+  test('preparation and follow-up templates can be enabled, added by name and disabled', async ({ page, request }) => {
+    const start = new Date(Date.now() + 6 * 86_400_000);
+    const end = new Date(start.getTime() + 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد قالب ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    const templates = page.getByTestId('event-templates');
+    await expect(templates).toBeVisible({ timeout: 20_000 });
+
+    // One click enables a suggested template; a custom name goes through the input.
+    await page.getByTestId('prep-suggest-CHECKLIST').click();
+    await expect(page.getByTestId('prep-enabled-CHECKLIST')).toContainText('چک‌لیست', { timeout: 10_000 });
+    await page.getByTestId('prep-input').fill('budget');
+    await page.getByTestId('prep-add').click();
+    await expect(page.getByTestId('prep-enabled-BUDGET')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('followup-suggest-THANK_YOU').click();
+    await expect(page.getByTestId('followup-enabled-THANK_YOU')).toContainText('تشکر', { timeout: 10_000 });
+
+    let listed = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    let data = (await listed.json()).data as {
+      event_preparations?: Array<{ template_type: string; is_enabled: boolean }>;
+      event_followups?: Array<{ template_type: string; is_enabled: boolean }>;
+    };
+    expect(data.event_preparations?.map((item) => item.template_type).sort()).toEqual(['BUDGET', 'CHECKLIST']);
+    expect(data.event_preparations?.every((item) => item.is_enabled)).toBe(true);
+    expect(data.event_followups?.some((item) => item.template_type === 'THANK_YOU' && item.is_enabled)).toBe(true);
+
+    // Disabling keeps the row but flips is_enabled; the chip turns into a dashed "+".
+    await page.getByTestId('prep-toggle-CHECKLIST').click();
+    await expect(page.getByTestId('prep-enabled-CHECKLIST')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByTestId('prep-toggle-CHECKLIST')).toContainText('چک‌لیست');
+    listed = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    data = (await listed.json()).data as { event_preparations?: Array<{ template_type: string; is_enabled: boolean }> };
+    expect(data.event_preparations?.find((item) => item.template_type === 'CHECKLIST')?.is_enabled).toBe(false);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

@@ -130,6 +130,12 @@ export class CalendarController {
   }
 
   @Scopes('calendar.write')
+  @Delete('planning-profiles/:id')
+  deleteProfile(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.calendar.deleteProfile(user.userId, id);
+  }
+
+  @Scopes('calendar.write')
   @Patch('planning-profiles/:id')
   updateProfile(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(PlanningProfileUpdateSchema)) body: z.infer<typeof PlanningProfileUpdateSchema>) {
     return this.calendar.updateProfile(user.userId, id, body);

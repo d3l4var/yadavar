@@ -120,6 +120,18 @@ test.describe('settings tabs and planning profiles', () => {
     await page.getByTestId('planning-profiles').locator('li button').filter({ hasText: profileName }).first().click();
     await expect(page.getByTestId('autonomy-select-DELETE')).toHaveValue('FORBIDDEN');
     await expect(page.getByTestId('autonomy-select-PROTECTED_CHANGE')).toHaveValue('FORBIDDEN');
+
+    // The spare profile can be deleted from its editor; the active one cannot.
+    await expect(page.getByTestId('delete-profile')).toBeVisible();
+    await page.getByTestId('delete-profile').click();
+    await expect(page.getByTestId('profile-delete-confirm')).toBeVisible();
+    await page.getByTestId('profile-delete-confirm').click();
+    await expect(page.getByText('پروفایل حذف شد.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('planning-profiles').locator('li button').filter({ hasText: profileName })).toHaveCount(0);
+
+    await page.getByTestId('planning-profiles').locator('li button').filter({ hasText: 'پیش‌فرض' }).first().click();
+    await expect(page.getByTestId('profile-name-input')).toHaveValue('پیش‌فرض');
+    await expect(page.getByTestId('delete-profile')).toHaveCount(0);
   });
 
   test('the removed sections are gone from Settings and the workbench lives on the notes page', async ({ page }) => {

@@ -3276,5 +3276,35 @@ describe('Yadavar API (e2e)', () => {
         .send({ autonomy_policies: [{ change_type: 'NOT_A_CHANGE', autonomy_level: 'AUTO' }] })
         .expect(400);
     });
+
+    it('deletes a non-active profile and refuses to delete the active one', async () => {
+      const created = await request(http)
+        .post('/api/v1/calendar/planning-profiles')
+        .set(auth())
+        .send({ name: 'پروفایل قابل حذف' })
+        .expect(201);
+      const spareId = created.body.data.id;
+
+      const removed = await request(http)
+        .delete(`/api/v1/calendar/planning-profiles/${spareId}`)
+        .set(auth())
+        .expect(200);
+      expect(removed.body.data.deleted).toBe(true);
+
+      const profiles = await request(http).get('/api/v1/calendar/planning-profiles').set(auth()).expect(200);
+      expect(profiles.body.data.some((item: { id: string }) => item.id === spareId)).toBe(false);
+
+      const active = profiles.body.data.find((item: { is_active: boolean }) => item.is_active);
+      const refused = await request(http)
+        .delete(`/api/v1/calendar/planning-profiles/${active.id}`)
+        .set(auth())
+        .expect(409);
+      expect(refused.body.error.details.reason).toBe('ACTIVE_PROFILE');
+
+      await request(http)
+        .delete('/api/v1/calendar/planning-profiles/00000000-0000-4000-8000-000000000000')
+        .set(auth())
+        .expect(404);
+    });
   });
 });

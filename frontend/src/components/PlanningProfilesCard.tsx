@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus, Save, X } from 'lucide-react';
+import { Plus, Save, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
-import { errorMessage, get, patch, post } from '../lib/api';
-import { Badge, ErrorState, Field, LoadingBlock, useToast } from './ui';
+import { del, errorMessage, get, patch, post } from '../lib/api';
+import { Badge, ErrorState, Field, LoadingBlock, Modal, useToast } from './ui';
 import type { PlanningMethodType, PlanningProfile } from '../lib/types';
 
 /**
@@ -205,6 +205,20 @@ export default function PlanningProfilesCard({ timezone }: { timezone: string })
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  // Deleting is only offered for a non-active profile: the engine always needs an
+  // active one, and the server refuses otherwise.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const removeProfile = useMutation({
+    mutationFn: () => del(`/calendar/planning-profiles/${selectedId}`),
+    onSuccess: () => {
+      invalidate();
+      setDeleteOpen(false);
+      setSelectedId(null);
+      notify(t('settings.profiles.deleted'), 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
   const hasWorkingHours = list.some((profile) => (profile.rules ?? []).some((rule) => rule.rule_type === 'WORKING_HOURS'));
 
   return (
@@ -315,40 +329,24 @@ export default function PlanningProfilesCard({ timezone }: { timezone: string })
               const isSelected = profile.id === selectedId;
               const activeMethod = (profile.methods ?? []).find((entry) => entry.is_enabled);
               return (
-                <li key={profile.id}>
+                <li
+                  key={profile.id}
+                  className={clsx(
+                    'flex items-start gap-2 rounded-xl border p-3 transition',
+                    isSelected ? 'border-primary-300 bg-primary-50/50 dark:bg-primary-500/10' : 'border-ink-100 hover:border-ink-200',
+                  )}
+                >
+                  {/* The row is selectable; activate is a sibling button, not a control
+                      nested inside another button (invalid and double-firing). */}
                   <button
                     type="button"
-                    className={clsx(
-                      'w-full rounded-xl border p-3 text-start transition',
-                      isSelected ? 'border-primary-300 bg-primary-50/50 dark:bg-primary-500/10' : 'border-ink-100 hover:border-ink-200',
-                    )}
+                    className="min-w-0 flex-1 text-start"
                     data-testid={`profile-select-${profile.id}`}
                     aria-pressed={isSelected}
                     onClick={() => setSelectedId(profile.id)}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium">{profile.name}</p>
-                      <div className="flex items-center gap-1">
-                        {profile.is_active ? (
-                          <Badge tone="green">{t('settings.active')}</Badge>
-                        ) : (
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            className="btn-ghost px-2 py-1 text-xs"
-                            data-testid={`activate-profile-${profile.id}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              activate.mutate(profile.id);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') activate.mutate(profile.id);
-                            }}
-                          >
-                            {t('settings.activate')}
-                          </span>
-                        )}
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium">{profile.name}</p>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {activeMethod ? (
@@ -369,6 +367,21 @@ export default function PlanningProfilesCard({ timezone }: { timezone: string })
                       ))}
                     </div>
                   </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {profile.is_active ? (
+                      <Badge tone="green">{t('settings.active')}</Badge>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ghost px-2 py-1 text-xs"
+                        data-testid={`activate-profile-${profile.id}`}
+                        disabled={activate.isPending}
+                        onClick={() => activate.mutate(profile.id)}
+                      >
+                        {t('settings.activate')}
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -394,6 +407,16 @@ export default function PlanningProfilesCard({ timezone }: { timezone: string })
                 >
                   <Save size={13} /> {t('settings.profiles.save')}
                 </button>
+                {!selected.is_active && (
+                  <button
+                    className="btn-ghost ms-auto px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                    data-testid="delete-profile"
+                    onClick={() => setDeleteOpen(true)}
+                    type="button"
+                  >
+                    <Trash2 size={13} /> {t('settings.profiles.delete')}
+                  </button>
+                )}
               </div>
 
               <div className="rounded-xl border border-ink-100 p-3" data-testid="method-picker">
@@ -506,6 +529,32 @@ export default function PlanningProfilesCard({ timezone }: { timezone: string })
           )}
         </>
       )}
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={t('settings.profiles.deleteTitle')}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setDeleteOpen(false)} type="button">
+              {t('common.cancel')}
+            </button>
+            <button
+              className="btn-danger"
+              data-testid="profile-delete-confirm"
+              disabled={removeProfile.isPending}
+              onClick={() => removeProfile.mutate()}
+              type="button"
+            >
+              {t('settings.profiles.delete')}
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-6 text-ink-600">
+          {t('settings.profiles.deleteBody', { name: selected?.name ?? '' })}
+        </p>
+      </Modal>
     </section>
   );
 }

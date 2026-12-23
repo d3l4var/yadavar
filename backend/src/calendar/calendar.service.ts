@@ -679,6 +679,23 @@ export class CalendarService {
     });
   }
 
+  /**
+   * Remove a planning profile (its methods, rules and autonomy policies go with it
+   * via cascade). The active profile cannot be deleted: the engine always needs one
+   * to read its method and autonomy from — activate another profile first.
+   */
+  async deleteProfile(userId: string, id: string) {
+    const profile = await this.prisma.planning_profiles.findFirst({ where: { id, user_id: userId } });
+    if (!profile) throw AppError.notFound('PlanningProfile', id);
+    if (profile.is_active) {
+      throw new AppError('CONFLICT_STATUS', 'the active planning profile cannot be deleted', 409, {
+        reason: 'ACTIVE_PROFILE',
+      });
+    }
+    await this.prisma.planning_profiles.delete({ where: { id } });
+    return { deleted: true };
+  }
+
   async updateProfile(userId: string, id: string, dto: z.infer<typeof PlanningProfileUpdateSchema>) {
     const profile = await this.prisma.planning_profiles.findFirst({ where: { id, user_id: userId } });
     if (!profile) throw AppError.notFound('PlanningProfile', id);

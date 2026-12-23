@@ -70,6 +70,7 @@ const en = {
   },
   today: {
     title: 'Today',
+    continued: 'Continued',
     addToCalendar: 'Add to calendar',
     freeTime: 'Free time today',
     hourUnit: 'hours',

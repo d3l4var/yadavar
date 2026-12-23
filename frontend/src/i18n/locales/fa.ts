@@ -70,6 +70,7 @@ const fa = {
   },
   today: {
     title: 'امروز',
+    continued: 'ادامه',
     addToCalendar: 'افزودن به تقویم',
     freeTime: 'زمان آزاد امروز',
     hourUnit: 'ساعت',

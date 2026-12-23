@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus, Tag, X } from 'lucide-react';
-import { del, errorMessage, get, post, qs } from '../lib/api';
+import { Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
+import clsx from 'clsx';
+import { del, errorMessage, get, patch, post, qs } from '../lib/api';
 import {
   Badge,
   EmptyState,
@@ -31,16 +32,42 @@ interface EntityOption {
   label: string;
 }
 
+type LabelForm = { name: string; family: LabelFamily; color: string; description: string };
+
+const familyColor = (family: string): string =>
+  FAMILY_COLORS[family as LabelFamily] ?? FAMILY_COLORS.CUSTOM;
+
+const familyOrder = (family: string): number => {
+  const index = FAMILY_KEYS.indexOf(family as LabelFamily);
+  return index === -1 ? FAMILY_KEYS.length : index;
+};
+
+/**
+ * Labels board.
+ *
+ * The old page was a flat pile of chips; a label's category, colour and use were
+ * each one glance away. The board is now grouped by family in cards (colour
+ * stripe = the family's colour, count = labels in it), every label row carries
+ * its own swatch, usage count and description, the toolbar searches and filters
+ * by family, and a label can be edited or deleted from the row — or previewed
+ * while you build it.
+ */
 export default function Labels() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { notify } = useToast();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState<{ name: string; family: LabelFamily; color: string }>({
-    name: '',
-    family: 'SUBJECT',
-    color: FAMILY_COLORS.SUBJECT,
-  });
+
+  const emptyForm = (family: LabelFamily = 'SUBJECT'): LabelForm => {
+    const preset = reservedNeutral(FAMILY_COLORS[family]) ? LABEL_PRESET_COLORS[0] : FAMILY_COLORS[family];
+    return { name: '', family, color: preset, description: '' };
+  };
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Label | null>(null);
+  const [form, setForm] = useState<LabelForm>(emptyForm());
+  const [deleting, setDeleting] = useState<Label | null>(null);
+  const [query, setQuery] = useState('');
+  const [familyFilter, setFamilyFilter] = useState<LabelFamily | 'ALL'>('ALL');
   // The five neutral colours belong to unlabelled items; a label may not take one.
   const colorProblem = labelColorProblem(form.color);
 
@@ -49,6 +76,8 @@ export default function Labels() {
   const [assignId, setAssignId] = useState('');
 
   const labels = useQuery({ queryKey: ['labels'], queryFn: () => get<Label[]>('/labels') });
+  const all = useMemo(() => labels.data ?? [], [labels.data]);
+
   const entities = useQuery({
     queryKey: ['label-entities', selected?.id],
     queryFn: () => get<LabelEntities>(`/labels/${selected?.id}/entities`),
@@ -75,13 +104,50 @@ export default function Labels() {
     enabled: !!selected && assignType === 'CALENDAR_ENTRY',
   });
 
-  const create = useMutation({
-    mutationFn: () => post<Label>('/labels', form),
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm(familyFilter === 'ALL' ? 'SUBJECT' : familyFilter));
+    setFormOpen(true);
+  };
+
+  const openEdit = (label: Label) => {
+    setEditing(label);
+    setForm({
+      name: label.name,
+      family: label.family,
+      color: label.color ?? emptyForm(label.family).color,
+      description: label.description ?? '',
+    });
+    setFormOpen(true);
+  };
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload = {
+        name: form.name.trim(),
+        family: form.family,
+        color: form.color,
+        description: form.description.trim() || undefined,
+      };
+      return editing ? patch<Label>(`/labels/${editing.id}`, payload) : post<Label>('/labels', payload);
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['labels'] });
-      setCreateOpen(false);
-      setForm({ name: '', family: 'SUBJECT', color: FAMILY_COLORS.SUBJECT });
-      notify(t('labels.createdToast'), 'success');
+      setFormOpen(false);
+      notify(t(editing ? 'labels.updatedToast' : 'labels.createdToast'), 'success');
+      setEditing(null);
+      setForm(emptyForm());
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`/labels/${id}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['labels'] });
+      if (selected && deleting && selected.id === deleting.id) setSelected(null);
+      setDeleting(null);
+      notify(t('labels.deletedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -90,6 +156,7 @@ export default function Labels() {
     mutationFn: () => post(`/labels/${selected?.id}/assign`, { entity_type: assignType, entity_id: assignId }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
+      void queryClient.invalidateQueries({ queryKey: ['labels'] });
       setAssignId('');
       notify(t('labels.assignedToast'), 'success');
     },
@@ -101,20 +168,44 @@ export default function Labels() {
       del(`/labels/${selected?.id}/assign${qs({ entity_type: entityType, entity_id: entityId })}`),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['label-entities', selected?.id] });
+      void queryClient.invalidateQueries({ queryKey: ['labels'] });
       notify(t('labels.unassignedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  const stats = useMemo(() => {
+    const inUse = all.filter((label) => (label.usage_count ?? 0) > 0).length;
+    const links = all.reduce((sum, label) => sum + (label.usage_count ?? 0), 0);
+    const families = new Set(all.map((label) => label.family)).size;
+    return { total: all.length, inUse, links, families };
+  }, [all]);
+
+  const familyCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const label of all) map.set(label.family, (map.get(label.family) ?? 0) + 1);
+    return map;
+  }, [all]);
+
   const grouped = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const filtered = all.filter((label) => {
+      if (familyFilter !== 'ALL' && label.family !== familyFilter) return false;
+      if (!needle) return true;
+      return (
+        label.name.toLowerCase().includes(needle) || (label.description ?? '').toLowerCase().includes(needle)
+      );
+    });
     const map = new Map<string, Label[]>();
-    for (const label of labels.data ?? []) {
+    for (const label of filtered) {
       const list = map.get(label.family) ?? [];
       list.push(label);
       map.set(label.family, list);
     }
-    return Array.from(map.entries());
-  }, [labels.data]);
+    return Array.from(map.entries())
+      .sort((a, b) => familyOrder(a[0]) - familyOrder(b[0]))
+      .map(([family, list]) => [family, [...list].sort((a, b) => a.name.localeCompare(b.name, 'fa'))] as [string, Label[]]);
+  }, [all, query, familyFilter]);
 
   const pickerOptions: EntityOption[] = useMemo(() => {
     if (assignType === 'TASK') return (tasks.data ?? []).map((item) => ({ id: item.id, label: item.title }));
@@ -142,13 +233,15 @@ export default function Labels() {
     },
   ];
 
+  const previewColor = colorProblem ? FAMILY_COLORS.SUBJECT : form.color;
+
   return (
     <div>
       <PageHeader
         title={t('labels.title')}
         subtitle={t('labels.subtitle')}
         actions={
-          <button className="btn-primary" onClick={() => setCreateOpen(true)} type="button">
+          <button className="btn-primary" onClick={openCreate} type="button">
             <Plus size={16} /> {t('labels.newLabel')}
           </button>
         }
@@ -158,48 +251,182 @@ export default function Labels() {
         <LoadingBlock />
       ) : labels.isError ? (
         <ErrorState message={errorMessage(labels.error)} onRetry={() => void labels.refetch()} />
-      ) : grouped.length ? (
-        <div className="space-y-5">
-          {grouped.map(([family, list]) => (
-            <section key={family}>
-              <h2 className="mb-2 text-xs font-semibold text-ink-500">{familyLabel(family) || family}</h2>
-              <div className="flex flex-wrap gap-2">
-                {list.map((label) => (
-                  <button
-                    key={label.id}
-                    onClick={() => {
-                      setSelected(label);
-                      setAssignId('');
-                    }}
-                    className="card flex items-center gap-2 px-3 py-2 text-sm hover:shadow-md"
-                    type="button"
-                  >
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: label.color ?? FAMILY_COLORS[label.family] }} />
-                    {label.name}
-                    {label.workflow_enabled && <Badge tone="violet">{t('common.workflow')}</Badge>}
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
+      ) : all.length === 0 ? (
         <EmptyState title={t('labels.noLabels')} hint={t('labels.noLabelsHint')} />
+      ) : (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="label-stats">
+            {[
+              { key: 'total', label: t('labels.statTotal'), value: stats.total },
+              { key: 'inUse', label: t('labels.statInUse'), value: stats.inUse },
+              { key: 'links', label: t('labels.statLinks'), value: stats.links },
+              { key: 'families', label: t('labels.statFamilies'), value: stats.families },
+            ].map(({ key, label, value }) => (
+              <div key={key} className="card px-4 py-3" data-testid={`label-stat-${key}`}>
+                <p className="text-[10px] text-ink-500">{label}</p>
+                <p className="mt-0.5 text-xl font-semibold text-ink-800">{value.toLocaleString('fa-IR')}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                size={14}
+                className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 text-ink-400"
+                aria-hidden
+              />
+              <input
+                className="input ps-8"
+                data-testid="label-search"
+                placeholder={t('labels.searchPlaceholder')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label={t('labels.searchPlaceholder')}
+              />
+            </div>
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t('labels.family')}>
+              <button
+                type="button"
+                className={clsx(
+                  'rounded-full px-3 py-1 text-[11px] transition',
+                  familyFilter === 'ALL' ? 'bg-primary-500 text-white' : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
+                )}
+                data-testid="family-filter-ALL"
+                aria-pressed={familyFilter === 'ALL'}
+                onClick={() => setFamilyFilter('ALL')}
+              >
+                {t('labels.filterAll')}
+              </button>
+              {FAMILY_KEYS.filter((family) => (familyCounts.get(family) ?? 0) > 0).map((family) => (
+                <button
+                  key={family}
+                  type="button"
+                  className={clsx(
+                    'flex items-center gap-1 rounded-full px-3 py-1 text-[11px] transition',
+                    familyFilter === family ? 'text-white' : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
+                  )}
+                  style={familyFilter === family ? { backgroundColor: familyColor(family) } : undefined}
+                  data-testid={`family-filter-${family}`}
+                  aria-pressed={familyFilter === family}
+                  onClick={() => setFamilyFilter(family)}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: familyFilter === family ? '#fff' : familyColor(family) }}
+                  />
+                  {familyLabel(family)} ({familyCounts.get(family) ?? 0})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {grouped.length === 0 ? (
+            <EmptyState title={t('labels.noMatch')} hint={t('labels.noMatchHint')} />
+          ) : (
+            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="label-board">
+              {grouped.map(([family, list]) => {
+                const accent = familyColor(family);
+                return (
+                  <section
+                    key={family}
+                    className="card overflow-hidden"
+                    data-testid={`label-family-${family}`}
+                    aria-label={familyLabel(family)}
+                  >
+                    <header
+                      className="flex items-center gap-2 px-4 py-3"
+                      style={{ backgroundColor: `${accent}1a`, borderBottom: `1px solid ${accent}33` }}
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accent }} />
+                      <h2 className="text-xs font-semibold text-ink-800">{familyLabel(family) || family}</h2>
+                      <span className="ms-auto rounded-full bg-white/70 px-2 py-0.5 text-[10px] text-ink-600 dark:bg-white/10 dark:text-ink-300">
+                        {list.length.toLocaleString('fa-IR')}
+                      </span>
+                    </header>
+                    <ul className="divide-y divide-ink-50">
+                      {list.map((label) => {
+                        const color = label.color ?? accent;
+                        return (
+                          <li key={label.id} className="group flex items-center gap-1 px-3 py-2">
+                            <button
+                              type="button"
+                              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-start"
+                              data-testid={`label-card-${label.id}`}
+                              onClick={() => {
+                                setSelected(label);
+                                setAssignId('');
+                              }}
+                            >
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                                style={{ backgroundColor: `${color}1f`, color, border: `1px solid ${color}55` }}
+                                aria-hidden
+                              >
+                                <Tag size={14} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-1">
+                                  <span className="truncate text-sm font-medium text-ink-800">{label.name}</span>
+                                  {label.workflow_enabled && <Badge tone="violet">{t('common.workflow')}</Badge>}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-ink-500">
+                                  <span data-testid={`label-usage-${label.id}`}>
+                                    {t('labels.usageCount', { n: (label.usage_count ?? 0).toLocaleString('fa-IR') })}
+                                  </span>
+                                  {label.description && (
+                                    <span className="max-w-[180px] truncate" title={label.description}>
+                                      {label.description}
+                                    </span>
+                                  )}
+                                </span>
+                              </span>
+                            </button>
+                            <div className="flex items-center gap-0.5 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
+                              <button
+                                type="button"
+                                className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-50 hover:text-primary-600"
+                                data-testid={`label-edit-${label.id}`}
+                                aria-label={t('labels.editLabelAria', { name: label.name })}
+                                onClick={() => openEdit(label)}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600"
+                                data-testid={`label-delete-${label.id}`}
+                                aria-label={t('labels.deleteLabelAria', { name: label.name })}
+                                onClick={() => setDeleting(label)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title={t('labels.newLabelTitle')}
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editing ? t('labels.editLabelTitle') : t('labels.newLabelTitle')}
         footer={
           <>
-            <button className="btn-ghost" onClick={() => setCreateOpen(false)} type="button">
+            <button className="btn-ghost" onClick={() => setFormOpen(false)} type="button">
               {t('common.cancel')}
             </button>
             <button
               className="btn-primary"
-              onClick={() => create.mutate()}
-              disabled={!form.name.trim() || !!colorProblem || create.isPending}
+              onClick={() => save.mutate()}
+              disabled={!form.name.trim() || !!colorProblem || save.isPending}
               type="button"
             >
               {t('common.submit')}
@@ -208,13 +435,42 @@ export default function Labels() {
         }
       >
         <div className="space-y-3">
+          {/* What the label will look like on the board, built as you type. */}
+          <div className="rounded-xl border border-ink-100 p-3" data-testid="label-preview">
+            <p className="mb-2 text-[10px] text-ink-400">{t('labels.preview')}</p>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-xl"
+                style={{ backgroundColor: `${previewColor}1f`, color: previewColor, border: `1px solid ${previewColor}55` }}
+                aria-hidden
+              >
+                <Tag size={14} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-ink-800">
+                  {form.name.trim() || familyLabel(form.family)}
+                </p>
+                <p className="text-[10px] text-ink-500">
+                  {familyLabel(form.family)}
+                  {form.description.trim() ? ` · ${form.description.trim()}` : ''}
+                </p>
+              </div>
+            </div>
+          </div>
           <Field label={t('labels.name')}>
-            <input className="input" data-autofocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            <input
+              className="input"
+              data-autofocus
+              data-testid="label-name"
+              value={form.name}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
+            />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('labels.family')}>
               <select
                 className="input"
+                data-testid="label-family"
                 value={form.family}
                 onChange={(event) => {
                   const family = event.target.value as LabelFamily;
@@ -233,7 +489,7 @@ export default function Labels() {
               </select>
             </Field>
             <Field label={t('labels.color')} hint={t('labels.colorHint')}>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="color"
                   className="input h-10 w-16 p-1"
@@ -242,7 +498,7 @@ export default function Labels() {
                   aria-label={t('labels.color')}
                   data-testid="label-color"
                 />
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {LABEL_PRESET_COLORS.map((preset) => (
                     <button
                       key={preset}
@@ -250,7 +506,12 @@ export default function Labels() {
                       onClick={() => setForm({ ...form, color: preset })}
                       aria-label={preset}
                       aria-pressed={form.color.toLowerCase() === preset.toLowerCase()}
-                      className="h-6 w-6 rounded-full border border-ink-200 dark:border-white/25"
+                      className={clsx(
+                        'h-7 w-7 rounded-full border transition',
+                        form.color.toLowerCase() === preset.toLowerCase()
+                          ? 'ring-2 ring-primary-400 ring-offset-1 border-transparent'
+                          : 'border-ink-200 dark:border-white/25',
+                      )}
                       style={{ backgroundColor: preset }}
                     />
                   ))}
@@ -258,6 +519,15 @@ export default function Labels() {
               </div>
             </Field>
           </div>
+          <Field label={t('labels.description')}>
+            <textarea
+              className="input min-h-16"
+              data-testid="label-description"
+              placeholder={t('labels.descriptionPlaceholder')}
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </Field>
           {colorProblem && (
             <p className="text-xs text-red-600" role="alert" data-testid="label-color-error">
               {t('labels.reservedColor')}
@@ -266,8 +536,70 @@ export default function Labels() {
         </div>
       </Modal>
 
+      <Modal
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={t('labels.deleteLabelTitle')}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setDeleting(null)} type="button">
+              {t('common.cancel')}
+            </button>
+            <button
+              className="btn-primary"
+              data-testid="label-delete-confirm"
+              disabled={remove.isPending}
+              onClick={() => deleting && remove.mutate(deleting.id)}
+              type="button"
+            >
+              {t('labels.confirmDelete')}
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-6 text-ink-600">
+          {t('labels.deleteLabelBody', { name: deleting?.name ?? '', n: (deleting?.usage_count ?? 0).toLocaleString('fa-IR') })}
+        </p>
+      </Modal>
+
       <Modal open={!!selected} onClose={() => setSelected(null)} title={t('labels.labelTitle', { name: selected?.name ?? '' })} wide>
         <div className="space-y-4">
+          {selected && (
+            <div className="flex items-start gap-3 rounded-xl border border-ink-100 p-3" data-testid="label-detail-header">
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: `${selected.color ?? FAMILY_COLORS[selected.family]}1f`,
+                  color: selected.color ?? FAMILY_COLORS[selected.family],
+                  border: `1px solid ${selected.color ?? FAMILY_COLORS[selected.family]}55`,
+                }}
+                aria-hidden
+              >
+                <Tag size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="brand">{familyLabel(selected.family)}</Badge>
+                  {selected.workflow_enabled && <Badge tone="violet">{t('common.workflow')}</Badge>}
+                  <span className="text-[11px] text-ink-500" data-testid="label-detail-usage">
+                    {t('labels.usageCount', { n: (selected.usage_count ?? 0).toLocaleString('fa-IR') })}
+                  </span>
+                </div>
+                {selected.description && <p className="mt-1 text-xs leading-5 text-ink-600">{selected.description}</p>}
+              </div>
+              <button
+                type="button"
+                className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-50 hover:text-primary-600"
+                aria-label={t('labels.editLabelAria', { name: selected.name })}
+                onClick={() => {
+                  setSelected(null);
+                  openEdit(selected);
+                }}
+              >
+                <Pencil size={14} />
+              </button>
+            </div>
+          )}
           <div className="rounded-xl border border-ink-100 p-3">
             <h3 className="mb-2 text-xs font-semibold text-ink-600">{t('labels.addEntity')}</h3>
             <div className="flex flex-wrap items-end gap-2">

@@ -227,17 +227,35 @@ export class EventsService {
   }
 
   async cancel(userId: string, id: string) {
-    await this.get(userId, id);
-    const event = await this.prisma.events.update({ where: { id }, data: { status: 'CANCELED', canceled_at: new Date() } });
-    if (event.calendar_entry_id) {
-      await this.calendar.deleteEntry(userId, event.calendar_entry_id).catch(() => undefined);
+    const existing = await this.get(userId, id);
+    if (existing.calendar_entry_id) {
+      // A cancelled event gives its slot back: the mirrored block goes with it
+      // and the link is cleared, otherwise the event would keep pointing at a
+      // block that no longer exists.
+      await this.calendar.deleteEntry(userId, existing.calendar_entry_id).catch(() => undefined);
     }
+    await this.prisma.events.update({
+      where: { id },
+      data: { status: 'CANCELED', canceled_at: new Date(), calendar_entry_id: null },
+    });
     return this.get(userId, id);
   }
 
   async addToCalendar(userId: string, id: string, dto: z.infer<typeof AddToCalendarSchema>) {
     const event = await this.get(userId, id);
-    if (event.calendar_entry_id) return this.calendar.getEntry(userId, event.calendar_entry_id);
+    if (event.status === 'CANCELED') {
+      throw AppError.validation('Canceled event cannot be added to the calendar', {
+        event_id: event.id,
+        status: event.status,
+      });
+    }
+    if (event.calendar_entry_id) {
+      // A block deleted straight from the calendar leaves a dangling link;
+      // clear it and re-attach instead of returning a 404 on a dead id.
+      const existing = await this.calendar.getEntry(userId, event.calendar_entry_id).catch(() => null);
+      if (existing) return existing;
+      await this.prisma.events.update({ where: { id }, data: { calendar_entry_id: null } });
+    }
     if (!event.start_at || !event.end_at) throw AppError.validation('Event has no start/end time to schedule');
     return this.attachCalendarEntry(userId, event, dto?.calendar_id);
   }

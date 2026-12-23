@@ -3592,4 +3592,69 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Event cancel releases its block (e2e)', () => {
+    it('clears the link, deletes the block, edits after cancel work, and a canceled event cannot be rescheduled', async () => {
+      const start = new Date(Date.now() + 7 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد لغو با بلوک',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      const canceled = await request(http).post(`/api/v1/events/${id}/cancel`).set(auth()).send({}).expect(201);
+      expect(canceled.body.data.status).toBe('CANCELED');
+      expect(canceled.body.data.calendar_entry_id).toBeNull();
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      // Editing a canceled event must not trip over the removed block.
+      await request(http).patch(`/api/v1/events/${id}`).set(auth()).send({ title: 'عنوان بعد از لغو' }).expect(200);
+
+      // Rescheduling a canceled event is refused.
+      await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(400);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+
+    it('re-attaches a block that was deleted straight from the calendar', async () => {
+      const start = new Date(Date.now() + 8 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بلوک‌پریده',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      // Delete the block from the calendar side: the event now points at nothing.
+      await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      const reattached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      expect(reattached.body.data.id).not.toBe(entryId);
+      const event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.calendar_entry_id).toBe(reattached.body.data.id);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

@@ -3657,4 +3657,74 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Block edit and planner moves mirror back (e2e)', () => {
+    it('editing the linked block updates the event, and a planner move/undo moves the event too', async () => {
+      const start = new Date(Date.now() + 3 * 36e5);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد آینه‌ای',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 36e5).toISOString(),
+          location: 'اتاق الف',
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      // 1. Edit from the calendar side: title, location, all_day and time reach the event.
+      const shifted = new Date(start.getTime() + 36e5);
+      await request(http)
+        .patch(`/api/v1/calendar/entries/${entryId}`)
+        .set(auth())
+        .send({
+          title: 'نام بلوک تازه',
+          location: 'اتاق بلوک',
+          all_day: true,
+          start_at: shifted.toISOString(),
+          end_at: new Date(shifted.getTime() + 36e5).toISOString(),
+          requires_confirmation: true,
+        })
+        .expect(200);
+      let event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.title).toBe('نام بلوک تازه');
+      expect(event.body.data.location).toBe('اتاق بلوک');
+      expect(event.body.data.all_day).toBe(true);
+      expect(new Date(event.body.data.start_at).toISOString()).toBe(shifted.toISOString());
+
+      // 2. Planner moves the block by 30 minutes: the event follows.
+      const before = new Date(event.body.data.start_at).getTime();
+      const cs = await request(http)
+        .post('/api/v1/planning/generate-change-set')
+        .set(auth())
+        .send({ trigger_type: 'DELAY', context: { delay_minutes: 30 } })
+        .expect(201);
+      const set = await prisma.change_set_items.findFirst({
+        where: { change_set_id: cs.body.data.change_set_id, target_entity_id: entryId },
+      });
+      expect(set).not.toBeNull();
+      // Approval applies the change set (a proposal that moves a confirmed event
+      // block is deliberately not AUTO_APPROVED).
+      await request(http)
+        .post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/approve`)
+        .set(auth())
+        .send({})
+        .expect(201);
+      event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(new Date(event.body.data.start_at).getTime()).toBe(before + 30 * 60000);
+
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(201);
+      event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(new Date(event.body.data.start_at).getTime()).toBe(before);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

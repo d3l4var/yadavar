@@ -381,6 +381,45 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
+  test('editing the mirrored block from the calendar updates the event', async ({ page, request }) => {
+    const start = new Date(Date.now() + 2 * 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد آینه ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        location: 'اتاق الف',
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+    const attached = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(attached.ok(), await attached.text()).toBeTruthy();
+    const entryId = (await attached.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/calendar');
+    await page.getByTestId(`cal-entry-${entryId}`).first().click();
+    await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('entry-edit').click();
+    await page.getByTestId('entry-all-day').check();
+    const location = page.getByRole('textbox', { name: /^مکان/ });
+    await location.fill('اتاق بلوک');
+    await page.getByTestId('entry-save').click();
+    await expect(page.getByText('تغییرات ذخیره شد.').first()).toBeVisible({ timeout: 15_000 });
+
+    const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    const event = (await fetched.json()).data as { location: string | null; all_day: boolean };
+    expect(event.location).toBe('اتاق بلوک');
+    expect(event.all_day).toBe(true);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

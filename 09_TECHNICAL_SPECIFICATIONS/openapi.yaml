@@ -1503,6 +1503,27 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: event_type
+          in: query
+          schema:
+            type: string
+          description: فیلتر نوع رویداد (MEETING، CLASS، …)
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: جست‌وجوی متنی در عنوان/توضیح/مکان (نامشخص به بزرگی و کوچکی حروف)
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: ترتیب بر اساس زمان شروع؛ desc برای پنجرهٔ گذشته (جدیدترین اول)
+        - name: timeless
+          in: query
+          schema:
+            type: boolean
+          description: فقط رویدادهای بدون زمان شروع
       responses:
         '200':
           description: لیست رویدادها

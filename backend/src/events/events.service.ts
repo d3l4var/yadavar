@@ -45,17 +45,36 @@ export class EventsService {
   ) {}
 
   async list(userId: string, q: Record<string, string | undefined>) {
+    const search = q.search?.trim();
     const rows = await this.prisma.events.findMany({
       where: {
         user_id: userId,
         ...(q.origin ? { origin: q.origin as Prisma.eventsWhereInput['origin'] } : {}),
         ...(q.commitment_status ? { commitment_status: q.commitment_status as Prisma.eventsWhereInput['commitment_status'] } : {}),
         ...(q.status ? { status: q.status as Prisma.eventsWhereInput['status'] } : {}),
+        ...(q.event_type ? { event_type: q.event_type } : {}),
         ...(q.start_date ? { start_at: { gte: new Date(q.start_date) } } : {}),
         ...(q.end_date ? { start_at: { lte: new Date(q.end_date) } } : {}),
+        // Undated events (captured before they have a time) sit outside both
+        // range windows; this flag fetches exactly them.
+        ...(q.timeless === 'true' || q.timeless === '1' ? { start_at: null } : {}),
+        ...(search
+          ? {
+              OR: [
+                { title: { contains: search, mode: 'insensitive' } },
+                { description: { contains: search, mode: 'insensitive' } },
+                { location: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
         ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'EVENT' } } } : {}),
       },
-      orderBy: [{ start_at: 'asc' }, { created_at: 'desc' }],
+      // `sort=desc` is for the past window: newest first, so the recent past is
+      // not cut off by events from years ago.
+      orderBy:
+        q.sort === 'desc'
+          ? [{ start_at: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }]
+          : [{ start_at: 'asc' }, { created_at: 'desc' }],
       take: resolveLimit(q, 100),
       include: { event_attendees: true },
     });

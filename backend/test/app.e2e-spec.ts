@@ -3727,4 +3727,66 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Event list windows (e2e)', () => {
+    it('splits list into upcoming/past/undated windows, sorts desc, and searches', async () => {
+      const make = async (title: string, start: Date | null) => {
+        const body: Record<string, unknown> = {
+          title,
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+        };
+        if (start) {
+          body.start_at = start.toISOString();
+          body.end_at = new Date(start.getTime() + 3_600_000).toISOString();
+        }
+        const res = await request(http).post('/api/v1/events').set(auth()).send(body).expect(201);
+        return res.body.data.id as string;
+      };
+      const ids: string[] = [];
+      const now = Date.now();
+      ids.push(await make('پنجره بدون زمان', null));
+      ids.push(await make('پنجره گذشته دور', new Date(now - 3 * 86_400_000)));
+      ids.push(await make('پنجره گذشته نزدیک', new Date(now - 86_400_000)));
+      ids.push(await make('پنجره آینده', new Date(now + 3 * 86_400_000)));
+
+      const nowIso = new Date(now).toISOString();
+      const upcoming = await request(http)
+        .get('/api/v1/events')
+        .query({ start_date: nowIso, limit: 100 })
+        .set(auth())
+        .expect(200);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[3])).toBe(true);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[1])).toBe(false);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[0])).toBe(false);
+
+      const past = await request(http)
+        .get('/api/v1/events')
+        .query({ end_date: nowIso, sort: 'desc', limit: 100 })
+        .set(auth())
+        .expect(200);
+      const pastTitles = past.body.data.map((e: { title: string }) => e.title);
+      expect(pastTitles).toContain('پنجره گذشته نزدیک');
+      expect(pastTitles.indexOf('پنجره گذشته نزدیک')).toBeLessThan(pastTitles.indexOf('پنجره گذشته دور'));
+      expect(pastTitles).not.toContain('پنجره آینده');
+
+      const undated = await request(http)
+        .get('/api/v1/events')
+        .query({ timeless: 'true', limit: 100 })
+        .set(auth())
+        .expect(200);
+      expect(undated.body.data.map((e: { title: string }) => e.title)).toEqual(['پنجره بدون زمان']);
+
+      const searched = await request(http)
+        .get('/api/v1/events')
+        .query({ search: 'گذشته نزدیک' })
+        .set(auth())
+        .expect(200);
+      expect(searched.body.data.map((e: { title: string }) => e.title)).toEqual(['پنجره گذشته نزدیک']);
+
+      for (const id of ids) await request(http).delete(`/api/v1/events/${id}`).set(auth());
+    });
+  });
 });

@@ -110,9 +110,24 @@ export default function Events() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [calendarId, setCalendarId] = useState('');
 
+  // One `limit=100` ascending query meant that after a hundred events only the
+  // oldest ones ever loaded and today/tomorrow went empty. Read three windows
+  // instead: upcoming (soonest first), recent past (newest first) and undated.
+  const dayStartIso = new Date(startOfDay(new Date())).toISOString();
   const events = useQuery({
-    queryKey: ['events', statusFilter],
-    queryFn: () => get<Event[]>(`/events${qs({ status: statusFilter, limit: 100 })}`),
+    queryKey: ['events', statusFilter, dayStartIso],
+    queryFn: async () => {
+      const base = { status: statusFilter, limit: 100 };
+      const [upcoming, past, undated] = await Promise.all([
+        get<Event[]>(`/events${qs({ ...base, start_date: dayStartIso })}`),
+        get<Event[]>(`/events${qs({ ...base, end_date: dayStartIso, sort: 'desc' })}`),
+        get<Event[]>(`/events${qs({ ...base, timeless: 'true' })}`),
+      ]);
+      // An event sitting exactly on midnight matches both ranges; keep one.
+      const merged = new Map<string, Event>();
+      for (const event of [...upcoming, ...past, ...undated]) merged.set(event.id, event);
+      return [...merged.values()];
+    },
   });
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
 

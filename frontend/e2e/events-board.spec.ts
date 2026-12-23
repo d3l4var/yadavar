@@ -495,6 +495,28 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${timelessId}`, { headers: auth(session) });
   });
 
+  test('an undated event still reaches the board through its own window', async ({ page, request }) => {
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد بی‌تاریخ ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    const card = page.getByTestId(`event-card-${id}`);
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('event-group-later')).toContainText(`رویداد بی‌تاریخ ${stamp}`);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

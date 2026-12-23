@@ -3466,4 +3466,82 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Clearing fields with null (e2e)', () => {
+    it('clears task description/context/priority/energy/duration', async () => {
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({
+          title: 'کار تمیزکاری',
+          description: 'توضیح اولیه',
+          context: 'خانه',
+          user_priority: 'HIGH',
+          energy_level: 'LOW',
+          estimated_duration_minutes: 30,
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const patched = await request(http)
+        .patch(`/api/v1/tasks/${id}`)
+        .set(auth())
+        .send({
+          description: null,
+          context: null,
+          user_priority: null,
+          energy_level: null,
+          estimated_duration_minutes: null,
+        })
+        .expect(200);
+      expect(patched.body.data.description).toBeNull();
+      expect(patched.body.data.context).toBeNull();
+      expect(patched.body.data.user_priority).toBeNull();
+      expect(patched.body.data.energy_level).toBeNull();
+      expect(patched.body.data.estimated_duration_minutes).toBeNull();
+      await request(http).delete(`/api/v1/tasks/${id}`).set(auth());
+    });
+
+    it('clears a label description and a block description/location, and stores all_day', async () => {
+      const label = await request(http)
+        .post('/api/v1/labels')
+        .set(auth())
+        .send({ name: `لیبل تمیزکاری ${Date.now()}`, family: 'SUBJECT', color: '#2563eb', description: 'قدیمی' })
+        .expect(201);
+      const labelId = label.body.data.id as string;
+      const labelPatched = await request(http)
+        .patch(`/api/v1/labels/${labelId}`)
+        .set(auth())
+        .send({ description: null })
+        .expect(200);
+      expect(labelPatched.body.data.description).toBeNull();
+
+      const calendars = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+      const calendarId = calendars.body.data[0].id as string;
+      const start = new Date(Date.now() + 3 * 86_400_000);
+      const entry = await request(http)
+        .post('/api/v1/calendar/entries')
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: 'بلوک تمیزکاری',
+          description: 'توضیح بلوک',
+          location: 'اتاق ۱',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const entryId = entry.body.data.id as string;
+      const entryPatched = await request(http)
+        .patch(`/api/v1/calendar/entries/${entryId}`)
+        .set(auth())
+        .send({ description: null, location: null, all_day: true })
+        .expect(200);
+      expect(entryPatched.body.data.description).toBeNull();
+      expect(entryPatched.body.data.location).toBeNull();
+      expect(entryPatched.body.data.all_day).toBe(true);
+      await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+    });
+  });
 });

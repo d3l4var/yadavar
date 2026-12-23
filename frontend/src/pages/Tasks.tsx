@@ -1230,13 +1230,15 @@ export default function Tasks() {
                         if (dropWindow) unschedule.mutate();
                         update.mutate({
                           title: edit.title,
-                          description: edit.description || undefined,
-                          user_priority: edit.user_priority || undefined,
-                          energy_level: edit.energy_level || undefined,
-                          context: edit.context || undefined,
+                          // null clears; undefined ("not sent") kept the old value,
+                          // so emptying a field in the drawer did nothing.
+                          description: edit.description.trim() ? edit.description : null,
+                          user_priority: edit.user_priority || null,
+                          energy_level: edit.energy_level || null,
+                          context: edit.context.trim() ? edit.context.trim() : null,
                           estimated_duration_minutes: edit.estimated_duration_minutes
                             ? Number(edit.estimated_duration_minutes)
-                            : undefined,
+                            : null,
                           ...(scheduleMode === 'due'
                             ? { due_date: edit.due_date ? new Date(edit.due_date).toISOString() : null }
                             : {}),

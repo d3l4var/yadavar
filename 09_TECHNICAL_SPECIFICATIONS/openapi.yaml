@@ -7727,6 +7727,8 @@ components:
           type: string
         description:
           type: string
+          nullable: true
+          description: null توضیح را پاک می‌کند.
         workflow_enabled:
           type: boolean
     LabelAssignRequest:

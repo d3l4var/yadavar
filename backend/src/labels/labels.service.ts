@@ -23,7 +23,10 @@ export const LabelCreateSchema = z.object({
   is_custom_family: z.boolean().optional(),
 });
 
-export const LabelUpdateSchema = LabelCreateSchema.partial();
+export const LabelUpdateSchema = LabelCreateSchema.partial().extend({
+  // null clears the description (an empty string is still a value).
+  description: z.string().nullable().optional(),
+});
 
 /** The entity kinds a label can attach to — the same values as the Prisma enum. */
 export const LabelEntityTypeSchema = z.enum(['NOTE', 'TASK', 'EVENT', 'CALENDAR_ENTRY', 'PROJECT']);

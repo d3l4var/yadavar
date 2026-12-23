@@ -261,8 +261,8 @@ export class AgentAskService {
           const created = await this.proposals.propose(user.userId, user.scopes, tool, this.activityInput(activityShape));
           activityProposal = { id: created.id, summary: created.summary, expires_at: created.expires_at, tool: created.tool };
           activityAnswer = persian
-            ? `${this.activitySummary(activityShape)}\n\nجزئیات کامل است؛ پیشنهاد ساخت آمادهٔ تأیید توست.`
-            : `${this.activitySummary(activityShape)}\n\nThe details are complete; the creation proposal is ready for your approval.`;
+            ? `${this.activitySummary(activityShape, true)}\n\nجزئیات کامل است؛ پیشنهاد ساخت آمادهٔ تأیید توست.`
+            : `${this.activitySummary(activityShape, false)}\n\nThe details are complete; the creation proposal is ready for your approval.`;
         } catch (error) {
           const code = error instanceof ToolError ? error.code : 'TOOL_FAILED';
           activityAnswer = persian
@@ -444,8 +444,28 @@ export class AgentAskService {
       now,
       utcOffsetMinutes: activity?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
     });
-    const draft = activity?.draft;
-    if (draft && typeof draft === 'object' && draft.title) {
+    // A draft is only continued when the planner could not read the new sentence as
+    // something of its own (a query, an update, a new request). Otherwise a pending
+    // question would hijack every following turn.
+    const rawDraft = activity?.draft;
+    const draft =
+      rawDraft && typeof rawDraft === 'object' && typeof rawDraft.title === 'string' && rawDraft.title.trim()
+        ? {
+            kind: rawDraft.kind,
+            title: rawDraft.title.slice(0, 120),
+            activity: rawDraft.activity ?? null,
+            when:
+              rawDraft.when &&
+              !Number.isNaN(Date.parse(rawDraft.when.start)) &&
+              !Number.isNaN(Date.parse(rawDraft.when.end))
+                ? rawDraft.when
+                : null,
+            where: typeof rawDraft.where === 'string' ? rawDraft.where.slice(0, 200) : null,
+            duration_minutes: typeof rawDraft.duration_minutes === 'number' ? rawDraft.duration_minutes : null,
+            missing: [] as ActivityShape['missing'],
+          }
+        : null;
+    if (draft && plan.intent === 'UNSUPPORTED') {
       return mergeActivity(draft, shape, text);
     }
     // An explicit note request («یادداشت کن: …») is a create even when the classifier
@@ -507,13 +527,20 @@ export class AgentAskService {
   }
 
   /** The four details as one line, so the user sees what the assistant understood. */
-  private activitySummary(shape: ActivityShape): string {
+  private activitySummary(shape: ActivityShape, persian: boolean): string {
     const parts: string[] = [];
-    parts.push(`کار: ${shape.title}`);
-    if (shape.activity) parts.push(`فعالیت: ${shape.activity}`);
-    if (shape.when) parts.push(`زمان: ${shape.when.date}${shape.when.all_day ? ' (تمام‌روز)' : ''}`);
-    if (shape.where) parts.push(`مکان: ${shape.where}`);
-    if (shape.duration_minutes) parts.push(`مدت: ${shape.duration_minutes} دقیقه`);
+    const label = (fa: string, en: string) => (persian ? fa : en);
+    parts.push(`${label('کار', 'Work')}: ${shape.title}`);
+    if (shape.activity) parts.push(`${label('فعالیت', 'Activity')}: ${shape.activity}`);
+    if (shape.when) {
+      parts.push(
+        `${label('زمان', 'When')}: ${shape.when.date}${shape.when.all_day ? label(' (تمام‌روز)', ' (all day)') : ''}`,
+      );
+    }
+    if (shape.where) parts.push(`${label('مکان', 'Where')}: ${shape.where}`);
+    if (shape.duration_minutes) {
+      parts.push(`${label('مدت', 'Duration')}: ${shape.duration_minutes} ${label('دقیقه', 'min')}`);
+    }
     return parts.join(' · ');
   }
 

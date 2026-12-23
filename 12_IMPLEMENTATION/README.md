@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۱ کنترلر، ۲۰۰ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۰ جدول، ۶۴ ENUM، ۲۳ مایگریشن از 0001_init تا 0022_notification_plan؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۱۱ unit (۸۹ suite) + ۲۰۱ e2e (PostgreSQL/Redis واقعی) + ۱۵۲ Playwright (۴۱ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۱۱ unit (۸۹ suite) + ۲۰۱ e2e (PostgreSQL/Redis واقعی) + ۱۵۳ Playwright (۴۱ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۳۱۱/۱۳۱۱ (۸۹ suite) |
 | `npm run test:e2e` | ۲۰۱/۲۰۱ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۵۲/۱۵۲ (۴۱ فایل) |
+| `npx playwright test` | ۱۵۳/۱۵۳ (۴۱ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/data-census.mjs` | ۷۰ جدول · ۶۴ enum · ۲۳ migration · ۲۰۰۲ از ۲۰۱۳ کاربر آزمونی/پروبی (۱۱ غیرآزمونی) · ۹ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |

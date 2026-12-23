@@ -508,7 +508,7 @@ export default function Events() {
                                   <Check size={12} /> {t('events.approve')}
                                 </button>
                               )}
-                              {!event.calendar_entry_id && event.start_at && (
+                              {!event.calendar_entry_id && event.start_at && event.end_at && (
                                 <button
                                   className="btn-soft px-2 py-1 text-xs"
                                   onClick={() => openAddToCalendar(event)}

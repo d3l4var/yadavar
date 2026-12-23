@@ -551,7 +551,7 @@ export default function Labels() {
               {t('common.cancel')}
             </button>
             <button
-              className="btn-primary"
+              className="btn-danger"
               data-testid="label-delete-confirm"
               disabled={remove.isPending}
               onClick={() => deleting && remove.mutate(deleting.id)}

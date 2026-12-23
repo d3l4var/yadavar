@@ -579,6 +579,10 @@ const en = {
       noMethod: 'No method',
       ruleCount: '{{count}} rules',
       activeHint: 'The active profile is the one the planning engine reads; the others are kept for other situations.',
+      delete: 'Delete profile',
+      deleteTitle: 'Delete planning profile',
+      deleteBody: 'The profile "{{name}}" with its methods and autonomy rules will be removed. This cannot be undone.',
+      deleted: 'Profile deleted.',
     },
   },
   appearance: {

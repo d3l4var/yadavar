@@ -399,6 +399,30 @@ paths:
         schema:
           type: string
           format: uuid
+    delete:
+      tags: [Calendar]
+      summary: حذف پروفایل برنامه‌ریزی
+      description: |
+        پروفایل و روش‌ها/قواعد/سیاست‌های اختیارش حذف می‌شوند. پروفایل فعال قابل حذف
+        نیست (۴۰۹ با `reason: ACTIVE_PROFILE`)؛ اول پروفایل دیگری را فعال کن.
+      operationId: deletePlanningProfile
+      responses:
+        '200':
+          description: حذف شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      deleted:
+                        type: boolean
+        '409':
+          description: پروفایل فعال قابل حذف نیست (ACTIVE_PROFILE)
     patch:
       tags: [Calendar]
       summary: ویرایش پروفایل
@@ -7019,6 +7043,30 @@ components:
                 $ref: '#/components/schemas/PlanningRuleType'
               rule_value:
                 type: object
+        autonomy_policies:
+          type: array
+          description: |
+            فهرست جایگزین می‌شود؛ برای هر نوع تغییر سطح اختیار موتور را مشخص می‌کند.
+            نوع تغییر ناشناخته با ۴۰۰ رد می‌شود.
+          items:
+            type: object
+            properties:
+              change_type:
+                type: string
+                enum:
+                  - FLOATING_MOVE
+                  - TIME_ADJUST
+                  - TASK_SPLIT
+                  - FIXED_CHANGE
+                  - PRIORITY_CHANGE
+                  - FIXED_RESCHEDULE
+                  - DELETE
+                  - STYLE_CHANGE
+                  - MULTI_DAY_REPLAN
+                  - PROTECTED_CHANGE
+              autonomy_level:
+                type: string
+                enum: [AUTO, SUGGEST, USER_APPROVAL, FORBIDDEN]
     # ---------- Tasks ----------
     Task:
       type: object
@@ -7584,6 +7632,9 @@ components:
         created_at:
           type: string
           format: date-time
+        usage_count:
+          type: integer
+          description: تعداد موجودیت‌هایی که این لیبل را دارند (در GET /labels برمی‌گردد).
     LabelCreate:
       type: object
       required: [name, family]

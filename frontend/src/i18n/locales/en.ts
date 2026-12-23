@@ -391,6 +391,12 @@ const en = {
     noAttendees: 'No attendees recorded.',
     preparations: 'Preparation',
     followups: 'Follow-up',
+    attendeeName: 'Attendee name',
+    attendeeEmail: 'Email (optional)',
+    attendeeAdd: 'Add',
+    attendeeRemoveAria: 'Remove {{name}} from attendees',
+    attendeeEmailInvalid: 'That email is not valid.',
+    attendeesSaved: 'Attendees saved.',
   },
   location: {
     title: 'Location',

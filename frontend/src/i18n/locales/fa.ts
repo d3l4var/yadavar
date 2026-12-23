@@ -391,6 +391,12 @@ const fa = {
     noAttendees: 'شرکت‌کننده‌ای ثبت نشده.',
     preparations: 'آماده‌سازی',
     followups: 'پیگیری',
+    attendeeName: 'نام شرکت‌کننده',
+    attendeeEmail: 'ایمیل (اختیاری)',
+    attendeeAdd: 'افزودن',
+    attendeeRemoveAria: 'حذف {{name}} از شرکت‌کنندگان',
+    attendeeEmailInvalid: 'ایمیل معتبر نیست.',
+    attendeesSaved: 'شرکت‌کنندگان ذخیره شدند.',
   },
   location: {
     title: 'موقعیت مکانی',

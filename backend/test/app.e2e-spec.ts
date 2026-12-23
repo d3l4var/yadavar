@@ -3410,4 +3410,60 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Event attendees and mirrored block (e2e)', () => {
+    it('replaces attendees on PATCH and mirrors all_day/location/title onto the linked block', async () => {
+      const start = new Date(Date.now() + 2 * 86_400_000);
+      const end = new Date(start.getTime() + 3_600_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد شرکت‌کنندگان',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: end.toISOString(),
+          location: 'اتاق الف',
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+
+      const first = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ attendees: [{ name: 'سارا' }] })
+        .expect(200);
+      expect(first.body.data.event_attendees).toHaveLength(1);
+      expect(first.body.data.event_attendees[0].name).toBe('سارا');
+
+      // Replacing: the old name is gone, the email is stored.
+      const replaced = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ attendees: [{ name: 'حسن', email: 'hasan@example.com' }, { name: 'مریم' }] })
+        .expect(200);
+      const names = replaced.body.data.event_attendees.map((a: { name: string }) => a.name).sort();
+      expect(names).toEqual(['حسن', 'مریم'].sort());
+      expect(replaced.body.data.event_attendees.some((a: { email?: string }) => a.email === 'hasan@example.com')).toBe(true);
+
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ all_day: true, location: 'اتاق ب', title: 'نام تازه رویداد' })
+        .expect(200);
+
+      const entry = await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+      expect(entry.body.data.all_day).toBe(true);
+      expect(entry.body.data.location).toBe('اتاق ب');
+      expect(entry.body.data.title).toBe('نام تازه رویداد');
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

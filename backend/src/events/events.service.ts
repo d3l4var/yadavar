@@ -133,10 +133,25 @@ export class EventsService {
         ...(dto.location !== undefined ? { location: dto.location } : {}),
       },
     });
+    if (dto.attendees !== undefined) {
+      // The list replaces the stored attendees: leaving someone out removes them.
+      await this.prisma.event_attendees.deleteMany({ where: { event_id: id } });
+      if (dto.attendees.length) {
+        await this.prisma.event_attendees.createMany({
+          data: dto.attendees.map((a) => ({ event_id: id, name: a.name, email: a.email ?? null })),
+        });
+      }
+    }
     await this.labels.replaceMany(userId, dto.label_ids, 'EVENT', id);
 
     const updated = await this.get(userId, id);
-    if (updated.calendar_entry_id && (dto.start_at || dto.end_at)) {
+    // The event is the source of truth for its mirrored block: a time change
+    // moves the block, and title/location/description/all_day follow the event
+    // instead of drifting apart from it.
+    if (
+      updated.calendar_entry_id &&
+      (dto.start_at || dto.end_at || dto.all_day !== undefined || dto.title !== undefined || dto.location !== undefined || dto.description !== undefined)
+    ) {
       // The event is the source of truth; its block is a mirror. The block can be
       // gone without the event knowing (a calendar entry is deleted directly, an
       // e2e cleanup wipes one), and `calendar_entry_id` then points at nothing.
@@ -149,6 +164,10 @@ export class EventsService {
           // because the parameter was `any`).
           ...(updated.start_at ? { start_at: updated.start_at } : {}),
           ...(updated.end_at ? { end_at: updated.end_at } : {}),
+          ...(dto.all_day !== undefined ? { all_day: dto.all_day } : {}),
+          ...(dto.title !== undefined ? { title: dto.title } : {}),
+          ...(dto.location !== undefined ? { location: dto.location } : {}),
+          ...(dto.description !== undefined ? { description: dto.description } : {}),
           // The user explicitly edited the event, so this is the confirmation the
           // fixed-commitment guard asks for; keep the entry type in sync too.
           requires_confirmation: true,

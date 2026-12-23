@@ -277,6 +277,12 @@ export class PlanningService {
             origin: 'planning_engine',
           },
         });
+        // An event whose block the planner moved must show the new slot, not
+        // the time it had before the change set was applied.
+        await tx.events.updateMany({
+          where: { calendar_entry_id: entry.id },
+          data: { start_at: new Date(to.start_at), end_at: new Date(to.end_at) },
+        });
         void updated;
       }
     });
@@ -375,6 +381,11 @@ export class PlanningService {
             new_state: item.from_state as Prisma.InputJsonValue,
             origin: 'automation',
           },
+        });
+        // Undo puts the block back; the linked event follows it back too.
+        await tx.events.updateMany({
+          where: { calendar_entry_id: entry.id },
+          data: { start_at: new Date(from.start_at), end_at: new Date(from.end_at) },
         });
       }
       await tx.change_sets.update({

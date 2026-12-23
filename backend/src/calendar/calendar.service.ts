@@ -596,6 +596,20 @@ export class CalendarService {
       },
     });
     await this.labels.replaceMany(userId, dto.label_ids, 'CALENDAR_ENTRY', id);
+    // The event mirrors its block one way (event -> block), but editing the block
+    // from the calendar must not leave the event showing the old title/time:
+    // push the shared fields back onto any event that points at this block.
+    await this.prisma.events.updateMany({
+      where: { calendar_entry_id: id },
+      data: {
+        title: updated.title,
+        description: updated.description,
+        location: updated.location,
+        start_at: updated.start_at,
+        end_at: updated.end_at,
+        all_day: updated.all_day,
+      },
+    });
     await this.prisma.schedule_history.create({
       data: {
         calendar_entry_id: id,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import AiWorkbench from '../components/ai/AiWorkbench';
 import BlockLabelFields from '../components/BlockLabelFields';
 import { RelationsPanel } from '../components/RelationsPanel';
 import {
@@ -849,6 +850,12 @@ export default function Notes() {
             </div>
           ) : null}
         </section>
+      </div>
+
+      {/* The AI workbench lives beside the notes it analyses — it used to sit in
+          Settings, one tab away from the notes it needs. */}
+      <div className="mt-4">
+        <AiWorkbench enabled={aiSettings.data?.enabled === true} />
       </div>
 
       <Modal

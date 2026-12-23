@@ -3245,4 +3245,36 @@ describe('Yadavar API (e2e)', () => {
         .expect(201);
     });
   });
+
+  describe('planning profile autonomy is editable (settings v2)', () => {
+    it('PATCH replaces the autonomy policies of a profile and refuses unknown change types', async () => {
+      const profiles = await request(http).get('/api/v1/calendar/planning-profiles').set(auth()).expect(200);
+      const profile = profiles.body.data.find((item: { is_active: boolean }) => item.is_active) ?? profiles.body.data[0];
+      const res = await request(http)
+        .patch(`/api/v1/calendar/planning-profiles/${profile.id}`)
+        .set(auth())
+        .send({
+          autonomy_policies: [
+            { change_type: 'FLOATING_MOVE', autonomy_level: 'AUTO' },
+            { change_type: 'TASK_SPLIT', autonomy_level: 'AUTO' },
+            { change_type: 'DELETE', autonomy_level: 'FORBIDDEN' },
+            { change_type: 'PROTECTED_CHANGE', autonomy_level: 'FORBIDDEN' },
+          ],
+        })
+        .expect(200);
+      expect(res.body.data.autonomy_policies).toHaveLength(4);
+      expect(res.body.data.autonomy_policies).toEqual(
+        expect.arrayContaining([
+          { change_type: 'TASK_SPLIT', autonomy_level: 'AUTO' },
+          { change_type: 'DELETE', autonomy_level: 'FORBIDDEN' },
+        ]),
+      );
+
+      await request(http)
+        .patch(`/api/v1/calendar/planning-profiles/${profile.id}`)
+        .set(auth())
+        .send({ autonomy_policies: [{ change_type: 'NOT_A_CHANGE', autonomy_level: 'AUTO' }] })
+        .expect(400);
+    });
+  });
 });

@@ -116,6 +116,16 @@ export const PlanningProfileUpdateSchema = z.object({
   // replace what is stored — a list of methods means "these are my methods".
   methods: z.array(MethodInput).optional(),
   rules: z.array(RuleInput).optional(),
+  // Autonomy is a per-profile list like methods: what the engine may do on its
+  // own is editable after creation, and the list replaces what is stored.
+  autonomy_policies: z
+    .array(
+      z.object({
+        change_type: z.enum(['FLOATING_MOVE', 'TIME_ADJUST', 'TASK_SPLIT', 'FIXED_CHANGE', 'PRIORITY_CHANGE', 'FIXED_RESCHEDULE', 'DELETE', 'STYLE_CHANGE', 'MULTI_DAY_REPLAN', 'PROTECTED_CHANGE']),
+        autonomy_level: z.enum(['AUTO', 'SUGGEST', 'USER_APPROVAL', 'FORBIDDEN']),
+      }),
+    )
+    .optional(),
 });
 
 export const BlockAttachSchema = z.object({
@@ -698,6 +708,18 @@ export class CalendarService {
         if (dto.rules.length) {
           await tx.planning_rules.createMany({
             data: dto.rules.map((r) => ({ profile_id: id, rule_type: r.rule_type, rule_value: r.rule_value })),
+          });
+        }
+      }
+      if (dto.autonomy_policies !== undefined) {
+        await tx.autonomy_policies.deleteMany({ where: { profile_id: id } });
+        if (dto.autonomy_policies.length) {
+          await tx.autonomy_policies.createMany({
+            data: dto.autonomy_policies.map((a) => ({
+              profile_id: id,
+              change_type: a.change_type,
+              autonomy_level: a.autonomy_level,
+            })),
           });
         }
       }

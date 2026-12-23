@@ -42,7 +42,7 @@ test.describe('AI provider settings (BYOK)', () => {
 
   test('shows the provider form, keeps the key a password field, and reports a refused URL', async ({ page }) => {
     await signIn(page, current);
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
 
     const section = page.getByTestId('ai-provider-form');
     await section.scrollIntoViewIfNeeded();

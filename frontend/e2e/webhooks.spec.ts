@@ -43,7 +43,7 @@ test.describe('webhooks', () => {
   });
 
   test('a subscription can be added, tested and removed', async ({ page, request }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=integrations');
     const section = page.getByTestId('webhooks-settings');
     await expect(section).toBeVisible();
     await expect(page.getByTestId('webhook-list')).toContainText('هنوز وب‌هوکی ثبت نشده است.');
@@ -94,7 +94,7 @@ test.describe('webhooks', () => {
     expect(created.ok(), await created.text()).toBeTruthy();
     const id = (await created.json()).data.webhook_id as string;
 
-    await page.goto('/settings');
+    await page.goto('/settings?tab=integrations');
     const row = page.getByTestId(`webhook-row-${id}`);
     await expect(row).toBeVisible();
     await expect(row).toContainText('169.254.169.254');

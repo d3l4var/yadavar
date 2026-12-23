@@ -827,7 +827,7 @@ export default function Notes() {
                         separate block at the bottom of the page, and before that in
                         Settings). It starts on the open note and can pick another. */}
                     <div className="mt-4">
-                      <AiWorkbench enabled presetNoteId={note.id} />
+                      <AiWorkbench enabled presetNoteId={note.id} presetNote={{ id: note.id, title: note.title ?? '', privacy_level: note.privacy_level }} />
                     </div>
                   </>
                 )}

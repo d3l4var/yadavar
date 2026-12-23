@@ -3789,4 +3789,60 @@ describe('Yadavar API (e2e)', () => {
       for (const id of ids) await request(http).delete(`/api/v1/events/${id}`).set(auth());
     });
   });
+
+
+  describe('Timeless events (e2e)', () => {
+    it('clears both ends, releases the block, refuses half a range, and re-attaches when timed again', async () => {
+      const start = new Date(Date.now() + 9 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بی‌زمان‌شونده',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const entryId = created.body.data.calendar_entry_id as string;
+      expect(entryId).toBeTruthy();
+
+      // Half a range is refused.
+      await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ start_at: null })
+        .expect(400);
+
+      // Both null: timeless, block released, link cleared.
+      const cleared = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ start_at: null, end_at: null })
+        .expect(200);
+      expect(cleared.body.data.start_at).toBeNull();
+      expect(cleared.body.data.end_at).toBeNull();
+      expect(cleared.body.data.calendar_entry_id).toBeNull();
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      // Editing a timeless event stays possible, and setting both ends auto-attaches a block.
+      await request(http).patch(`/api/v1/events/${id}`).set(auth()).send({ title: 'بی‌زمان ویرایش' }).expect(200);
+      const timed = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({
+          start_at: new Date(start.getTime() + 36e5).toISOString(),
+          end_at: new Date(start.getTime() + 72e5).toISOString(),
+        })
+        .expect(200);
+      expect(timed.body.data.calendar_entry_id).toBeTruthy();
+      expect(timed.body.data.calendar_entry_id).not.toBe(entryId);
+      await request(http).get(`/api/v1/calendar/entries/${timed.body.data.calendar_entry_id}`).set(auth()).expect(200);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

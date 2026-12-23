@@ -517,6 +517,57 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
+  test('an event can be made timeless from the edit modal and its calendar block is released', async ({ page, request }) => {
+    const start = new Date(Date.now() + 6 * 86_400_000 + 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد بی‌زمان ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const createdData = (await created.json()).data as { id: string; calendar_entry_id: string | null };
+    const id = createdData.id;
+    const entryId = createdData.calendar_entry_id;
+    expect(entryId).toBeTruthy();
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('event-edit-page').click();
+
+    // Empty both datetime-local inputs: the event becomes timeless.
+    const timeInputs = page.locator('input[type="datetime-local"]');
+    await expect(timeInputs).toHaveCount(2);
+    await timeInputs.nth(0).fill('');
+    await timeInputs.nth(1).fill('');
+    await page.getByTestId('event-save').click();
+    await expect(page.getByText('رویداد ویرایش شد.')).toBeVisible({ timeout: 15_000 });
+
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+        const data = (await fetched.json()).data as { start_at: string | null; end_at: string | null; calendar_entry_id: string | null };
+        return [data.start_at, data.end_at, data.calendar_entry_id].join('|');
+      })
+      .toBe('||');
+
+    const gone = await request.get(`${API}/calendar/entries/${entryId as string}`, { headers: auth(session) });
+    expect(gone.status()).toBe(404);
+
+    // The drawer now shows no time and no add-to-calendar action.
+    await page.goto('/events');
+    await expect(page.getByTestId(`event-card-${id}`)).toBeVisible({ timeout: 20_000 });
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

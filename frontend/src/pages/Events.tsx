@@ -167,8 +167,9 @@ export default function Events() {
         title: editForm.title,
         event_type: editForm.event_type,
         commitment_status: editForm.commitment_status,
-        ...(editForm.start_at ? { start_at: new Date(editForm.start_at).toISOString() } : {}),
-        ...(editForm.end_at ? { end_at: new Date(editForm.end_at).toISOString() } : {}),
+        // null clears both ends (timeless event, block released); undefined kept them.
+        start_at: editForm.start_at ? new Date(editForm.start_at).toISOString() : null,
+        end_at: editForm.end_at ? new Date(editForm.end_at).toISOString() : null,
         all_day: editForm.all_day,
         // null clears the field; `undefined` means "not sent" and the old value stayed.
         location: editForm.location.trim() ? editForm.location.trim() : null,

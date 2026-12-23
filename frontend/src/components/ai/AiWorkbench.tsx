@@ -38,7 +38,16 @@ const TYPES: Array<{ key: AnalysisType; labelKey: string; icon: typeof FileText 
   { key: 'SUGGESTED_ACTIONS', labelKey: 'ai.runActions', icon: Sparkles },
 ];
 
-export default function AiWorkbench({ enabled, presetNoteId }: { enabled: boolean; presetNoteId?: string }) {
+export default function AiWorkbench({
+  enabled,
+  presetNoteId,
+  presetNote,
+}: {
+  enabled: boolean;
+  presetNoteId?: string;
+  /** The open note, so a note older than the picker window still shows as chosen. */
+  presetNote?: { id: string; title: string; privacy_level?: Note['privacy_level'] };
+}) {
   const { t } = useTranslation();
   const { notify } = useToast();
   const [noteId, setNoteId] = useState(presetNoteId ?? '');
@@ -82,7 +91,12 @@ export default function AiWorkbench({ enabled, presetNoteId }: { enabled: boolea
     );
   }
 
-  const selected = (notes.data ?? []).find((note) => note.id === noteId);
+  const list = notes.data ?? [];
+  // The picker lists the newest notes; the open note may be older than that window.
+  // Without its own <option> the select would look empty while the run still used it.
+  const options =
+    presetNote && !list.some((note) => note.id === presetNote.id) ? [presetNote, ...list] : list;
+  const selected = options.find((note) => note.id === noteId);
 
   return (
     <section className="card min-w-0 p-5" data-testid="ai-workbench">
@@ -109,7 +123,7 @@ export default function AiWorkbench({ enabled, presetNoteId }: { enabled: boolea
               data-testid="ai-note-select"
             >
               <option value="">{t('ai.pickNotePlaceholder')}</option>
-              {(notes.data ?? []).map((note) => (
+              {options.map((note) => (
                 <option key={note.id} value={note.id}>
                   {(note.title || t('notes.noTitle')).slice(0, 60)}
                   {note.privacy_level === 'PRIVATE' ? ` — ${t('ai.privateShort')}` : ''}

@@ -113,7 +113,8 @@ export default function DisruptionCard() {
           {proposal.reason === 'no_free_time' && (
             <>
               {' '}
-              <Link to="/settings" className="underline">
+              {/* The working-hours rule lives on the planning tab now. */}
+              <Link to="/settings?tab=planning" className="underline" data-testid="recovery-working-hours-link">
                 {t('recovery.setWorkingHours')}
               </Link>
             </>

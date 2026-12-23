@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import Redis from 'ioredis';
 
 /**
  * Every e2e file starts with an empty throttle window.
@@ -9,11 +9,25 @@ import { execFileSync } from 'node:child_process';
  * that says nothing about the code under test. globalSetup clears the window
  * once; clearing it per file does the same for every suite in the run.
  *
+ * This talks to Redis through the driver the app already uses (ioredis) rather
+ * than shelling out to `redis-cli`, which is not installed on the CI runner.
  * Within a file the counters behave normally, so the tests that flood a limiter
  * on purpose (e.g. `/oauth/token` 20/min) still see it trip.
  */
-try {
-  execFileSync('bash', ['-lc', "redis-cli --scan --pattern 'throttle:*' | xargs -r redis-cli del >/dev/null"]);
-} catch {
-  /* no redis-cli on this host: suites still run, they just share the window */
-}
+beforeAll(async () => {
+  const client = new Redis(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379', {
+    lazyConnect: true,
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
+  });
+  client.on('error', () => undefined);
+  try {
+    await client.connect();
+    const keys = await client.keys('throttle:*');
+    if (keys.length) await client.del(...keys);
+  } catch {
+    /* redis unavailable: suites still run, they just share the window */
+  } finally {
+    client.disconnect();
+  }
+});

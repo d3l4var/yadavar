@@ -39,6 +39,10 @@ import { CounselOrchestrator } from './knowledge/counsel-orchestrator';
 
 export const MAX_CALLS_PER_TURN = 4;
 
+/** «بی‌خیال» / «cancel» while a draft is pending: drop the draft instead of nagging. */
+const DRAFT_CANCEL =
+  /^(?:بی[\s\u200c]?خیال(?:ش|شو|بشو)?|ولش(?: کن)?|لغو(?:ش)?(?: کن)?|انصراف|نه(?: ممنون)?|cancel|never\s*mind|forget\s+it|drop\s+it|nvm)[.!؟?]*$/i;
+
 const MAX_QUESTION = 500;
 
 interface TaskRow {
@@ -243,6 +247,29 @@ export class AgentAskService {
     // main detail is missing the chat asks for it and the draft rides along with the
     // next turn; once complete the proposal carries the details. Only for the rule
     // planner: a provider plan is already structured, and a draft is always ours.
+    // «بی‌خیال» while a draft is pending: the user is done with it. Say so and drop
+    // it — otherwise the pending question would be asked again on every turn.
+    if (activity?.draft && DRAFT_CANCEL.test(trimmed)) {
+      const ctx = await this.runs.begin(user.userId, user.scopes, undefined, 'agent.ask:ACTIVITY');
+      await this.runs.finish(ctx.runId, 'COMPLETED');
+      return {
+        run_id: ctx.runId,
+        correlation_id: ctx.correlationId,
+        planner: plannerUsed,
+        intent: 'ACTIVITY',
+        answer: persian ? 'باشه، بی‌خیالش شدم.' : 'Okay, dropped it.',
+        turn: analyzeTurn(trimmed, history),
+        citations: [],
+        sources: [],
+        answer_engine: null,
+        deterministic: true,
+        proposal: null,
+        tool_calls: [] as Array<{ tool: string; reason: string; status: 'OK' | 'FAILED'; error: string | null }>,
+        activity: null,
+        activity_draft: null,
+      };
+    }
+
     const activityShape =
       plannerUsed === this.planner.name ? this.activityTurn(trimmed, now, plan, activity) : null;
     if (activityShape) {

@@ -206,4 +206,19 @@ describe('activity details through /agent/ask', () => {
     expect(result.answer).toContain('Work: meeting with Sara');
     expect(result.answer).toContain('The details are complete');
   });
+
+  it('a cancel word drops the pending draft instead of asking again', async () => {
+    const { service, proposed } = harness();
+    const first = await ask(service, 'فردا ساعت ۹ صبح قرص بخورم');
+    const draft = first.activity_draft as ActivityShape;
+    expect(draft).toBeTruthy();
+
+    const cancelled = await ask(service, 'بی‌خیال', draft);
+
+    expect(cancelled.activity).toBeNull();
+    expect(cancelled.activity_draft).toBeNull();
+    expect(cancelled.proposal).toBeNull();
+    expect(cancelled.answer).toContain('بی‌خیال');
+    expect(proposed).toHaveLength(0);
+  });
 });

@@ -105,6 +105,9 @@ interface Notification {
   body: string;
   status: 'PENDING' | 'SENT' | 'READ' | 'DISMISSED';
   scheduled_at: string;
+  /** The row this notification points at (for DETAIL_REQUEST: the gap id). */
+  entity_type?: string | null;
+  entity_id?: string | null;
   /** A3.2 — present only on rows the sweep created with a plan. */
   agent_plan_id?: string | null;
   /** D7 — the live state of the linked plan; null on plain rows. */
@@ -199,6 +202,12 @@ export function NotificationBell() {
     enabled: open,
   });
   const followupList = followups.data ?? [];
+  const gapById: Record<string, Followup> = Object.fromEntries(followupList.map((gap) => [gap.id, gap]));
+  // An OPEN gap whose DETAIL_REQUEST notification is no longer shown (answered
+  // elsewhere, dismissed) still needs a way back to the user.
+  const orphanGaps = followupList.filter(
+    (gap) => !items.some((item) => item.notification_type === 'DETAIL_REQUEST' && item.entity_id === gap.id),
+  );
   const invalidateFollowups = () => {
     invalidate();
     void queryClient.invalidateQueries({ queryKey: ['agent-followups'] });
@@ -313,6 +322,94 @@ export function NotificationBell() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  // One card for one gap: a DETAIL_REQUEST notification row and an orphan gap (still
+  // OPEN after its notification was dismissed) share these controls.
+  const renderGapControls = (gap: Followup) => (
+    <div data-testid="followup-item">
+      <p className="text-[11px] font-medium text-ink-800">{gap.entity_title || '—'}</p>
+      <p className="mt-0.5 text-[11px] leading-5 text-ink-600" data-testid="followup-question">
+        {gapQuestion(gap.question_key)}
+      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {gap.kind === 'date' && (
+          <>
+            <input
+              type="datetime-local"
+              className="input px-1.5 py-0.5 text-[11px]"
+              data-testid="followup-date"
+              value={followupDrafts[gap.id] ?? ''}
+              onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [gap.id]: event.target.value }))}
+            />
+            <button
+              type="button"
+              className="btn-primary px-2 py-0.5 text-[11px]"
+              data-testid="followup-save"
+              disabled={!followupDrafts[gap.id] || answerFollowup.isPending}
+              onClick={() =>
+                answerFollowup.mutate({
+                  id: gap.id,
+                  value: new Date(followupDrafts[gap.id]).toISOString(),
+                })
+              }
+            >
+              {t('agent.followupSave')}
+            </button>
+          </>
+        )}
+        {gap.kind === 'text' && (
+          <>
+            <input
+              className="input px-1.5 py-0.5 text-[11px]"
+              data-testid="followup-text"
+              value={followupDrafts[gap.id] ?? ''}
+              onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [gap.id]: event.target.value }))}
+            />
+            <button
+              type="button"
+              className="btn-primary px-2 py-0.5 text-[11px]"
+              data-testid="followup-save"
+              disabled={!(followupDrafts[gap.id] ?? '').trim() || answerFollowup.isPending}
+              onClick={() => answerFollowup.mutate({ id: gap.id, value: (followupDrafts[gap.id] ?? '').trim() })}
+            >
+              {t('agent.followupSave')}
+            </button>
+          </>
+        )}
+        {(gap.kind === 'enum' || gap.kind === 'number' || gap.kind === 'folder') &&
+          gap.options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="btn-ghost px-2 py-0.5 text-[11px]"
+              data-testid="followup-option"
+              disabled={answerFollowup.isPending}
+              onClick={() =>
+                answerFollowup.mutate({
+                  id: gap.id,
+                  value: gap.kind === 'number' ? Number(option.value) : option.value,
+                })
+              }
+            >
+              {gap.kind === 'enum'
+                ? levelLabel(option.value)
+                : gap.kind === 'number'
+                  ? `${option.value} ${t('agent.minuteShort')}`
+                  : (option.label ?? option.value)}
+            </button>
+          ))}
+        <button
+          type="button"
+          className="ms-auto text-ink-400 hover:text-ink-600"
+          data-testid="followup-dismiss"
+          aria-label={t('agent.followupSkip')}
+          onClick={() => dismissFollowup.mutate(gap.id)}
+        >
+          <X size={13} />
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="relative">
       <button
@@ -341,97 +438,17 @@ export function NotificationBell() {
         >
           <p className="px-2 py-1 text-[11px] font-semibold text-ink-600">{t('notifications.title')}</p>
 
-          {followupList.length > 0 && (
-            <div className="mb-1 border-b border-ink-100 pb-1" data-testid="followup-list">
+          {orphanGaps.length > 0 && (
+            <>
               <p className="px-2 py-1 text-[11px] font-semibold text-primary-700">{t('agent.followupsTitle')}</p>
-              <ul className="max-h-64 space-y-1 overflow-y-auto">
-                {followupList.map((item) => (
-                  <li key={item.id} className="rounded-xl bg-primary-50/60 p-2" data-testid="followup-item">
-                    <p className="text-[11px] font-medium text-ink-800">{item.entity_title || '—'}</p>
-                    <p className="mt-0.5 text-[11px] leading-5 text-ink-600" data-testid="followup-question">
-                      {gapQuestion(item.question_key)}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      {item.kind === 'date' && (
-                        <>
-                          <input
-                            type="datetime-local"
-                            className="input px-1.5 py-0.5 text-[11px]"
-                            data-testid="followup-date"
-                            value={followupDrafts[item.id] ?? ''}
-                            onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [item.id]: event.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="btn-primary px-2 py-0.5 text-[11px]"
-                            data-testid="followup-save"
-                            disabled={!followupDrafts[item.id] || answerFollowup.isPending}
-                            onClick={() =>
-                              answerFollowup.mutate({
-                                id: item.id,
-                                value: new Date(followupDrafts[item.id]).toISOString(),
-                              })
-                            }
-                          >
-                            {t('agent.followupSave')}
-                          </button>
-                        </>
-                      )}
-                      {item.kind === 'text' && (
-                        <>
-                          <input
-                            className="input px-1.5 py-0.5 text-[11px]"
-                            data-testid="followup-text"
-                            value={followupDrafts[item.id] ?? ''}
-                            onChange={(event) => setFollowupDrafts((prev) => ({ ...prev, [item.id]: event.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="btn-primary px-2 py-0.5 text-[11px]"
-                            data-testid="followup-save"
-                            disabled={!(followupDrafts[item.id] ?? '').trim() || answerFollowup.isPending}
-                            onClick={() => answerFollowup.mutate({ id: item.id, value: (followupDrafts[item.id] ?? '').trim() })}
-                          >
-                            {t('agent.followupSave')}
-                          </button>
-                        </>
-                      )}
-                      {(item.kind === 'enum' || item.kind === 'number' || item.kind === 'folder') &&
-                        item.options.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className="btn-ghost px-2 py-0.5 text-[11px]"
-                            data-testid="followup-option"
-                            disabled={answerFollowup.isPending}
-                            onClick={() =>
-                              answerFollowup.mutate({
-                                id: item.id,
-                                value: item.kind === 'number' ? Number(option.value) : option.value,
-                              })
-                            }
-                          >
-                            {item.kind === 'enum'
-                              ? levelLabel(option.value)
-                              : item.kind === 'number'
-                                ? `${option.value} ${t('agent.minuteShort')}`
-                                : (option.label ?? option.value)}
-                          </button>
-                        ))}
-                      <button
-                        type="button"
-                        className="ms-auto text-ink-400 hover:text-ink-600"
-                        data-testid="followup-dismiss"
-                        aria-label={t('agent.followupSkip')}
-                        onClick={() => dismissFollowup.mutate(item.id)}
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
+              <ul className="mb-1 space-y-1 border-b border-ink-100 pb-1" data-testid="followup-orphans">
+                {orphanGaps.map((gap) => (
+                  <li key={`orphan-${gap.id}`} className="rounded-xl bg-primary-50/60 p-2">
+                    {renderGapControls(gap)}
                   </li>
                 ))}
               </ul>
-            </div>
+            </>
           )}
 
           {delivered.isLoading ? (
@@ -442,7 +459,18 @@ export function NotificationBell() {
             </p>
           ) : (
             <ul className="max-h-80 space-y-1 overflow-y-auto">
-              {items.map((item) => (
+              {items.map((item) => {
+                // A DETAIL_REQUEST notification IS the question card: the gap its
+                // entity_id points at supplies the title, kind and options.
+                const gap = item.notification_type === 'DETAIL_REQUEST' ? gapById[item.entity_id ?? ''] : undefined;
+                if (item.notification_type === 'DETAIL_REQUEST' && gap) {
+                  return (
+                    <li key={item.id} className="rounded-xl bg-primary-50/60 p-2" data-testid="notification-item">
+                      {renderGapControls(gap)}
+                    </li>
+                  );
+                }
+                return (
                 <li key={item.id} className="rounded-xl p-2 hover:bg-ink-50" data-testid="notification-item">
                   <p className="text-xs font-medium text-ink-800">{item.title}</p>
                   <p className="mt-0.5 text-[11px] leading-5 text-ink-500">{item.body}</p>
@@ -540,8 +568,9 @@ export function NotificationBell() {
                       {new Date(item.scheduled_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
 

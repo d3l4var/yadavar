@@ -123,6 +123,45 @@ paths:
                 $ref: '#/components/schemas/TokenPair'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: تغییر رمز عبور حساب جاری
+      description: |
+        رمز فعلی بررسی می‌شود (Argon2id)؛ رمز نادرست ۴۰۰ با `reason:
+        INVALID_CURRENT_PASSWORD` و رمز یکسان با فعلی ۴۰۰ با `reason: SAME_PASSWORD`.
+        با موفقیت، همهٔ نشست‌های تازه‌سازی (refresh) باطل می‌شوند و یک جفت توکن تازه
+        برای همین دستگاه صادر می‌شود؛ access tokenهای قبلی تا انقضای خود (پیش‌فرض ۱ ساعت) معتبر می‌مانند.
+        توکن‌های refresh قدیمی که بعداً ارائه شوند ۴۰۱ تمیز می‌گیرند و نشست تازهٔ همین دستگاه را باطل نمی‌کنند.
+      operationId: authChangePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                  minLength: 1
+                new_password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: رمز تغییر کرد و توکن‌های تازه صادر شدند
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /auth/logout:
     post:
       tags: [Auth]

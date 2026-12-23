@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Check, Clock, ListChecks, MapPin, Pencil, Trash2, Users, X } from 'lucide-react';
+import { CalendarPlus, Check, Clock, ListChecks, MapPin, Pencil, Trash2, Users, X } from 'lucide-react';
 import { del, errorMessage, get, patch, post } from '../lib/api';
 import { Badge, Drawer, ErrorState, LoadingBlock, Modal, useToast } from './ui';
 import EventFields, { type EventDraft } from './EventFields';
@@ -118,6 +118,17 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['event', id] });
       void queryClient.invalidateQueries({ queryKey: ['events'] });
+    },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
+  // The board row offers this; the drawer did not, so an event opened from the
+  // board (or after editing its time) had no path to the calendar from here.
+  const addCalendar = useMutation({
+    mutationFn: () => post<unknown>(`/events/${id}/add-to-calendar`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries();
+      notify(t('events.addedToCalendarToast'), 'success');
     },
     onError: (err) => notify(errorMessage(err), 'error'),
   });
@@ -281,6 +292,17 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {!isCanceled && !data.calendar_entry_id && data.start_at && data.end_at && (
+                <button
+                  className="btn-soft"
+                  onClick={() => addCalendar.mutate()}
+                  disabled={addCalendar.isPending}
+                  type="button"
+                  data-testid="event-add-calendar"
+                >
+                  <CalendarPlus size={15} /> {t('events.calendarBtn')}
+                </button>
+              )}
               {!isCanceled && data.commitment_status !== 'CONFIRMED' && (
                 <button className="btn-soft" onClick={() => confirm.mutate()} type="button" data-testid="event-confirm">
                   <Check size={15} /> {t('events.approve')}

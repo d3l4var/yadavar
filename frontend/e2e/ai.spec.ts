@@ -64,6 +64,10 @@ test.describe('ai', () => {
     await expect(page.getByTestId('note-ai')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('note-ai')).toContainText('اجازهٔ هوش مصنوعی');
     await expect(page.getByTestId('analyze-note')).toHaveCount(0);
+    // The way to turn it on is one link away (the consent switch lives in Settings).
+    const consentLink = page.getByTestId('ai-consent-link');
+    await expect(consentLink).toBeVisible();
+    await expect(consentLink).toHaveAttribute('href', '/settings?tab=assistant');
 
     // Turning it on is one click on the AI page — the single home for consent.
     await page.goto('/settings?tab=assistant');
@@ -75,6 +79,9 @@ test.describe('ai', () => {
 
     // Now the note offers the analysis, and the summary comes from the text.
     await page.goto(`/notes?note=${noteId}`);
+    // The workbench is part of the note's analysis section now, not a detached block.
+    await expect(page.getByTestId('note-ai').getByTestId('ai-workbench')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ai-consent-link')).toHaveCount(0);
     await page.getByTestId('analyze-note').click();
     const summary = page.getByTestId('ai-summary');
     await expect(summary).toBeVisible({ timeout: 20_000 });
@@ -94,5 +101,7 @@ test.describe('ai', () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     await expect(card).toContainText('یادداشت خصوصی هرگز تحلیل نمی‌شود');
     await expect(page.getByTestId('analyze-note')).toHaveCount(0);
+    // A private note never gets the workbench asked about it either.
+    await expect(page.getByTestId('note-ai').getByTestId('ai-workbench')).toHaveCount(0);
   });
 });

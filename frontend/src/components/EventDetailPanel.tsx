@@ -23,6 +23,8 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attendeeName, setAttendeeName] = useState('');
+  const [attendeeEmail, setAttendeeEmail] = useState('');
 
   const event = useQuery({
     queryKey: ['event', id],
@@ -83,6 +85,18 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
     onError: (err) => notify(errorMessage(err), 'error'),
   });
 
+  // Attendees live on the event (event_attendees). PATCH replaces the list, so
+  // adding is "existing + new" and removing is "existing without one".
+  const saveAttendees = useMutation({
+    mutationFn: (next: Array<{ name: string; email?: string }>) => patch<Event>(`/events/${id}`, { attendees: next }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['event', id] });
+      void queryClient.invalidateQueries({ queryKey: ['events'] });
+      notify(t('eventDetail.attendeesSaved'), 'success');
+    },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
   const confirm = useMutation({
     mutationFn: () => post<Event>(`/events/${id}/confirm`, {}),
     onSuccess: () => {
@@ -107,6 +121,23 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
   const followups = data?.event_followups ?? [];
   const attendees = data?.event_attendees ?? [];
   const isCanceled = data?.status === 'CANCELED';
+  const emailTrimmed = attendeeEmail.trim();
+  const emailValid = !emailTrimmed || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed);
+  const addAttendee = () => {
+    const name = attendeeName.trim();
+    if (!name || !emailValid) return;
+    const next = attendees.map((a) => ({ name: a.name, email: a.email ?? undefined }));
+    next.push({ name, email: emailTrimmed || undefined });
+    saveAttendees.mutate(next);
+    setAttendeeName('');
+    setAttendeeEmail('');
+  };
+  const removeAttendee = (index: number) => {
+    const next = attendees
+      .filter((_, position) => position !== index)
+      .map((a) => ({ name: a.name, email: a.email ?? undefined }));
+    saveAttendees.mutate(next);
+  };
 
   return (
     <Drawer open onClose={onClose} title={data?.title ?? t('events.editTitle')}>
@@ -216,15 +247,65 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
               {attendees.length ? (
                 <ul className="space-y-1 text-sm text-ink-800">
                   {attendees.map((attendee, index) => (
-                    <li key={attendee.id ?? `${attendee.name}-${index}`} className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate">{attendee.name}</span>
-                      <span className="shrink-0 text-[10px] text-ink-400">{attendee.status ?? '—'}</span>
+                    <li key={attendee.id ?? `${attendee.name}-${index}`} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate">
+                        {attendee.name}
+                        {attendee.email && <span className="ms-1 text-[10px] text-ink-400" dir="ltr">{attendee.email}</span>}
+                      </span>
+                      <button
+                        type="button"
+                        className="rounded-lg p-1 text-ink-400 hover:bg-red-50 hover:text-red-600"
+                        aria-label={t('eventDetail.attendeeRemoveAria', { name: attendee.name })}
+                        disabled={saveAttendees.isPending}
+                        onClick={() => removeAttendee(index)}
+                        data-testid={`attendee-remove-${index}`}
+                      >
+                        <X size={13} />
+                      </button>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <p className="text-xs text-ink-400">{t('eventDetail.noAttendees')}</p>
               )}
+
+              <div className="mt-2 space-y-1.5 border-t border-ink-100 pt-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-0 flex-1 text-[11px] text-ink-600">
+                    {t('eventDetail.attendeeName')}
+                    <input
+                      className="input mt-1 py-1 text-xs"
+                      data-testid="attendee-name"
+                      value={attendeeName}
+                      onChange={(event) => setAttendeeName(event.target.value)}
+                    />
+                  </label>
+                  <label className="min-w-0 flex-1 text-[11px] text-ink-600">
+                    {t('eventDetail.attendeeEmail')}
+                    <input
+                      className="input mt-1 py-1 text-xs"
+                      dir="ltr"
+                      data-testid="attendee-email"
+                      value={attendeeEmail}
+                      onChange={(event) => setAttendeeEmail(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-soft px-3 py-1 text-xs"
+                    data-testid="attendee-add"
+                    disabled={!attendeeName.trim() || !emailValid || saveAttendees.isPending}
+                    onClick={addAttendee}
+                  >
+                    <Users size={13} /> {t('eventDetail.attendeeAdd')}
+                  </button>
+                </div>
+                {!emailValid && (
+                  <p className="text-[11px] text-red-600" role="alert" data-testid="attendee-email-error">
+                    {t('eventDetail.attendeeEmailInvalid')}
+                  </p>
+                )}
+              </div>
 
               {(preparations.length > 0 || followups.length > 0) && (
                 <div className="mt-3 space-y-2 border-t border-ink-100 pt-2">

@@ -6910,8 +6910,14 @@ components:
         end_at:
           type: string
           format: date-time
+        all_day:
+          type: boolean
         location:
           type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
         entry_type:
           $ref: '#/components/schemas/EntryType'
     ScheduleHistoryItem:
@@ -7588,6 +7594,18 @@ components:
           items:
             type: string
             format: uuid
+        attendees:
+          type: array
+          description: فهرست جایگزین می‌شود؛ هر شرکت‌کننده با نام و ایمیل اختیاری.
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+              email:
+                type: string
+                format: email
         requires_confirmation:
           type: boolean
     EventAttendee:

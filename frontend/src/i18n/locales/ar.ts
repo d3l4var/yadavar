@@ -391,6 +391,12 @@ const ar = {
     noAttendees: 'لا مشاركين مسجلين.',
     preparations: 'التحضير',
     followups: 'المتابعة',
+    attendeeName: 'اسم المشارك',
+    attendeeEmail: 'البريد (اختياري)',
+    attendeeAdd: 'إضافة',
+    attendeeRemoveAria: 'إزالة {{name}} من المشاركين',
+    attendeeEmailInvalid: 'البريد الإلكتروني غير صالح.',
+    attendeesSaved: 'حُفظ المشاركون.',
   },
   location: {
     title: 'الموقع',

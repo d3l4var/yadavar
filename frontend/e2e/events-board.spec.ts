@@ -209,6 +209,77 @@ test.describe('events board', () => {
     expect(data.description).toBeNull();
   });
 
+  test('attendees can be added and removed in the drawer, and the linked block follows all_day and location', async ({
+    page,
+    request,
+  }) => {
+    const start = new Date(Date.now() + 5 * 86_400_000);
+    const end = new Date(start.getTime() + 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد مهمان ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        location: 'اتاق الف',
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+    const attached = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(attached.ok(), await attached.text()).toBeTruthy();
+    const entryId = (await attached.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    const people = page.getByTestId('event-people');
+    await expect(people).toBeVisible({ timeout: 15_000 });
+
+    // Add with a name only.
+    await page.getByTestId('attendee-name').fill('سارا');
+    await page.getByTestId('attendee-add').click();
+    await expect(people).toContainText('سارا', { timeout: 10_000 });
+    await expect(people).toContainText('(1)');
+
+    // An invalid email disables the add button and explains why.
+    await page.getByTestId('attendee-name').fill('حسن');
+    await page.getByTestId('attendee-email').fill('not-an-email');
+    await expect(page.getByTestId('attendee-email-error')).toBeVisible();
+    await expect(page.getByTestId('attendee-add')).toBeDisabled();
+    await page.getByTestId('attendee-email').fill('hasan@example.com');
+    await page.getByTestId('attendee-add').click();
+    await expect(people).toContainText('hasan@example.com', { timeout: 10_000 });
+    await expect(people).toContainText('(2)');
+
+    // Remove the first attendee: the server list is replaced, not appended.
+    await page.getByTestId('attendee-remove-0').click();
+    await expect(people).not.toContainText('سارا', { timeout: 10_000 });
+    await expect(people).toContainText('حسن');
+    const listed = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    const attendees =
+      ((await listed.json()).data as { event_attendees?: Array<{ name: string }> }).event_attendees ?? [];
+    expect(attendees.map((a) => a.name)).toEqual(['حسن']);
+
+    // Edit from the drawer: all-day and the new location must reach the linked block.
+    await page.getByTestId('event-edit-page').click();
+    await page.getByTestId('event-all-day').check();
+    await page.getByLabel('مکان').fill('اتاق ب');
+    await page.getByTestId('event-save').click();
+    await expect(page.getByText('رویداد ویرایش شد.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('event-detail')).toContainText('اتاق ب');
+
+    const entry = await request.get(`${API}/calendar/entries/${entryId}`, { headers: auth(session) });
+    const entryData = (await entry.json()).data as { all_day: boolean; location: string | null };
+    expect(entryData.all_day).toBe(true);
+    expect(entryData.location).toBe('اتاق ب');
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

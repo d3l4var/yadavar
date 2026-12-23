@@ -111,7 +111,7 @@ export default function Settings() {
             data-testid={`settings-tab-${id}`}
             className={clsx(
               'flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition',
-              tab === id ? 'bg-primary-500 text-white shadow-sm' : 'text-ink-600 hover:bg-ink-50 dark:hover:bg-white/10',
+              tab === id ? 'bg-primary-600 text-white shadow-sm' : 'text-ink-600 hover:bg-ink-50 dark:hover:bg-white/10',
             )}
             onClick={() => setTab(id)}
           >

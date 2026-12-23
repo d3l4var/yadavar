@@ -59,7 +59,7 @@ test.describe('agent plan and react surface (AX-4/AX-5)', () => {
 
   test('the Settings switch grants agent.converse and the plan and react modes appear', async ({ page, request }) => {
     await signIn(page, current);
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
 
     const aiConsent = page.getByTestId('ai-consent');
     if (!(await aiConsent.isChecked())) await aiConsent.check();

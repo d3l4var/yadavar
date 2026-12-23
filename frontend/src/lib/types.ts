@@ -80,6 +80,8 @@ export interface Label {
   workflow_enabled: boolean;
   is_custom_family?: boolean;
   created_at?: string;
+  /** How many entities carry the label — counted by GET /labels. */
+  usage_count?: number;
 }
 
 export interface ProgressStep {

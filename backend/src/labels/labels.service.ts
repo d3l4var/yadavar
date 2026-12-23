@@ -44,7 +44,7 @@ export class LabelsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(userId: string, family?: string, search?: string) {
-    return this.prisma.labels.findMany({
+    const labels = await this.prisma.labels.findMany({
       where: {
         user_id: userId,
         ...(family ? { family: family as Prisma.labelsWhereInput['family'] } : {}),
@@ -52,6 +52,15 @@ export class LabelsService {
       },
       orderBy: [{ family: 'asc' }, { name: 'asc' }],
     });
+    if (!labels.length) return [];
+    // The board shows how much each label is used; one grouped count, not N+1.
+    const counts = await this.prisma.label_relations.groupBy({
+      by: ['label_id'],
+      where: { label_id: { in: labels.map((label) => label.id) } },
+      _count: { _all: true },
+    });
+    const usage = new Map(counts.map((row) => [row.label_id, row._count._all]));
+    return labels.map((label) => ({ ...label, usage_count: usage.get(label.id) ?? 0 }));
   }
 
   /** The five neutral colours belong to unlabelled items; a label may not take one. */

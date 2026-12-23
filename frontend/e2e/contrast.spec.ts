@@ -22,12 +22,12 @@ test('every route meets WCAG AA contrast in light and dark mode', async ({ page 
   // the last theme clicked is the one every later spec inherits. Remember the
   // starting mode and put it back: a suite where one test silently repaints the
   // account for the next one is how "today" started failing in dark mode only.
-  await page.goto('/settings');
+  await page.goto('/settings?tab=appearance');
   const startedIn = (await page.locator('html').getAttribute('data-theme')) ?? 'light';
 
   try {
   for (const theme of ['light', 'dark'] as const) {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=appearance');
     await page.getByRole('button', { name: theme === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
@@ -82,7 +82,7 @@ test('every route meets WCAG AA contrast in light and dark mode', async ({ page 
   }
 
   } finally {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=appearance');
     await page.getByRole('button', { name: startedIn === 'dark' ? /^تاریک$/ : /^روشن$/ }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', startedIn);
   }

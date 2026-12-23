@@ -7601,9 +7601,13 @@ components:
         start_at:
           type: string
           format: date-time
+          nullable: true
+          description: null هر دو سر زمان را پاک می‌کند (رویداد بی‌زمان)؛ بلوک تقویم آزاد می‌شود.
         end_at:
           type: string
           format: date-time
+          nullable: true
+          description: null هر دو سر زمان را پاک می‌کند؛ یک سر زمان به‌تنهایی ۴۰۰ می‌دهد.
         all_day:
           type: boolean
         location:

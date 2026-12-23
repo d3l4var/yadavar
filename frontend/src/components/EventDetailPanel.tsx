@@ -69,8 +69,9 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
         title: draft?.title,
         event_type: draft?.event_type,
         commitment_status: draft?.commitment_status,
-        ...(draft?.start_at ? { start_at: new Date(draft.start_at).toISOString() } : {}),
-        ...(draft?.end_at ? { end_at: new Date(draft.end_at).toISOString() } : {}),
+        // null clears both ends; the server rejects a half-cleared range (400).
+        start_at: draft?.start_at ? new Date(draft.start_at).toISOString() : null,
+        end_at: draft?.end_at ? new Date(draft.end_at).toISOString() : null,
         all_day: draft?.all_day ?? false,
         // null clears the field; an empty string used to be swallowed as undefined
         // and the old location/description stayed forever.

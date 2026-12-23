@@ -40,6 +40,7 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
       commitment_status: data.commitment_status ?? 'TENTATIVE',
       start_at: data.start_at ? toLocalInput(new Date(data.start_at)) : '',
       end_at: data.end_at ? toLocalInput(new Date(data.end_at)) : '',
+      all_day: data.all_day ?? false,
       location: data.location ?? '',
       description: data.description ?? '',
       label_ids: (data.labels ?? []).map((label) => label.id),
@@ -55,8 +56,11 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
         commitment_status: draft?.commitment_status,
         ...(draft?.start_at ? { start_at: new Date(draft.start_at).toISOString() } : {}),
         ...(draft?.end_at ? { end_at: new Date(draft.end_at).toISOString() } : {}),
-        location: draft?.location || undefined,
-        description: draft?.description || undefined,
+        all_day: draft?.all_day ?? false,
+        // null clears the field; an empty string used to be swallowed as undefined
+        // and the old location/description stayed forever.
+        location: draft?.location.trim() ? draft!.location.trim() : null,
+        description: draft?.description.trim() ? draft!.description : null,
         label_ids: draft?.label_ids ?? [],
         // An explicit edit is allowed to move a confirmed event back to tentative.
         requires_confirmation: true,
@@ -114,7 +118,7 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
         ) : data ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="ink">{data.event_type}</Badge>
+              <Badge tone="ink">{t(`events.types.${data.event_type}`, { defaultValue: data.event_type })}</Badge>
               <Badge tone={data.commitment_status === 'CONFIRMED' ? 'green' : 'amber'}>
                 {data.commitment_status === 'CONFIRMED' ? t('events.confirmed') : t('events.tentative')}
               </Badge>
@@ -153,8 +157,12 @@ export default function EventDetailPanel({ id, onClose }: { id: string; onClose:
                 <dt className="text-[11px] font-medium text-ink-500">{t('entryDetail.time')}</dt>
                 <dd className="mt-0.5 flex items-center gap-1.5 text-sm text-ink-800" dir="ltr">
                   <Clock size={14} className="text-ink-400" aria-hidden />
-                  {data.start_at ? `${fmtDate(data.start_at)} · ${fmtTime(data.start_at)}` : '—'}
-                  {data.end_at ? `–${fmtTime(data.end_at)}` : ''}
+                  {data.all_day
+                    ? `${data.start_at ? fmtDate(data.start_at) : '—'} · ${t('events.allDay')}`
+                    : data.start_at
+                      ? `${fmtDate(data.start_at)} · ${fmtTime(data.start_at)}`
+                      : '—'}
+                  {!data.all_day && data.end_at ? `–${fmtTime(data.end_at)}` : ''}
                 </dd>
               </div>
               <div>

@@ -3371,4 +3371,43 @@ describe('Yadavar API (e2e)', () => {
       expect(rotated.body.data.access_token).toBeTruthy();
     });
   });
+
+
+  describe('Event field clearing (e2e)', () => {
+    it('clears location and description with null and stores all_day', async () => {
+      const start = new Date(Date.now() + 86_400_000);
+      const end = new Date(start.getTime() + 3_600_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد تمیزکاری',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: end.toISOString(),
+          location: 'اتاق ۱',
+          description: 'یادداشت اولیه',
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+
+      const patched = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ location: null, description: null, all_day: true })
+        .expect(200);
+      expect(patched.body.data.location).toBeNull();
+      expect(patched.body.data.description).toBeNull();
+      expect(patched.body.data.all_day).toBe(true);
+
+      const fetched = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(fetched.body.data.location).toBeNull();
+      expect(fetched.body.data.description).toBeNull();
+      expect(fetched.body.data.all_day).toBe(true);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
 });

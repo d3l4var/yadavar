@@ -194,7 +194,7 @@ test.describe('selection, bulk actions and locations', () => {
     expect(saved.ok(), await saved.text()).toBeTruthy();
     const row = (await saved.json()).data.find((p: { name: string }) => p.name === 'شیراز');
 
-    await page.goto('/settings');
+    await page.goto('/settings?tab=appearance');
     const section = page.getByTestId('location-settings');
     await expect(section).toBeVisible({ timeout: 20_000 });
 
@@ -260,7 +260,7 @@ test.describe('selection, bulk actions and locations', () => {
   });
 
   test('the location search offers cities with coordinates', async ({ page }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=appearance');
     const input = page.getByTestId('place-search');
     await expect(input).toBeVisible({ timeout: 20_000 });
     await input.fill('Shiraz');

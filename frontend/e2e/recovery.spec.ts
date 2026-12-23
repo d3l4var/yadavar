@@ -165,7 +165,7 @@ test.describe('recovery', () => {
     // A brand-new account has a default profile but no WORKING_HOURS rule, so
     // capacity is unknown and the recovery card links to Settings. That link
     // used to be a dead end: Settings could only activate an existing profile.
-    await page.goto('/settings');
+    await page.goto('/settings?tab=planning');
     const create = page.getByTestId('create-working-hours');
     await expect(create).toBeVisible({ timeout: 20_000 });
     await create.click();
@@ -214,7 +214,7 @@ test.describe('recovery', () => {
   test('the planning method can be chosen in Settings', async ({ page }) => {
     // A method used to be a row nobody read; now choosing one is a PATCH that
     // replaces the profile's method list.
-    await page.goto('/settings');
+    await page.goto('/settings?tab=planning');
     const picker = page.getByTestId('method-picker');
     await expect(picker).toBeVisible({ timeout: 20_000 });
 

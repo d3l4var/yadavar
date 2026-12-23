@@ -109,21 +109,22 @@ for (const lang of LANGS) {
   }
 }
 
-test('the AI settings card and the audit panel are reachable and honest', async ({ page }) => {
-  // Both live on the AI page; Settings only links to it (one home per setting).
-  await page.goto('/settings');
+test('the AI settings card sits on the assistant tab, and the removed panels stay gone', async ({ page }) => {
+  await page.goto('/settings?tab=assistant');
   const card = page.getByTestId('ai-provider');
   await expect(card).toBeVisible({ timeout: 15_000 });
   // The card must name the provider the registry reports, not a placeholder.
   await expect(card).toContainText(/local-extractive|هوش مصنوعی/);
+  // The AI activity report (audit panel) and the brochure cards left Settings.
+  await expect(page.getByTestId('audit-log-panel')).toHaveCount(0);
 
-  const audit = page.getByTestId('audit-log-panel');
-  if (await audit.count()) {
-    // When the panel is present it must explain itself in the active language,
-    // not render raw keys (`title`, `recentActivity`) or English placeholders.
-    await expect(audit).toContainText(/هوش مصنوعی|ممیزی|دسترسی/);
-    await expect(audit).not.toContainText(/\b(title|subtitle|recentActivity|noActivity)\b/);
-  }
+  await page.goto('/settings');
+  await expect(page.getByTestId('settings-tabs')).toBeVisible();
+  await expect(page.getByTestId('ai-workbench')).toHaveCount(0);
+
+  // The workbench moved to the notes it analyses.
+  await page.goto('/notes');
+  await expect(page.getByTestId('ai-workbench')).toBeVisible({ timeout: 15_000 });
 });
 
 test('Escape closes the task drawer without leaving the page', async ({ page }) => {

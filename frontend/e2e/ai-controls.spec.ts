@@ -43,7 +43,7 @@ test.describe('AI module controls', () => {
   });
 
   test('consent gates the module switches, and a switch survives a reload', async ({ page, request }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
     const card = page.getByTestId('ai-settings');
     await expect(card).toBeVisible();
 
@@ -69,7 +69,7 @@ test.describe('AI module controls', () => {
   });
 
   test('says whether an external model is in use, and what it would receive', async ({ page }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
     const line = page.getByTestId('ai-external');
     await expect(line).toBeVisible();
 
@@ -92,7 +92,7 @@ test.describe('AI module controls', () => {
       expect(created.ok(), await created.text()).toBeTruthy();
     }
 
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
     const dashboard = page.getByTestId('privacy-dashboard');
     await expect(dashboard).toBeVisible();
     await expect(page.getByTestId('privacy-notes')).toContainText('2');
@@ -102,7 +102,7 @@ test.describe('AI module controls', () => {
   });
 
   test('proactive is its own consent: off here by default, works without master consent, survives a reload', async ({ page, request }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?tab=assistant');
     await expect(page.getByTestId('ai-proactive')).toBeVisible();
 
     // Its own switch. Nothing earlier in this file touches it, and the master

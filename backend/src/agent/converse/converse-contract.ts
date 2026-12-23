@@ -30,6 +30,7 @@
  */
 
 import { z } from 'zod';
+import { ActivityDraftSchema } from '../activity/draft-schema';
 
 // --- Request -----------------------------------------------------------------
 
@@ -54,6 +55,10 @@ export const ConverseRequestSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Activity details — the draft of an unfinished one-line request (client-held). */
+  activity_draft: ActivityDraftSchema.optional(),
+  /** The client's UTC offset in minutes (Tehran = 210), for «فردا ساعت ۵». */
+  utc_offset_minutes: z.number().int().min(-720).max(840).optional(),
 });
 
 export type HistoryTurn = z.infer<typeof HistoryTurnSchema>;

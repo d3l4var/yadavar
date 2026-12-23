@@ -8,6 +8,7 @@ import { LlmGateService } from '../llm/llm-gate.service';
 import { AgentConverseConsentService } from '../plans/agent-converse-consent.service';
 import { AgentPlansService } from '../plans/agent-plans.service';
 import { analyzeTurn, type TurnShape } from './turn-shape';
+import type { ActivityShape } from '../activity/activity-shape';
 import type { PlanBody, PlanStep } from '../plans/plan-contract';
 import { planSummary } from '../plans/plan-builder';
 import {
@@ -84,6 +85,9 @@ export interface ConverseResponse {
   /** Present only in PLAN mode: one batched approval with undo. */
   plan: ConversePlanView | null;
   tool_calls: Array<{ tool: string; reason: string; status: 'OK' | 'FAILED'; error: string | null }>;
+  /** Activity details (fallback turns): the four details and the draft while one is missing. */
+  activity?: ActivityShape | null;
+  activity_draft?: ActivityShape | null;
 }
 
 @Injectable()
@@ -107,8 +111,12 @@ export class ConverseService {
     // No provider, or the user never consented: the turn IS the A3 turn. Same
     // planner, same templates, same refusals — nothing here may widen what a
     // non-consented user can reach.
+    const activity = {
+      draft: (request.activity_draft as ActivityShape | undefined) ?? undefined,
+      utcOffsetMinutes: request.utc_offset_minutes,
+    };
     if (!(await this.llm.configuredFor(user.userId)) || !(await this.llm.allowed(user.userId))) {
-      return this.fallback(user, request.message, request.locale, request.context, request.history);
+      return this.fallback(user, request.message, request.locale, request.context, request.history, activity);
     }
 
     const ctx = await this.runs.begin(user.userId, user.scopes, undefined, 'agent.converse');
@@ -118,7 +126,7 @@ export class ConverseService {
       const decision = await this.decide(user, request, startedAt);
       if (!decision) {
         await this.runs.finish(ctx.runId, 'COMPLETED');
-        return this.fallback(user, request.message, request.locale, request.context, request.history);
+        return this.fallback(user, request.message, request.locale, request.context, request.history, activity);
       }
 
       const response = await this.apply(user, request, decision, ctx, startedAt);
@@ -130,7 +138,7 @@ export class ConverseService {
       this.logger.warn(`converse turn failed, falling back: ${(error as Error).message}`);
       try {
         await this.runs.finish(ctx.runId, 'COMPLETED');
-        return this.fallback(user, request.message, request.locale, request.context, request.history);
+        return this.fallback(user, request.message, request.locale, request.context, request.history, activity);
       } catch (fallbackError) {
         await this.runs.finish(ctx.runId, 'FAILED');
         throw fallbackError;
@@ -149,8 +157,9 @@ export class ConverseService {
     locale?: 'fa' | 'en',
     context?: { last_entity?: { type: 'task' | 'note' | 'event'; id: string; title?: string } },
     history?: Array<{ role: 'user' | 'assistant'; text: string }>,
+    activity?: { draft?: ActivityShape | null; utcOffsetMinutes?: number },
   ): Promise<ConverseResponse> {
-    const ask = await this.asker.ask(user, message, locale, context, history);
+    const ask = await this.asker.ask(user, message, locale, context, history, activity);
     const proposal = ask.proposal
       ? {
           id: ask.proposal.id,
@@ -180,6 +189,8 @@ export class ConverseService {
         status: call.status === 'FAILED' ? ('FAILED' as const) : ('OK' as const),
         error: call.error,
       })),
+      activity: ask.activity ?? null,
+      activity_draft: ask.activity_draft ?? null,
     };
   }
 

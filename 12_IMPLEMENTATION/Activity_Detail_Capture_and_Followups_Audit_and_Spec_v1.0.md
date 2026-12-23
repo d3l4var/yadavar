@@ -155,5 +155,8 @@ extractActivity(text, { now, utcOffsetMinutes }) => {
   با جزئیات ساخته می‌شود (`events.create` با `location`/`all_day`، `tasks.create` با `due_date`/`context`/
   `estimated_duration_minutes`، `notes.create`). پس از تأیید پیشنهاد، `recordCreated` دو جزئیات باقی‌مانده را
   با `source=CHAT` ثبت و در زنگ اعلام می‌کند.
-- **باقیمانده:** مسیر converse با ارائه‌دهندهٔ LLM هنوز این استخراج قاعده‌ای را ندارد (planning مدل مسئول
-  است)؛ draft فقط سمت کلاینت `/agent/ask` نگه داشته می‌شود.
+- **مسیر converse (PR #96):** `/agent/converse` هم `activity_draft`/`utc_offset_minutes` را می‌پذیرد
+  (`activity/draft-schema.ts`)؛ مسیر fallback آن‌ها را به `/agent/ask` می‌دهد و `activity`/`activity_draft`
+  را در پاسخ برمی‌گرداند. draft سمت کلاینت است و برای هر دو endpoint فرستاده می‌شود.
+- **باقیمانده:** مسیر تصمیم ارائه‌دهندهٔ LLM (وقتی provider و رضایت فعال است) همچنان برنامه‌ریزی مدل را
+  نگه می‌دارد و استخراج قاعده‌ای در آن اجرا نمی‌شود.

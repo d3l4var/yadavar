@@ -7,6 +7,7 @@ import { NotesService } from '../notes/notes.service';
 import { AgentAskService } from './agent-ask.service';
 import { ConverseService } from './converse/converse.service';
 import { FollowupService } from './activity/followup.service';
+import { ActivityDraftSchema } from './activity/draft-schema';
 import { ConverseRequestSchema } from './converse/converse-contract';
 import { AgentProposalsService } from './agent-proposals.service';
 import { AgentRunService } from './agent-run.service';
@@ -26,17 +27,6 @@ import { ZodValidationPipe } from '../common/http/zod.pipe';
  * router refuses it before the handler — so exposing the surface early does not
  * widen what the agent can do.
  */
-
-const ActivityDraftSchema = z.object({
-  kind: z.enum(['task', 'event', 'note']),
-  title: z.string().max(120),
-  activity: z.enum(['meeting', 'call', 'errand', 'focus', 'exercise', 'personal']).nullable(),
-  when: z
-    .object({ start: z.string(), end: z.string(), all_day: z.boolean(), date: z.string() })
-    .nullable(),
-  where: z.string().max(200).nullable(),
-  duration_minutes: z.number().nullable(),
-});
 
 const AskSchema = z.object({
   question: z.string().trim().min(2).max(500),

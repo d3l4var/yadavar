@@ -3087,6 +3087,39 @@ describe('Yadavar API (e2e)', () => {
       const after = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
       expect(after.body.data.some((item: { id: string }) => item.id === gap.id)).toBe(false);
 
+      // A detail filled elsewhere settles its gap AND closes the notification, so the
+      // bell stops showing a question nobody can answer any more.
+      const editTask = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: `کار ویرایش‌شده ${Date.now()}` })
+        .expect(201);
+      const editTaskId = editTask.body.data.id;
+      await request(http).post('/internal/scheduler/tick').set('x-scheduler-token', process.env.SCHEDULER_TOKEN!).expect(200);
+      const beforeEdit = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      const whenGap = beforeEdit.body.data.find(
+        (item: { entity_id: string; field: string }) => item.entity_id === editTaskId && item.field === 'when',
+      );
+      expect(whenGap).toBeTruthy();
+      await request(http)
+        .patch(`/api/v1/tasks/${editTaskId}`)
+        .set(auth())
+        .send({ due_date: new Date(Date.now() + 86_400_000).toISOString() })
+        .expect(200);
+      const afterEdit = await request(http).get('/api/v1/agent/followups').set(auth()).expect(200);
+      expect(
+        afterEdit.body.data.some(
+          (item: { entity_id: string; field: string }) => item.entity_id === editTaskId && item.field === 'when',
+        ),
+      ).toBe(false);
+      const afterNotes = await request(http)
+        .get('/api/v1/notifications?notification_type=DETAIL_REQUEST')
+        .set(auth())
+        .expect(200);
+      expect(
+        afterNotes.body.data.some((n: { entity_id: string; status: string }) => n.entity_id === whenGap.id && n.status === 'SENT'),
+      ).toBe(false);
+
       // A second sweep does not re-ask a settled field.
       await request(http)
         .post('/internal/scheduler/tick')

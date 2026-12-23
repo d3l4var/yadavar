@@ -117,6 +117,57 @@ describe('FollowupService', () => {
     expect(gaps.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'gap-duration' }, data: expect.objectContaining({ status: 'ANSWERED' }) }),
     );
+    // The bell must not keep the question card: its notification is closed too.
+    expect((prisma.notifications as Record<string, jest.Mock>).updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ entity_id: 'gap-duration' }),
+        data: expect.objectContaining({ status: 'READ' }),
+      }),
+    );
+  });
+
+  it('list dismisses the gap and its notification when the entity is gone', async () => {
+    const gaps = prisma.activity_detail_gaps as Record<string, jest.Mock>;
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { id: 'gap-gone', entity_type: 'TASK', entity_id: TASK, field: 'when', question_key: 'agent.gapWhen', source: 'SWEEP', asked_at: new Date(), entity_title: null },
+    ]);
+    (prisma.tasks as Record<string, jest.Mock>).findFirst.mockResolvedValue(null);
+
+    const list = await service.list(USER);
+
+    expect(list).toEqual([]);
+    expect(gaps.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'gap-gone' }, data: expect.objectContaining({ status: 'DISMISSED' }) }),
+    );
+    expect((prisma.notifications as Record<string, jest.Mock>).updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'DISMISSED' }) }),
+    );
+  });
+
+  it('list expires a stale gap and its notification after 14 days', async () => {
+    const gaps = prisma.activity_detail_gaps as Record<string, jest.Mock>;
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      {
+        id: 'gap-stale',
+        entity_type: 'TASK',
+        entity_id: TASK,
+        field: 'when',
+        question_key: 'agent.gapWhen',
+        source: 'SWEEP',
+        asked_at: new Date(Date.now() - 15 * 86_400_000),
+        entity_title: 'کار',
+      },
+    ]);
+
+    const list = await service.list(USER);
+
+    expect(list).toEqual([]);
+    expect(gaps.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'gap-stale' }, data: expect.objectContaining({ status: 'DISMISSED' }) }),
+    );
+    expect((prisma.notifications as Record<string, jest.Mock>).updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'DISMISSED' }) }),
+    );
   });
 
   it('list maps a folder gap to the user folders as options', async () => {

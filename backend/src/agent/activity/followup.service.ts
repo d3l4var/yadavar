@@ -206,12 +206,19 @@ export class FollowupService {
     const views: FollowupView[] = [];
     for (const row of rows) {
       if (views.length >= LIST_LIMIT) break;
-      if (!(await this.stillMissing(userId, row.entity_type, row.entity_id, row.field))) {
-        await this.settle(row.id, 'ANSWERED');
+      const state = await this.gapState(userId, row.entity_type, row.entity_id, row.field);
+      if (state !== 'open') {
+        // Filled through another surface (or the entity is gone): settle the gap AND
+        // close its DETAIL_REQUEST notification, or the bell would keep showing a
+        // question nobody can answer any more.
+        const settled = state === 'filled' ? 'ANSWERED' : 'DISMISSED';
+        await this.settle(row.id, settled);
+        await this.closeNotification(userId, row.id, state === 'filled' ? 'READ' : 'DISMISSED');
         continue;
       }
       if (now - new Date(row.asked_at).getTime() > STALE_MS) {
         await this.settle(row.id, 'DISMISSED');
+        await this.closeNotification(userId, row.id, 'DISMISSED');
         continue;
       }
       const spec = GAP_SPECS[row.field];
@@ -356,8 +363,16 @@ export class FollowupService {
       .catch(() => undefined);
   }
 
-  /** Re-check the live entity: a gap whose detail was filled elsewhere is not shown. */
-  private async stillMissing(userId: string, entityType: GapEntityType, entityId: string, field: GapField): Promise<boolean> {
+  /**
+   * Re-check the live entity: 'open' (still missing), 'filled' (the detail exists
+   * now) or 'gone' (the entity was deleted/archived).
+   */
+  private async gapState(
+    userId: string,
+    entityType: GapEntityType,
+    entityId: string,
+    field: GapField,
+  ): Promise<'open' | 'filled' | 'gone'> {
     if (entityType === 'TASK') {
       const task = await this.prisma.tasks.findFirst({
         where: { id: entityId, user_id: userId, deleted_at: null },
@@ -370,23 +385,23 @@ export class FollowupService {
           context: true,
         },
       });
-      if (!task) return false;
-      return taskGaps(task).some((candidate) => candidate.field === field);
+      if (!task) return 'gone';
+      return taskGaps(task).some((candidate) => candidate.field === field) ? 'open' : 'filled';
     }
     if (entityType === 'NOTE') {
       const note = await this.prisma.notes.findFirst({
         where: { id: entityId, user_id: userId, archived_at: null },
         select: { title: true, folder_id: true },
       });
-      if (!note) return false;
-      return noteGaps(note).some((candidate) => candidate.field === field);
+      if (!note) return 'gone';
+      return noteGaps(note).some((candidate) => candidate.field === field) ? 'open' : 'filled';
     }
     const entry = await this.prisma.calendar_entries.findFirst({
       where: { id: entityId, deleted_at: null, calendars: { user_id: userId } },
       select: { entry_type: true, description: true, location: true },
     });
-    if (!entry) return false;
-    return entryGaps(entry).some((candidate) => candidate.field === field);
+    if (!entry) return 'gone';
+    return entryGaps(entry).some((candidate) => candidate.field === field) ? 'open' : 'filled';
   }
 
   private patchFor(field: GapField, value: unknown): Record<string, unknown> {

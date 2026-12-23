@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FileText, ListChecks, Play, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
+import { Link } from 'react-router-dom';
 import { errorMessage, get, post, qs } from '../../lib/api';
 import { EmptyState, ErrorState, LoadingBlock, useToast } from '../ui';
 import type { Note } from '../../lib/types';
@@ -37,12 +38,18 @@ const TYPES: Array<{ key: AnalysisType; labelKey: string; icon: typeof FileText 
   { key: 'SUGGESTED_ACTIONS', labelKey: 'ai.runActions', icon: Sparkles },
 ];
 
-export default function AiWorkbench({ enabled }: { enabled: boolean }) {
+export default function AiWorkbench({ enabled, presetNoteId }: { enabled: boolean; presetNoteId?: string }) {
   const { t } = useTranslation();
   const { notify } = useToast();
-  const [noteId, setNoteId] = useState('');
+  const [noteId, setNoteId] = useState(presetNoteId ?? '');
   const [type, setType] = useState<AnalysisType>('SUMMARY');
   const [result, setResult] = useState<AnalysisResult | null>(null);
+
+  // Embedded in a note's analysis section the open note is the starting point;
+  // picking another note in the list follows through to the workbench.
+  useEffect(() => {
+    if (presetNoteId) setNoteId(presetNoteId);
+  }, [presetNoteId]);
 
   const notes = useQuery({
     queryKey: ['notes', 'ai-picker'],
@@ -64,6 +71,13 @@ export default function AiWorkbench({ enabled }: { enabled: boolean }) {
       <section className="card p-5" data-testid="ai-workbench">
         <h2 className="section-title mb-2">{t('ai.workbench')}</h2>
         <p className="text-[11px] leading-5 text-ink-500">{t('ai.workbenchNeedsConsent')}</p>
+        <Link
+          to="/settings?tab=assistant"
+          className="btn-soft mt-2 inline-flex items-center px-3 py-1 text-xs"
+          data-testid="ai-consent-link"
+        >
+          {t('ai.consentLink')}
+        </Link>
       </section>
     );
   }

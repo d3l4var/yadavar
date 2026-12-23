@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import AiWorkbench from '../components/ai/AiWorkbench';
 import BlockLabelFields from '../components/BlockLabelFields';
@@ -783,7 +783,16 @@ export default function Notes() {
                 {draft.privacy_level === 'PRIVATE' ? (
                   <p className="text-[11px] leading-5 text-ink-500">{t('ai.privateNote')}</p>
                 ) : !aiSettings.data?.enabled ? (
-                  <p className="text-[11px] leading-5 text-ink-500">{t('ai.consentOff')}</p>
+                  <>
+                    <p className="text-[11px] leading-5 text-ink-500">{t('ai.consentOff')}</p>
+                    <Link
+                      to="/settings?tab=assistant"
+                      className="btn-soft mt-2 inline-flex items-center px-3 py-1 text-xs"
+                      data-testid="ai-consent-link"
+                    >
+                      {t('ai.consentLink')}
+                    </Link>
+                  </>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center gap-2">
@@ -814,6 +823,12 @@ export default function Notes() {
                         <p className="mt-1 text-ink-400">{t('ai.confidence', { value: Math.round(aiSummary.confidence * 100) })}</p>
                       </div>
                     )}
+                    {/* The workbench is the analysis UI for this note (it used to be a
+                        separate block at the bottom of the page, and before that in
+                        Settings). It starts on the open note and can pick another. */}
+                    <div className="mt-4">
+                      <AiWorkbench enabled presetNoteId={note.id} />
+                    </div>
                   </>
                 )}
               </section>
@@ -852,11 +867,13 @@ export default function Notes() {
         </section>
       </div>
 
-      {/* The AI workbench lives beside the notes it analyses — it used to sit in
-          Settings, one tab away from the notes it needs. */}
-      <div className="mt-4">
-        <AiWorkbench enabled={aiSettings.data?.enabled === true} />
-      </div>
+      {/* With no note open there is no analysis section to embed the workbench in;
+          show it on its own so the notes page still offers the analysis. */}
+      {!selectedId && (
+        <div className="mt-4">
+          <AiWorkbench enabled={aiSettings.data?.enabled === true} />
+        </div>
+      )}
 
       <Modal
         open={createOpen}

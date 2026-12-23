@@ -26,7 +26,7 @@ export interface EntryDraft {
 interface Props {
   value: EntryDraft;
   onChange: (next: EntryDraft) => void;
-  /** The create form owns the all-day switch; editing an existing block does not. */
+  /** Both the create form and the edit modal show the all-day switch. */
   showAllDay?: boolean;
   /** An extra field inside the type/time grid (the calendar picker on create). */
   extraField?: ReactNode;
@@ -86,6 +86,7 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
           <input
             type="checkbox"
             className="h-4 w-4 accent-primary-500"
+            data-testid="entry-all-day"
             checked={value.all_day}
             onChange={(event) => set('all_day', event.target.checked)}
           />

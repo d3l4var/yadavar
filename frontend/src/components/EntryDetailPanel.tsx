@@ -60,10 +60,13 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
       patch<CalendarEntry>(`/calendar/entries/${id}`, {
         entry_type: draft?.entry_type,
         title: draft?.title,
-        description: draft?.description || undefined,
+        // null clears the field; undefined ("not sent") kept the old description
+        // and location forever, and all_day was silently dropped on every edit.
+        description: draft?.description.trim() ? draft!.description : null,
         start_at: draft ? new Date(draft.start_at).toISOString() : undefined,
         end_at: draft ? new Date(draft.end_at).toISOString() : undefined,
-        location: draft?.location || undefined,
+        all_day: draft?.all_day ?? false,
+        location: draft?.location.trim() ? draft!.location.trim() : null,
         label_ids: draft?.label_ids ?? [],
       }),
     onSuccess: () => {
@@ -254,7 +257,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
       >
         {draft && (
           <div className="space-y-3">
-            <EntryFields value={draft} autoFocus onChange={setDraft} />
+            <EntryFields value={draft} autoFocus showAllDay onChange={setDraft} />
             <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
               {t('calendar.moveHint')}
             </p>

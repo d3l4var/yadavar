@@ -57,7 +57,10 @@ export default function AiWorkbench({
   // Embedded in a note's analysis section the open note is the starting point;
   // picking another note in the list follows through to the workbench.
   useEffect(() => {
-    if (presetNoteId) setNoteId(presetNoteId);
+    if (!presetNoteId) return;
+    setNoteId(presetNoteId);
+    // The previous note's answer must not sit under the new note's title.
+    setResult(null);
   }, [presetNoteId]);
 
   const notes = useQuery({

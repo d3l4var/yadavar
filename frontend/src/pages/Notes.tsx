@@ -162,7 +162,8 @@ export default function Notes() {
   const save = useMutation({
     mutationFn: () =>
       patch<Note>(`/notes/${selectedId}`, {
-        title: draft?.title || undefined,
+        // Title is nullable on PATCH: an emptied title clears instead of being ignored.
+        title: draft ? (draft.title.trim() ? draft.title.trim() : null) : undefined,
         content: draft?.content,
         privacy_level: draft?.privacy_level,
         template_type: draft?.template_type,

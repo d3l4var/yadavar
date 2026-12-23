@@ -127,7 +127,8 @@ export default function Labels() {
         name: form.name.trim(),
         family: form.family,
         color: form.color,
-        description: form.description.trim() || undefined,
+        // Editing sends null when emptied; creating sends undefined (nothing to clear).
+        description: form.description.trim() ? form.description : editing ? null : undefined,
       };
       return editing ? patch<Label>(`/labels/${editing.id}`, payload) : post<Label>('/labels', payload);
     },

@@ -30,7 +30,7 @@ test('applies a resolved theme and season on boot', async ({ page }) => {
 });
 
 test('manual season choice swaps the palette', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=appearance');
   await expect(page.getByText('ظاهر و پالت فصلی')).toBeVisible();
 
   for (const [season, expected] of Object.entries(PALETTES)) {
@@ -43,7 +43,7 @@ test('manual season choice swaps the palette', async ({ page }) => {
 });
 
 test('manual dark mode inverts the ink scale', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=appearance');
 
   await page.getByRole('button', { name: /^تاریک$/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

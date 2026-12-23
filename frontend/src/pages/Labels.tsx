@@ -290,7 +290,7 @@ export default function Labels() {
                 type="button"
                 className={clsx(
                   'rounded-full px-3 py-1 text-[11px] transition',
-                  familyFilter === 'ALL' ? 'bg-primary-500 text-white' : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
+                  familyFilter === 'ALL' ? 'bg-primary-600 text-white' : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
                 )}
                 data-testid="family-filter-ALL"
                 aria-pressed={familyFilter === 'ALL'}
@@ -304,17 +304,22 @@ export default function Labels() {
                   type="button"
                   className={clsx(
                     'flex items-center gap-1 rounded-full px-3 py-1 text-[11px] transition',
-                    familyFilter === family ? 'text-white' : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
+                    familyFilter === family
+                      ? 'font-medium text-ink-800'
+                      : 'bg-ink-50 text-ink-600 hover:bg-ink-100',
                   )}
-                  style={familyFilter === family ? { backgroundColor: familyColor(family) } : undefined}
+                  // Active chip = a tint of the family colour with theme ink on it:
+                  // white on the brighter family colours falls below AA.
+                  style={
+                    familyFilter === family
+                      ? { backgroundColor: `${familyColor(family)}26`, boxShadow: `inset 0 0 0 1px ${familyColor(family)}99` }
+                      : undefined
+                  }
                   data-testid={`family-filter-${family}`}
                   aria-pressed={familyFilter === family}
                   onClick={() => setFamilyFilter(family)}
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: familyFilter === family ? '#fff' : familyColor(family) }}
-                  />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: familyColor(family) }} />
                   {familyLabel(family)} ({familyCounts.get(family) ?? 0})
                 </button>
               ))}

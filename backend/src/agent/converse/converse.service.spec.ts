@@ -265,4 +265,49 @@ describe('ConverseService (A4)', () => {
     expect(result.turn.continuation).toBe(true);
     expect(NOW).toBeInstanceOf(Date);
   });
+
+  it('forwards the activity draft and offset to the ask pipeline and returns them in the envelope', async () => {
+    const { service, gate, asker } = makeHarness();
+    gate.configured = false;
+    const draft = {
+      kind: 'task' as const,
+      title: 'قرص بخورم',
+      activity: null,
+      when: { start: '2026-12-25T06:30:00.000Z', end: '2026-12-25T07:30:00.000Z', all_day: false, date: '2026-12-25' },
+      where: null,
+      duration_minutes: null,
+      missing: ['activity' as const],
+    };
+    (asker.ask as jest.Mock).mockResolvedValueOnce({
+      run_id: 'run-0',
+      correlation_id: 'corr-0',
+      planner: 'rule-based-v1',
+      intent: 'ACTIVITY',
+      answer: 'چه نوع کاری است؟',
+      citations: [],
+      sources: [],
+      answer_engine: null,
+      deterministic: true,
+      proposal: null,
+      tool_calls: [],
+      activity: draft,
+      activity_draft: draft,
+    });
+
+    const result = await service.converse(user, {
+      message: 'شخصی',
+      locale: 'fa',
+      activity_draft: draft,
+      utc_offset_minutes: 210,
+    });
+
+    expect(asker.ask).toHaveBeenCalledWith(user, 'شخصی', 'fa', undefined, undefined, {
+      draft,
+      utcOffsetMinutes: 210,
+    });
+    expect(result.mode).toBe('FALLBACK');
+    expect(result.intent).toBe('ACTIVITY');
+    expect(result.activity).toEqual(draft);
+    expect(result.activity_draft).toEqual(draft);
+  });
 });

@@ -240,17 +240,15 @@ export function AgentAssistant() {
       locale: locale(),
       ...(lastEntity ? { context: { last_entity: lastEntity } } : {}),
       ...(history.length ? { history: history.slice(-6) } : {}),
+      // Both endpoints understand the draft and the offset now: one payload.
+      utc_offset_minutes: -new Date().getTimezoneOffset(),
+      ...(activityDraft ? { activity_draft: activityDraft } : {}),
     };
     // A4 — with the converse consent the turn goes to the unified endpoint; the
     // server degrades to the ask pipeline itself when no provider is usable.
     const result = converseOn
       ? await post<AskResponse>('/agent/converse', { message: trimmed, ...payload })
-      : await post<AskResponse>('/agent/ask', {
-          question: trimmed,
-          ...payload,
-          utc_offset_minutes: -new Date().getTimezoneOffset(),
-          ...(activityDraft ? { activity_draft: activityDraft } : {}),
-        });
+      : await post<AskResponse>('/agent/ask', { question: trimmed, ...payload });
     setActivityDraft(result.activity_draft ?? null);
     setAnswer(result);
     setLastQuestion(trimmed);

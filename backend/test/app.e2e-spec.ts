@@ -3170,5 +3170,37 @@ describe('Yadavar API (e2e)', () => {
         .send({})
         .expect(201);
     });
+
+    it('the converse route (fallback) carries the activity draft the same way', async () => {
+      const first = await request(http)
+        .post('/api/v1/agent/converse')
+        .set(auth())
+        .send({ message: 'فردا ساعت ۹ صبح قرص بخورم', locale: 'fa', utc_offset_minutes: 210 })
+        .expect(201);
+      expect(first.body.data.mode).toBe('FALLBACK');
+      expect(first.body.data.activity_draft).toBeTruthy();
+      expect(first.body.data.activity_draft.missing).toEqual(['activity']);
+
+      const second = await request(http)
+        .post('/api/v1/agent/converse')
+        .set(auth())
+        .send({
+          message: 'شخصی',
+          locale: 'fa',
+          utc_offset_minutes: 210,
+          activity_draft: first.body.data.activity_draft,
+        })
+        .expect(201);
+      expect(second.body.data.mode).toBe('FALLBACK');
+      expect(second.body.data.activity_draft ?? null).toBeNull();
+      expect(second.body.data.activity).toMatchObject({ title: 'قرص بخورم', activity: 'personal' });
+      expect(second.body.data.proposal).toMatchObject({ tool: 'tasks.create' });
+
+      await request(http)
+        .post(`/api/v1/agent/proposals/${second.body.data.proposal.id}/reject`)
+        .set(auth())
+        .send({})
+        .expect(201);
+    });
   });
 });

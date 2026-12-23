@@ -24,6 +24,10 @@ export const EventCreateSchema = z.object({
 });
 
 export const EventUpdateSchema = EventCreateSchema.partial().extend({
+  // null clears the field: `undefined` means "not sent", so a plain string schema
+  // made it impossible to clear the location or description of an event.
+  description: z.string().nullable().optional(),
+  location: z.string().max(200).nullable().optional(),
   requires_confirmation: z.boolean().optional(),
   status: z.enum(['SUGGESTED', 'TENTATIVE', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELED', 'ARCHIVED']).optional(),
 });

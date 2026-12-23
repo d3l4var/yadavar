@@ -7565,6 +7565,8 @@ components:
           type: string
         description:
           type: string
+          nullable: true
+          description: null مقدار را پاک می‌کند؛ ناموجود یعنی دست‌نخورده.
         event_type:
           type: string
         commitment_status:
@@ -7575,8 +7577,19 @@ components:
         end_at:
           type: string
           format: date-time
+        all_day:
+          type: boolean
         location:
           type: string
+          nullable: true
+          description: null مقدار را پاک می‌کند؛ ناموجود یعنی دست‌نخورده.
+        label_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        requires_confirmation:
+          type: boolean
     EventAttendee:
       type: object
       properties:

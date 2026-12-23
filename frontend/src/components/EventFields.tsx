@@ -14,6 +14,7 @@ export interface EventDraft {
   commitment_status: string;
   start_at: string;
   end_at: string;
+  all_day: boolean;
   location: string;
   description: string;
   label_ids: string[];
@@ -80,6 +81,16 @@ export default function EventFields({ value, onChange, autoFocus, hint }: Props)
           />
         </Field>
       </div>
+      <label className="flex items-center justify-between gap-2 rounded-xl border border-ink-100 px-3 py-2 text-xs text-ink-700 dark:border-white/10">
+        <span>{t('events.allDay')}</span>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-primary-600"
+          data-testid="event-all-day"
+          checked={value.all_day}
+          onChange={(event) => set('all_day', event.target.checked)}
+        />
+      </label>
       <Field label={t('events.location')}>
         <input className="input" value={value.location} onChange={(event) => set('location', event.target.value)} />
       </Field>

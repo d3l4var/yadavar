@@ -112,4 +112,38 @@ test.describe('task scheduling modes', () => {
     expect(task.scheduled_slot_id).toBeNull();
     expect(task.status).toBe('READY');
   });
+
+
+  test('deleting a scheduled block from the calendar returns the task to READY', async ({ page, request }) => {
+    const calendars = await request.get(`${API}/calendar/calendars`, {
+      headers: { ...auth(session), 'content-type': 'application/json' },
+    });
+    const calendarId = (await calendars.json()).data[0].id as string;
+    const start = new Date(Date.now() + 6 * 3_600_000);
+    const scheduled = await request.post(`${API}/tasks/${taskId}/schedule`, {
+      headers: { ...auth(session), 'content-type': 'application/json' },
+      data: {
+        calendar_id: calendarId,
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 45 * 60_000).toISOString(),
+      },
+    });
+    expect(scheduled.ok(), await scheduled.text()).toBeTruthy();
+    const slotId = (await scheduled.json()).data.calendar_entry.id as string;
+
+    await signIn(page);
+    await page.goto('/calendar');
+    await page.getByTestId(`cal-entry-${slotId}`).first().click();
+    await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 20_000 });
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByTestId('entry-delete').click();
+
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/tasks/${taskId}`, { headers: auth(session) });
+        const data = (await fetched.json()).data as { scheduled_slot_id: string | null; status: string };
+        return `${data.scheduled_slot_id ?? 'none'}:${data.status}`;
+      })
+      .toBe('none:READY');
+  });
 });

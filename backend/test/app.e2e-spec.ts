@@ -3845,4 +3845,58 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
     });
   });
+
+
+  describe('Deleting a calendar block clears links (e2e)', () => {
+    it('clears an event link and returns a scheduled task to READY', async () => {
+      const start = new Date(Date.now() + 10 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بلوک‌حذفی',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const eventId = created.body.data.id as string;
+      const eventEntryId = created.body.data.calendar_entry_id as string;
+      expect(eventEntryId).toBeTruthy();
+      await request(http).delete(`/api/v1/calendar/entries/${eventEntryId}`).set(auth()).expect(200);
+      const event = await request(http).get(`/api/v1/events/${eventId}`).set(auth()).expect(200);
+      expect(event.body.data.calendar_entry_id).toBeNull();
+
+      const calendars = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+      const calendarId = calendars.body.data[0].id as string;
+      const task = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار بلوک‌حذفی', estimated_duration_minutes: 30 })
+        .expect(201);
+      const taskId = task.body.data.id as string;
+      const scheduled = await request(http)
+        .post(`/api/v1/tasks/${taskId}/schedule`)
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+        })
+        .expect(201);
+      const slotId = scheduled.body.data.calendar_entry.id as string;
+      expect(scheduled.body.data.task.status).toBe('SCHEDULED');
+      expect(scheduled.body.data.task.scheduled_slot_id).toBe(slotId);
+
+      await request(http).delete(`/api/v1/calendar/entries/${slotId}`).set(auth()).expect(200);
+      const after = await request(http).get(`/api/v1/tasks/${taskId}`).set(auth()).expect(200);
+      expect(after.body.data.scheduled_slot_id).toBeNull();
+      expect(after.body.data.status).toBe('READY');
+
+      await request(http).delete(`/api/v1/events/${eventId}`).set(auth());
+      await request(http).delete(`/api/v1/tasks/${taskId}`).set(auth());
+    });
+  });
 });

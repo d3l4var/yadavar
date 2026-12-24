@@ -6,6 +6,7 @@
 
 - [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلان سیستم، مرزبندی سرویس‌ها و جریان‌های اصلی.
 - [Security Architecture v1.0](./Security_Architecture_v1.0.md) — مدل تهدید STRIDE، رمزنگاری، احراز هویت و امنیت API.
+- [Client Platform Architecture v1.0](./Client_Platform_Architecture_v1.0.md) — هدف انتشار دوکلاینتی Android Native و Responsive Web، ویجت‌ها، آفلاین و مسیر مهاجرت فنی.
 - [AI Agent Architecture v1.0](../07_AI_PLANNING_ENGINE/AI_Agent_Architecture_v1.0.md) — معماری عامل هوشمند میان‌ماژولی، Tool Registry، Context Builder، Policy Resolver، Privacy/Autonomy و Audit. وضعیت: پیشنهادی برای تثبیت.
 - [ADR-A01: Agentic Plan Execution](./ADR-A01_Agentic_Plan_Execution_v1.0.md) — ارتقای عامل هوشمند به الگوی Plan-then-Execute چندمرحله‌ای. وضعیت: پیشنهادی (۱۴۰۵-۰۹).
 
@@ -57,18 +58,19 @@
 
 ## لایه‌های امنیت
 
-```text
+~~~text
 Network Security
 Application Security (Auth, Scope, Rate Limit, Validation)
 Data Security (Encryption / Key Management)
 Privacy Layer (Privacy Service + Database protections)
 Autonomy Layer (Change Set + Approval + Undo + Plan Approval)
 Audit Layer (AI access, tool calls, decisions, outcomes, plans)
-```
+~~~
 
 ## وضعیت
 
 - System Architecture و Security Architecture: تثبیت‌شده.
+- Client Platform Architecture: هدف محصولی قطعی؛ مسیر فنی و مهاجرت نیازمند ارزیابی و ADR اجرایی.
 - AI Agent Architecture: سند پیشنهادی جدید برای بازبینی.
 - ADR-A01 (Agentic Plan Execution): پیشنهادی، منتظر بازبینی پیش از شروع AX-1.
 - جزئیات Tool Registry، Agent Runtime و کانال‌های تعاملی تا تصویب سند، مجوز شروع پیاده‌سازی مستقل ندارند.

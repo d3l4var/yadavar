@@ -18,12 +18,13 @@
 
 > **نکته:** Security Architecture v1.0 در پوشه [۰۴_ARCHITECTURE](../04_ARCHITECTURE/Security_Architecture_v1.0.md) قرار دارد.
 
-## اسناد برنامه‌ریزی‌شده (آینده)
+## اسناد برنامه‌ریزی‌شده
 
 - Infrastructure & Deployment v1.0 — زیرساخت و استقرار تفصیلی با IaC
 - Third-Party Integrations v1.0 — یکپارچگی با سرویس‌های بیرونی (تقویم ثالث، Discovery)
+- [Client Platform Architecture v1.0](../04_ARCHITECTURE/Client_Platform_Architecture_v1.0.md) — معماری هدف کلاینت‌های بومی اندروید و وب واکنش‌گرا.
 
-## Stack تکنولوژی تثبیت‌شده
+## Stack فعلی ثبت‌شده
 
 ### Backend
 - **Runtime:** Node.js (LTS) + TypeScript
@@ -32,11 +33,16 @@
 - **Validation:** Zod 3.x
 - **Auth:** JWT + Passport.js + argon2
 
-### Frontend
-- **Web:** React 18 + TypeScript 5 + Vite
-- **Mobile:** React Native (Expo SDK 51+)
+### Web
+- **Framework:** React 18 + TypeScript 5 + Vite
 - **State:** Zustand + React Query
 - **UI:** Radix UI + Tailwind CSS + Lucide React
+- **هدف انتشار:** وب‌اپ کامل و Responsive برای موبایل، تبلت، لپ‌تاپ و نمایشگرهای بزرگ.
+
+### Mobile — وضعیت و هدف
+- **انتخاب ثبت‌شده فعلی در Technical Stack Selection:** React Native (Expo SDK 51+).
+- **هدف محصولی جدید:** Android Native با Kotlin، Jetpack Compose و Jetpack Glance برای ویجت‌ها؛ Room برای داده محلی و WorkManager برای همگام‌سازی پایدار.
+- **وضعیت:** هدف بومی‌بودن اندروید قطعی است؛ جایگزینی فناوری فعلی هنوز مجوز اجرایی ندارد. پیش از مهاجرت باید کد موبایل، قابلیت‌های قابل استفاده مجدد، API coverage، کیفیت آفلاین و هزینه مهاجرت ممیزی و در ADR جداگانه تصویب شود.
 
 ### Data Layer
 - **Database:** PostgreSQL 16 (با extensions: pgcrypto، pg_trgm، uuid-ossp، btree_gin)
@@ -52,9 +58,9 @@
 
 ### Testing
 - **Unit/Integration:** Jest + Supertest
-- **E2E:** Playwright
+- **E2E Web:** Playwright
 - **Load:** k6 یا Artillery
-- **Mobile:** Detox
+- **Mobile:** Detox؛ برای کلاینت بومی جدید باید تست instrumentation و widget نیز افزوده شود.
 
 ## اصول فنی تثبیت‌شده
 
@@ -67,6 +73,7 @@
 - سیستم باید دلیل هر پیشنهاد مهم را توضیح دهد
 - برای پیشنهادهای هوشمند باید Confidence و میزان اثر تغییر مشخص باشد
 - اعتماد پایین یا پیامد نامشخص نباید مجوز اجرای خودکار ایجاد کند
+- Offline writeها باید در outbox پایدار و با idempotency همگام شوند؛ دامنه عملیات مجاز آفلاین باید جداگانه مشخص شود.
 
 ## استراتژی MVP
 
@@ -75,24 +82,23 @@
 - وابستگی نسخه اول به LLM/AI خارجی ضروری نیست — قواعد قطعی و الگوریتم زمان‌بندی بخش بزرگی از کار را انجام می‌دهند
 - نسخه اول باید بدون هوش مصنوعی هم کاملاً کاربردی باشد
 
-## ADR‌های فنی
+## ADRهای فنی
 
 | # | عنوان | تصمیم |
 |---|---|---|
 | ADR-T01 | Backend Runtime | Node.js + NestJS |
 | ADR-T02 | Database | PostgreSQL |
-| ADR-T03 | Frontend | React + React Native |
+| ADR-T03 | Frontend | React + React Native فعلی؛ هدف بومی Android نیازمند ADR مهاجرت |
 | ADR-T04 | ORM | Prisma |
 
-## اهداف عملکرد شمای فیزیکی (از Physical Schema v1.0)
+## اهداف عملکرد شمای فیزیکی
 
 | Query | هدف p95 |
 |---|---|
-| `GET /api/v1/calendar/{id}/entries?from&to` | < ۸۰ms |
-| `GET /api/v1/tasks/next-actions` | < ۱۰۰ms |
+| GET calendar entries | < ۸۰ms |
+| GET tasks next-actions | < ۱۰۰ms |
 | جست‌وجوی Note (pg_trgm) | < ۱۵۰ms |
 
 ## وضعیت
-
-- **مرحله فعلی:** تکمیل ۴ سند این پوشه (API، Stack، Physical Schema DDL، OpenAPI) + ممیزی همگام‌سازی سه‌طرفه (md ↔ YAML ↔ DDL)
-- **گام بعدی:** توسعه MVP — پیاده‌سازی NestJS بر اساس OpenAPI + Prisma Schema از DDL
+- مرحله فعلی: تکمیل اسناد API، Stack، Physical Schema DDL و OpenAPI + ممیزی همگام‌سازی سه‌طرفه.
+- گام بعدی کلاینت: audit موبایل فعلی، تعریف offline matrix، proof-of-concept اندروید native و آزمون responsive web.

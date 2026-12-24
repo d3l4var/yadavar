@@ -420,7 +420,7 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
-  test('the drawer adds an event to the calendar and hides the action when the event has no end time', async ({
+  test('the drawer adds an event to the calendar and a timeless event offers no add action', async ({
     page,
     request,
   }) => {
@@ -453,15 +453,14 @@ test.describe('events board', () => {
     expect(edited.ok(), await edited.text()).toBeTruthy();
     expect((await edited.json()).data.calendar_entry_id).toBeNull();
 
-    // A start without an end cannot become a calendar block.
+    // A timeless event (the API refuses a single end) has no block and no action.
     const timeless = await request.post(`${API}/events`, {
       headers: auth(session),
       data: {
-        title: `رویداد بدون پایان ${stamp}`,
+        title: `رویداد بی‌زمان ${stamp}`,
         event_type: 'MEETING',
         origin: 'PERSONAL',
         commitment_status: 'TENTATIVE',
-        start_at: start.toISOString(),
       },
     });
     expect(timeless.ok(), await timeless.text()).toBeTruthy();

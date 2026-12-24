@@ -97,6 +97,11 @@ export class EventsService {
 
   async create(userId: string, dto: z.infer<typeof EventCreateSchema>) {
     if (dto.start_at && dto.end_at && dto.end_at <= dto.start_at) throw AppError.validation('end_at must be > start_at');
+    // Same rule as PATCH: an event is timeless (both absent) or has both ends.
+    // A start without an end could never be edited later through the edit form.
+    if (!!dto.start_at !== !!dto.end_at) {
+      throw AppError.validation('Event needs both start_at and end_at, or neither', { event_partial: 'time' });
+    }
     const event = await this.prisma.events.create({
       data: {
         user_id: userId,

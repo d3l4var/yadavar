@@ -1545,7 +1545,8 @@ paths:
       summary: ایجاد رویداد
       description: |
         **قاعده طلایی Events v1.0:** یک Event باید همیشه به‌سادگی یک رویداد
-        در تقویم سنتی قابل ثبت باشد. Event بدون زمان نیز مجاز است (start_at = null).
+        در تقویم سنتی قابل ثبت باشد. Event بدون زمان نیز مجاز است (بدون start_at و end_at)؛
+        یک سر زمان به‌تنهایی پذیرفته نمی‌شود (۴۰۰) و مانند PATCH باید هر دو یا هیچ‌کدام باشند.
       operationId: createEvent
       requestBody:
         required: true

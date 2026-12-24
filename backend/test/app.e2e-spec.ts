@@ -3899,4 +3899,42 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/tasks/${taskId}`).set(auth());
     });
   });
+
+
+  describe('Task ranking after clearing fields (e2e)', () => {
+    it('recomputes system_ranking and execution_readiness from the cleared values', async () => {
+      const baseline = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار خط پایهٔ رتبه' })
+        .expect(201);
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({
+          title: 'کار با اولویت و موعد',
+          user_priority: 'HIGH',
+          due_date: new Date(Date.now() + 3_600_000).toISOString(),
+          estimated_duration_minutes: 2,
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      expect(created.body.data.system_ranking).not.toBe(baseline.body.data.system_ranking);
+      expect(created.body.data.execution_readiness).not.toBe(baseline.body.data.execution_readiness);
+
+      const cleared = await request(http)
+        .patch(`/api/v1/tasks/${id}`)
+        .set(auth())
+        .send({ user_priority: null, due_date: null, estimated_duration_minutes: null })
+        .expect(200);
+      expect(cleared.body.data.user_priority).toBeNull();
+      expect(cleared.body.data.due_date).toBeNull();
+      expect(cleared.body.data.estimated_duration_minutes).toBeNull();
+      expect(cleared.body.data.system_ranking).toBe(baseline.body.data.system_ranking);
+      expect(cleared.body.data.execution_readiness).toBe(baseline.body.data.execution_readiness);
+
+      await request(http).delete(`/api/v1/tasks/${id}`).set(auth());
+      await request(http).delete(`/api/v1/tasks/${baseline.body.data.id}`).set(auth());
+    });
+  });
 });

@@ -240,7 +240,10 @@ export class TasksService {
       dto.block_id !== undefined || dto.scheduled_slot_id !== undefined
         ? (dto.block_id ?? dto.scheduled_slot_id ?? null)
         : timeChanged
-          ? await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date ?? current.due_date })
+          ? // `dto.due_date` is defined here (timeChanged means it was sent); an
+            // explicit null must reach resolveBlockId so clearing the date re-files
+            // the task instead of resolving against the old date.
+            await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date })
           : undefined;
 
     await this.prisma.tasks.update({
@@ -256,15 +259,23 @@ export class TasksService {
         ...(dto.energy_level !== undefined ? { energy_level: dto.energy_level } : {}),
         ...(dto.context !== undefined ? { context: dto.context } : {}),
         ...(nextBlockId !== undefined ? { scheduled_slot_id: nextBlockId } : {}),
+        // Presence, not `??`: clearing priority/due date/duration (null) must
+        // recompute the scores from the cleared values, not from the old ones.
         system_ranking: systemRanking({
-          user_priority: dto.user_priority ?? current.user_priority,
-          due_date: dto.due_date ?? current.due_date,
-          estimated_duration_minutes: dto.estimated_duration_minutes ?? current.estimated_duration_minutes,
+          user_priority: dto.user_priority !== undefined ? dto.user_priority : current.user_priority,
+          due_date: dto.due_date !== undefined ? dto.due_date : current.due_date,
+          estimated_duration_minutes:
+            dto.estimated_duration_minutes !== undefined
+              ? dto.estimated_duration_minutes
+              : current.estimated_duration_minutes,
         }),
         execution_readiness: executionReadiness({
-          user_priority: dto.user_priority ?? current.user_priority,
-          due_date: dto.due_date ?? current.due_date,
-          estimated_duration_minutes: dto.estimated_duration_minutes ?? current.estimated_duration_minutes,
+          user_priority: dto.user_priority !== undefined ? dto.user_priority : current.user_priority,
+          due_date: dto.due_date !== undefined ? dto.due_date : current.due_date,
+          estimated_duration_minutes:
+            dto.estimated_duration_minutes !== undefined
+              ? dto.estimated_duration_minutes
+              : current.estimated_duration_minutes,
         }),
       },
     });

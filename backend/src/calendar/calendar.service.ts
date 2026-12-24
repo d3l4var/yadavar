@@ -625,6 +625,21 @@ export class CalendarService {
   async deleteEntry(userId: string, id: string) {
     const current = await this.getEntry(userId, id);
     await this.prisma.calendar_entries.update({ where: { id }, data: { deleted_at: new Date() } });
+    // Links pointing at the removed block are dead now: an event would hide its
+    // add-to-calendar action until an edit cleared the id, and a task stayed
+    // SCHEDULED with a slot that no longer exists.
+    await this.prisma.events.updateMany({ where: { calendar_entry_id: id }, data: { calendar_entry_id: null } });
+    const scheduled = await this.prisma.tasks.findMany({
+      where: { scheduled_slot_id: id },
+      select: { id: true, status: true },
+    });
+    if (scheduled.length) {
+      await this.prisma.tasks.updateMany({ where: { scheduled_slot_id: id }, data: { scheduled_slot_id: null } });
+      const backToReady = scheduled.filter((task) => task.status === 'SCHEDULED').map((task) => task.id);
+      if (backToReady.length) {
+        await this.prisma.tasks.updateMany({ where: { id: { in: backToReady } }, data: { status: 'READY' } });
+      }
+    }
     await this.prisma.schedule_history.create({
       data: { calendar_entry_id: id, action: 'DELETE', previous_state: this.snapshot(current), origin: 'user' },
     });

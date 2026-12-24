@@ -51,7 +51,7 @@ function harness() {
 }
 
 const ask = (service: AgentAskService, text: string, draft?: ActivityShape | null) =>
-  service.ask(user, text, 'fa', undefined, undefined, { draft, utcOffsetMinutes: 210 });
+  service.ask(user, text, 'fa', undefined, undefined, { draft, utcOffsetMinutes: 210, now: NOW });
 
 describe('activity details through /agent/ask', () => {
   it('a complete Persian line becomes an event proposal carrying کار، زمان و مکان', async () => {

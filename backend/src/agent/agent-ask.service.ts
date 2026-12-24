@@ -204,10 +204,11 @@ export class AgentAskService {
      * Activity details — the client carries the draft of an unfinished one-line
      * request across turns (stateless server), and its UTC offset for «فردا ساعت ۵».
      */
-    activity?: { draft?: ActivityShape | null; utcOffsetMinutes?: number },
+    activity?: { draft?: ActivityShape | null; utcOffsetMinutes?: number; now?: Date },
   ) {
     const trimmed = (question ?? '').trim().slice(0, MAX_QUESTION);
-    const now = new Date();
+    // `activity.now` pins the clock in tests; the API never sends it.
+    const now = activity?.now ?? new Date();
     const persian = locale ? locale === 'fa' : /[\u0600-\u06FF]/.test(trimmed);
 
     // A4 — the planner order for a consented user: the provider plans the turn, and

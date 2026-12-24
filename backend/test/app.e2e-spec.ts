@@ -3937,4 +3937,30 @@ describe('Yadavar API (e2e)', () => {
       await request(http).delete(`/api/v1/tasks/${baseline.body.data.id}`).set(auth());
     });
   });
+
+
+  describe('Half a time range is refused on create (e2e)', () => {
+    it('rejects a start without an end and an end without a start, accepts timeless', async () => {
+      const base = { event_type: 'MEETING', origin: 'PERSONAL', commitment_status: 'TENTATIVE' };
+      const start = new Date(Date.now() + 12 * 86_400_000);
+      await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'فقط شروع', start_at: start.toISOString() })
+        .expect(400);
+      await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'فقط پایان', end_at: start.toISOString() })
+        .expect(400);
+      const timeless = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'بی‌زمان مجاز' })
+        .expect(201);
+      expect(timeless.body.data.start_at).toBeNull();
+      expect(timeless.body.data.end_at).toBeNull();
+      await request(http).delete(`/api/v1/events/${timeless.body.data.id}`).set(auth());
+    });
+  });
 });

@@ -1,0 +1,39 @@
+name: Release
+
+# A tag is not a release: the Releases page stayed empty while 16+ tags existed
+# (#123 W5). Pushing an annotated tag now creates the GitHub Release from the
+# same notes file the release procedure already writes
+# (12_IMPLEMENTATION/RELEASE_NOTES_<version>.md); without that file GitHub
+# generates the notes from the commits.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: GitHub Release for the tag
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the release (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          notes="12_IMPLEMENTATION/RELEASE_NOTES_${version}.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release ${tag} already exists — nothing to do"
+            exit 0
+          fi
+          if [ -f "$notes" ]; then
+            gh release create "$tag" --title "$tag" --notes-file "$notes" --verify-tag
+          else
+            echo "no ${notes}; generating notes from commits"
+            gh release create "$tag" --title "$tag" --generate-notes --verify-tag
+          fi

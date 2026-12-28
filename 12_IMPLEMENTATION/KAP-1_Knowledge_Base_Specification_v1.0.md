@@ -200,8 +200,15 @@ PostgreSQL array overlap (`&&`) با GIN index — سریع و بدون embeddin
 با این Provider **مرزی** است — بخشی از نوبت‌های COUNSEL به قالب محلی برمی‌گردد. این
 fallback طراحی‌شده است، نه خطا؛ و `answer_engine` در پاسخ می‌گوید کدام مسیر جواب داده.
 
-### کارهای باقی‌مانده
+### کارهای باقی‌مانده — به‌روزرسانی 2026-12-28
 
-- KAP-6: نوشتن در `knowledge_usage_log` + استفاده از KB در توضیح «چرا این کار اول؟»
-- KAP-7: خردکردن کارها با KB
-- KAP-9: retrieval معنایی با `pgvector` (اختیاری)
+هر سه مورد بسته شد؛ این بخش دیگر «باز» نیست:
+
+| فاز | پیاده‌سازی | کامیت | پوشش تست |
+|---|---|---|---|
+| KAP-6 | نوشتن در `knowledge_usage_log` + توضیح «چرا این کار اول؟» با KB (`knowledge-usage.service.ts`، `explain.service.ts`) | `adc168c` | `knowledge-usage.service.spec.ts` · e2e «reports its sources on a counsel turn» (شمارش ردیف‌های `knowledge_usage_log`) |
+| KAP-7 | خردکردن کارها با KB (`breakdown.service.ts`) | `5803f5f` | `breakdown.service.spec.ts` |
+| KAP-8 | پنل شفافیت (`GET /knowledge/transparency` + UI) | `63e1ed0` | e2e `knowledge base` |
+| KAP-9 | retrieval معنایی با embedding محلی (بدون pgvector و بدون embedding provider) | `5b25ea7` | `embedding.service.spec.ts` · e2e backfill/transparency |
+
+داده زنده: `knowledge_usage_log` در استقرار ۲۲ ردیف دارد (استفادهٔ واقعی از KB در نوبت‌های COUNSEL).

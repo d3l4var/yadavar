@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -228,15 +227,30 @@ model labels {
   family           label_family
   color            String?           @db.VarChar(20)
   description      String?
+  template_key     String?           @db.VarChar(40)
   workflow_enabled Boolean           @default(false)
   is_custom_family Boolean           @default(false)
   created_at       DateTime          @default(now()) @db.Timestamptz(6)
   label_relations  label_relations[]
   label_workflows  label_workflows[]
+  label_profiles   label_profiles?
   users            users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([user_id, name], map: "uk_user_label_name")
   @@index([user_id, family], map: "idx_labels_user_family")
+}
+
+model label_profiles {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label_id      String   @unique(map: "uq_label_profiles_label") @db.Uuid
+  template_key  String   @db.VarChar(40)
+  schema_version Int     @default(1)
+  preferences   Json     @default("{}")
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  labels        labels   @relation(fields: [label_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([template_key, schema_version], map: "idx_label_profiles_template")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

@@ -273,10 +273,16 @@ export class LabelProfilesService {
       if (consent.revoked_at) throw new AppError('CONFLICT_STATUS', 'Consent has already been revoked', 409);
 
       const revokedAt = new Date();
-      const updated = await tx.label_profile_consents.update({
-        where: { id: consent.id },
+      // Conditional update makes revocation single-writer under concurrent requests.
+      // Only the request that transitions NULL -> timestamp may append REVOKED.
+      const transition = await tx.label_profile_consents.updateMany({
+        where: { id: consent.id, user_id: userId, label_id: labelId, revoked_at: null },
         data: { revoked_at: revokedAt },
       });
+      if (transition.count !== 1) {
+        throw new AppError('CONFLICT_STATUS', 'Consent has already been revoked', 409);
+      }
+      const updated = { ...consent, revoked_at: revokedAt };
       await tx.label_profile_consent_events.create({
         data: {
           consent_id: consent.id,

@@ -126,8 +126,8 @@ test.describe('calendar goals', () => {
   test('converting a timed block to a Goal previews the change and can restore its original clock times', async ({ page }) => {
     await signIn(page, current);
     await page.goto('/calendar');
-    await page.locator('button.btn-primary').first().click();
-    await page.locator('input[data-autofocus="true"]').fill('Goal conversion undo');
+    await page.getByTestId('calendar-create-block').click();
+    await page.getByTestId('entry-title').fill('Goal conversion undo');
     const start = page.getByTestId('entry-time-start');
     const end = page.getByTestId('entry-time-end');
     const originalStart = await start.inputValue();
@@ -163,8 +163,8 @@ test.describe('calendar goals', () => {
     ];
 
     for (const [index, item] of cases.entries()) {
-      await page.locator('button.btn-primary').first().click();
-      await page.locator('input[data-autofocus="true"]').fill(`DST goal ${index}`);
+      await page.getByTestId('calendar-create-block').click();
+      await page.getByTestId('entry-title').fill(`DST goal ${index}`);
       const calendarSelect = page.locator('select').filter({ has: page.locator('option', { hasText: calendarName }) });
       await calendarSelect.selectOption({ label: calendarName });
       await page.getByTestId('entry-all-day').check();

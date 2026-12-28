@@ -9,7 +9,9 @@ import { EventHistory } from './EventHistory';
 import { labelColor, solid } from '../lib/color';
 import { UNLABELED_COLOR } from '../lib/palette';
 import { ENTRY_TONES, entryLabel, fmtDate, fmtDateTime, fmtTime, minutesLabel, toLocalInput } from '../lib/format';
-import type { BlockItems, CalendarEntry } from '../lib/types';
+import type { BlockItems, Calendar, CalendarEntry } from '../lib/types';
+import { allDayDatesToUtc, allDayUtcToDates } from '../lib/calendar-date';
+import { intlLocale } from '../i18n';
 
 /**
  * A block, read in place.
@@ -27,11 +29,14 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
   const entry = useQuery({
     queryKey: ['entry', id],
     queryFn: () => get<CalendarEntry>(`/calendar/entries/${id}`),
     enabled: !!id,
   });
+  const timeZone = calendars.data?.find((calendar) => calendar.id === entry.data?.calendar_id)?.timezone
+    ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const items = useQuery({
     queryKey: ['entry-items', id],
     queryFn: () => get<BlockItems>(`/calendar/entries/${id}/items`),
@@ -42,12 +47,13 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
     const data = entry.data;
     if (!data) return;
     setError(null);
+    const goalDates = data.all_day ? allDayUtcToDates(data.start_at, data.end_at, timeZone) : null;
     setDraft({
       entry_type: data.entry_type,
       title: data.title,
       description: data.description ?? '',
-      start_at: toLocalInput(new Date(data.start_at)),
-      end_at: toLocalInput(new Date(data.end_at)),
+      start_at: goalDates?.startDate ?? toLocalInput(new Date(data.start_at)),
+      end_at: goalDates?.endDate ?? toLocalInput(new Date(data.end_at)),
       all_day: data.all_day,
       location: data.location ?? '',
       label_ids: (data.labels ?? []).map((label) => label.id),
@@ -56,19 +62,25 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
   };
 
   const update = useMutation({
-    mutationFn: () =>
-      patch<CalendarEntry>(`/calendar/entries/${id}`, {
+    mutationFn: () => {
+      const interval = draft
+        ? draft.all_day
+          ? allDayDatesToUtc(draft.start_at, draft.end_at, timeZone)
+          : { start_at: new Date(draft.start_at).toISOString(), end_at: new Date(draft.end_at).toISOString() }
+        : undefined;
+      return patch<CalendarEntry>(`/calendar/entries/${id}`, {
         entry_type: draft?.entry_type,
         title: draft?.title,
         // null clears the field; undefined ("not sent") kept the old description
         // and location forever, and all_day was silently dropped on every edit.
         description: draft?.description.trim() ? draft!.description : null,
-        start_at: draft ? new Date(draft.start_at).toISOString() : undefined,
-        end_at: draft ? new Date(draft.end_at).toISOString() : undefined,
+        start_at: interval?.start_at,
+        end_at: interval?.end_at,
         all_day: draft?.all_day ?? false,
         location: draft?.location.trim() ? draft!.location.trim() : null,
         label_ids: draft?.label_ids ?? [],
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setEditing(false);
@@ -104,7 +116,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={ENTRY_TONES[data.entry_type]}>{entryLabel(data.entry_type)}</Badge>
               <Badge tone="ink">{data.origin === 'user' ? t('calendar.manual') : t('calendar.planner')}</Badge>
-              {data.all_day && <Badge tone="amber">{t('calendar.allDay')}</Badge>}
+              {data.all_day && <Badge tone="amber">{t('common.goal')}</Badge>}
               {data.source_entity_type && (
                 <Badge tone="violet">{t('calendar.fromSource', { source: data.source_entity_type })}</Badge>
               )}
@@ -134,9 +146,11 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
                   <Clock size={14} className="text-ink-400" aria-hidden />
                   {/* A block that spans days must say so: "11:30–12:30" on a
                       9→15 December block hides the week it covers. */}
-                  {new Date(data.start_at).toDateString() === new Date(data.end_at).toDateString()
-                    ? `${fmtDate(data.start_at)} · ${fmtTime(data.start_at)}–${fmtTime(data.end_at)}`
-                    : `${fmtDateTime(data.start_at)} → ${fmtDateTime(data.end_at)}`}
+                  {data.all_day
+                    ? `${new Intl.DateTimeFormat(intlLocale(), { timeZone, dateStyle: 'medium' }).format(new Date(data.start_at))} → ${new Intl.DateTimeFormat(intlLocale(), { timeZone, dateStyle: 'medium' }).format(new Date(new Date(data.end_at).getTime() - 1))}`
+                    : new Date(data.start_at).toDateString() === new Date(data.end_at).toDateString()
+                      ? `${fmtDate(data.start_at)} · ${fmtTime(data.start_at)}–${fmtTime(data.end_at)}`
+                      : `${fmtDateTime(data.start_at)} → ${fmtDateTime(data.end_at)}`}
                 </dd>
               </div>
               <div>
@@ -257,7 +271,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
       >
         {draft && (
           <div className="space-y-3">
-            <EntryFields value={draft} autoFocus showAllDay onChange={setDraft} />
+            <EntryFields value={draft} autoFocus showAllDay timeZone={timeZone} onChange={setDraft} />
             <p className="rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
               {t('calendar.moveHint')}
             </p>

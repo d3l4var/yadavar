@@ -1943,6 +1943,72 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+  /labels/{id}/profile/consents:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: فهرست رضایت‌های هدفمند پروفایل
+      operationId: listLabelProfileConsents
+      responses:
+        '200':
+          description: رضایت‌ها همراه وضعیت فعال، منقضی یا لغوشده
+    post:
+      tags: [Labels]
+      summary: ثبت رضایت صریح و محدود به دامنه
+      description: |
+        فقط متادیتای رضایت ذخیره می‌شود؛ هیچ مقدار حساس در این endpoint دریافت نمی‌شود.
+        دامنه‌ها باید با قالب همان لیبل سازگار باشند و رضایت فعال تکراری رد می‌شود.
+      operationId: grantLabelProfileConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, scopes]
+              properties:
+                purpose:
+                  type: string
+                  enum: [assistant_personalization, reminders, recommendations, planning]
+                scopes:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string }
+                expires_in_days:
+                  type: integer
+                  default: 90
+                  minimum: 1
+                  maximum: 365
+              additionalProperties: false
+      responses:
+        '201':
+          description: رضایت ثبت شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: برای این هدف رضایت فعال وجود دارد
+  /labels/{id}/profile/consents/{consentId}:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+      - name: consentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Labels]
+      summary: لغو رضایت پروفایل
+      operationId: revokeLabelProfileConsent
+      responses:
+        '200':
+          description: رضایت لغو شد و رویداد ممیزی ثبت شد
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: رضایت قبلاً لغو شده است
   /labels/{id}:
     parameters:
       - $ref: '#/components/parameters/labelId'

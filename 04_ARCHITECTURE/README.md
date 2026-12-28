@@ -7,7 +7,7 @@
 - [System Architecture v1.0](./System_Architecture_v1.0.md) — معماری کلان سیستم، مرزبندی سرویس‌ها و جریان‌های اصلی.
 - [Security Architecture v1.0](./Security_Architecture_v1.0.md) — مدل تهدید STRIDE، رمزنگاری، احراز هویت و امنیت API.
 - [AI Agent Architecture v1.0](../07_AI_PLANNING_ENGINE/AI_Agent_Architecture_v1.0.md) — معماری عامل هوشمند میان‌ماژولی، Tool Registry، Context Builder، Policy Resolver، Privacy/Autonomy و Audit. وضعیت: پیشنهادی برای تثبیت.
-- [ADR-A01: Agentic Plan Execution](./ADR-A01_Agentic_Plan_Execution_v1.0.md) — ارتقای عامل هوشمند به الگوی Plan-then-Execute چندمرحله‌ای. وضعیت: پیشنهادی (۱۴۰۵-۰۹).
+- [ADR-A01: Agentic Plan Execution](./ADR-A01_Agentic_Plan_Execution_v1.0.md) — ارتقای عامل هوشمند به الگوی Plan-then-Execute چندمرحله‌ای. وضعیت: پیشنهادی (۱۴۰۵-۰۹).\n- [ADR-SEC-002: Sensitive Label Profile Data](./ADR-SEC-002_Sensitive_Label_Profile_Data_v1.0.md) — رمزنگاری context-bound، چرخه کلید، کنترل رضایت و audit پایدار برای داده‌های حساس پروفایل. وضعیت: پیشنهادی؛ پیش‌نیاز Slice B2.
 
 ## تصمیم‌های معماری تثبیت‌شده (ADRs)
 
@@ -31,7 +31,7 @@
 | ADR-S02 | رمزنگاری سمت اپ برای PRIVATE (envelope) | تأییدشده |
 | ADR-S03 | سه خط دفاعی حریم خصوصی | تأییدشده |
 | ADR-S04 | Autonomy Gateway به‌عنوان کنترل رضایت | تأییدشده |
-| ADR-S05 | MVP بدون GPS و بدون مخاطبین | تأییدشده |
+| ADR-S05 | MVP بدون GPS و بدون مخاطبین | تأییدشده |\n| ADR-SEC-002 | حفاظت از داده حساس پروفایل لیبل | پیشنهادی؛ پیش از B2 تصویب شود |
 
 ### معماری AI Agent
 
@@ -70,5 +70,5 @@ Audit Layer (AI access, tool calls, decisions, outcomes, plans)
 
 - System Architecture و Security Architecture: تثبیت‌شده.
 - AI Agent Architecture: سند پیشنهادی جدید برای بازبینی.
-- ADR-A01 (Agentic Plan Execution): پیشنهادی، منتظر بازبینی پیش از شروع AX-1.
+- ADR-A01 (Agentic Plan Execution): پیشنهادی، منتظر بازبینی پیش از شروع AX-1.\n- ADR-SEC-002 (Sensitive Label Profile Data): پیشنهادی، پیش‌نیاز هرگونه ذخیره داده حساس در Slice B2.
 - جزئیات Tool Registry، Agent Runtime و کانال‌های تعاملی تا تصویب سند، مجوز شروع پیاده‌سازی مستقل ندارند.

@@ -79,6 +79,10 @@ jobs:
       - name: Doc numbers match the measured numbers (README status tables)
         run: node ../scripts/check-docs-numbers.mjs --unit-json jest-unit.json --e2e-json jest-e2e.json
 
+      - name: CI test summary (failed / flaky / skipped)
+        if: always()
+        run: node ../scripts/ci-summary.mjs --unit-json jest-unit.json --e2e-json jest-e2e.json
+
       # The post-audit asked for a migration test against a database that already
       # has data; every migration had only ever run against an empty one.
       - name: Migration drill (upgrade over live data)
@@ -215,6 +219,10 @@ jobs:
           # Same value the API was booted with — the spec skips unless it matches.
           PROACTIVE_INTERVAL_MS: '2000'
         run: npx playwright test
+
+      - name: CI test summary (failed / flaky / skipped)
+        if: always()
+        run: node scripts/ci-summary.mjs --playwright frontend/playwright-report/results.json
 
       - name: Upload traces on failure
         if: failure()

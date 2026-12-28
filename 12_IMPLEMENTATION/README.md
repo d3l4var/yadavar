@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۸ مایگریشن از 0001_init تا 0027_structured_label_profiles؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۲۹ unit (۹۰ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۰ Playwright (۴۲ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۲۹ unit (۹۰ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۱ Playwright (۴۲ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۳۲۹/۱۳۲۹ (۹۰ suite) |
 | `npm run test:e2e` | ۲۰۶/۲۰۶ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۰/۱۶۰ (۴۲ فایل) |
+| `npx playwright test` | ۱۶۱/۱۶۱ (۴۲ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۳ جدول · ۶۴ enum · ۲۸ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |

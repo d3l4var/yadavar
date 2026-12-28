@@ -145,6 +145,31 @@ test.describe('calendar goals', () => {
   });
 
 
+  test('a block that crosses midnight restores its end date after a Goal round-trip', async ({ page }) => {
+    // The default block times are derived from "now", so this case only showed up
+    // in CI after 22:00 Tehran (23:00 → 00:00 next day). Pin the times so the
+    // regression is covered at every hour.
+    await signIn(page, current);
+    await page.goto('/calendar');
+    await page.getByTestId('calendar-create-block').click();
+    await page.getByTestId('entry-title').fill('Midnight goal round-trip');
+    const { day, next } = await page.evaluate(() => {
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date());
+      const [y, m, d] = day.split('-').map(Number);
+      return { day, next: new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10) };
+    });
+    await page.getByTestId('entry-time-start').fill(`${day}T23:00`);
+    await page.getByTestId('entry-time-end').fill(`${next}T00:00`);
+
+    await page.getByTestId('entry-all-day').check();
+    await expect(page.getByTestId('goal-conversion-preview')).toBeVisible();
+    await page.getByTestId('goal-conversion-undo').click();
+
+    await expect(page.getByTestId('entry-time-start')).toHaveValue(`${day}T23:00`);
+    await expect(page.getByTestId('entry-time-end')).toHaveValue(`${next}T00:00`);
+  });
+
+
   test('date-only goals use calendar-local midnight across 23-hour and 25-hour DST days', async ({ page, request }) => {
     const headers = { authorization: `Bearer ${current.token}` };
     const calendarName = `DST goals ${Date.now()}`;

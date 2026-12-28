@@ -48,8 +48,8 @@ A goal is therefore still a calendar commitment. It is not automatically a Task,
 
 - A one-day goal is shown in the all-day/goal lane for that date.
 - A multi-day goal uses an inclusive set of local calendar dates and is visually continuous across the covered dates where the view supports continuity.
-- The storage interval remains half-open: local start-of-first-day inclusive, local start-of-day-after-last-day exclusive. This avoids end-of-day precision errors.
-- The interface should display the selected date range in human terms, not expose the exclusive storage boundary.
+- **Target canonical interval:** local start-of-first-day inclusive, local start-of-day-after-last-day exclusive. This avoids end-of-day precision errors. However, the current repository contains all-day range examples using an end-of-day timestamp; Phase 0 must audit the actual service/API behavior and existing records before standardizing this contract. If current data is inclusive, use a compatibility adapter or explicit migration rather than silently changing interpretation.
+- The interface should display the selected date range in human terms, not expose the storage boundary.
 - A multi-day goal must not be rendered as a misleading midnight-to-midnight timed appointment.
 
 ### 2.3 Conversion between goal and timed commitment
@@ -266,7 +266,7 @@ A model may help interpret ambiguous language, but it must not be the sole autho
 - **Low confidence or conflicting interpretations:** ask one focused question; do not create a guessed time.
 - **Conflicting calendar commitments:** show the conflict and propose alternatives; never silently move a fixed commitment.
 - **Relative anchor with multiple matches:** list the matching event titles and dates, then ask the user to select one.
-- **No explicit clock time:** do not invent one. If the request is to schedule, use the planning engine to suggest an available slot and label it as a suggestion.
+- **No explicit clock time:** do not invent one. A date without a clock is not automatically a Goal: distinguish a day-level commitment («فردا برای پایان‌نامه وقت بگذار») from a task deadline («تا جمعه تحویل بدهم») and a date reference («جلسه فردا»). Only the first is a Goal candidate; the second is a deadline and the third may need a clock or a clarification. If the request is to schedule a timed activity, use the planning engine to suggest an available slot and label it as a suggestion.
 
 ### 4.6 Applying time to create AND edit
 

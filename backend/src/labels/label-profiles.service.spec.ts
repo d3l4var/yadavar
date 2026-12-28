@@ -11,6 +11,12 @@ describe('LabelProfilesService', () => {
     const tx = {
       labels: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(label), update: jest.fn().mockResolvedValue(label) },
       label_profiles: { upsert: jest.fn().mockResolvedValue(profile) },
+      label_profile_consents: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', ...data, revoked_at: null })),
+        update: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', ...data })),
+      },
+      label_profile_consent_events: { create: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
       $transaction: jest.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)),
@@ -19,6 +25,7 @@ describe('LabelProfilesService', () => {
         findUnique: jest.fn().mockResolvedValue(profile),
         update: jest.fn().mockImplementation(async ({ data }: any) => ({ ...profile, ...data })),
       },
+      label_profile_consents: { findMany: jest.fn().mockResolvedValue([]) },
     };
     return { service: new LabelProfilesService(prisma as never), prisma, tx };
   }
@@ -71,6 +78,63 @@ describe('LabelProfilesService', () => {
   it('rejects unknown fields so sensitive data cannot enter the non-sensitive profile', async () => {
     const { service } = harness();
     await expect(service.updateProfile(USER, LABEL, { diagnosis: 'example' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('grants explicit consent only for scopes supported by the label template', async () => {
+    const { service, prisma } = harness();
+    const result = await service.grantConsent(USER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['education_context', 'learning_preferences'],
+      expires_in_days: 30,
+    });
+    expect(result.status).toBe('ACTIVE');
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
+
+  it('rejects scopes that do not belong to the selected template', async () => {
+    const { service } = harness();
+    await expect(service.grantConsent(USER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['medication_management'],
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('rejects consent purposes that are not available for the selected template', async () => {
+    const { service } = harness();
+    await expect(service.grantConsent(USER, LABEL, {
+      purpose: 'reminders',
+      scopes: ['education_context'],
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('does not silently replace an existing active consent', async () => {
+    const { service, tx } = harness();
+    tx.label_profile_consents.findFirst.mockResolvedValue({
+      id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      expires_at: null,
+    });
+    await expect(service.grantConsent(USER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['education_context'],
+    })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('revokes consent and appends a revocation event', async () => {
+    const { service, tx } = harness();
+    tx.label_profile_consents.findFirst.mockResolvedValue({
+      id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      purpose: 'assistant_personalization',
+      scopes: ['education_context'],
+      consent_version: 1,
+      granted_at: new Date(),
+      expires_at: null,
+      revoked_at: null,
+    });
+    const result = await service.revokeConsent(USER, LABEL, 'cccccccc-cccc-cccc-cccc-cccccccccccc');
+    expect(result.status).toBe('REVOKED');
+    expect(tx.label_profile_consent_events.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ event_type: 'REVOKED', actor_type: 'USER' }),
+    }));
   });
 
   it('merges partial preferences and validates against the template schema', async () => {

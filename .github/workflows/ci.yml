@@ -165,6 +165,9 @@ jobs:
           bash ../scripts/migrate.sh
           npm run build
 
+      - name: Migration ledger in sync (schema_migrations = migration dirs)
+        run: node scripts/data-census.mjs --check
+
       - name: Seed demo data
         working-directory: backend
         run: npx ts-node --transpile-only prisma/seed.ts

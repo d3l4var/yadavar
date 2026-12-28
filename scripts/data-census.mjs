@@ -14,7 +14,7 @@
  * Needs psql and backend/.env (DATABASE_URL). Read-only: SELECT only.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -113,12 +113,28 @@ const zeroRows = Object.entries(counts)
   .filter(([, count]) => count === 0)
   .map(([table]) => table);
 
+// The ledger is the only proof a migration ran. DDL applied by hand leaves the
+// database ahead of schema_migrations and the next migrate.sh dies on
+// "already exists" — so the census compares the two and --check fails on drift.
+const migrationDirs = readdirSync(join(ROOT, 'backend/prisma/migrations'), { withFileTypes: true })
+  .filter((e) => e.isDirectory())
+  .map((e) => e.name)
+  .sort();
+const ledgerRows = query('select version from schema_migrations order by version');
+const missingLedger = migrationDirs.filter((name) => !ledgerRows.includes(name));
+const extraLedger = ledgerRows.filter((v) => !migrationDirs.includes(v));
+
 const report = {
   generated_at: new Date().toISOString(),
   schema: {
     tables: tables.length,
     enums: Number(enums),
-    migrations: query('select count(*) from schema_migrations')[0] ? Number(query('select count(*) from schema_migrations')[0]) : null,
+    migrations: ledgerRows.length,
+    migration_dirs: migrationDirs.length,
+    ledger_latest: ledgerRows[ledgerRows.length - 1] ?? null,
+    ledger_missing: missingLedger,
+    ledger_extra: extraLedger,
+    ledger_in_sync: missingLedger.length === 0 && extraLedger.length === 0,
   },
   users: {
     total: counts.users ?? 0,
@@ -130,11 +146,27 @@ const report = {
   zero_row_tables: zeroRows,
 };
 
+if (process.argv.includes('--check')) {
+  if (!report.schema.ledger_in_sync) {
+    console.error(
+      `MIGRATION LEDGER OUT OF SYNC — missing: ${missingLedger.join(', ') || '—'} · extra: ${extraLedger.join(', ') || '—'}`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `MIGRATION LEDGER OK — ${ledgerRows.length} applied = ${migrationDirs.length} migrations (latest ${report.schema.ledger_latest})`,
+  );
+  process.exit(0);
+}
+
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   console.log(`census ${report.generated_at}`);
-  console.log(`schema: ${report.schema.tables} tables · ${report.schema.enums} enums · ${report.schema.migrations} applied migrations`);
+  console.log(
+    `schema: ${report.schema.tables} tables · ${report.schema.enums} enums · ${report.schema.migrations} applied migrations · ` +
+      `ledger ${report.schema.ledger_in_sync ? 'in sync' : 'OUT OF SYNC'}`,
+  );
   console.log(
     `users: ${report.users.total} total · ${report.users.test_domain_accounts} test/probe (@yadavar.test/@probe.test) · ${report.users.non_test_accounts} other`,
   );

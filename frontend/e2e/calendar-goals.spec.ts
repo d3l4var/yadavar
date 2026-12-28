@@ -120,4 +120,45 @@ test.describe('calendar goals', () => {
     await expect(page.getByTestId('goal-section')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('goal-section')).toContainText(/هدف/);
   });
+
+
+  test('date-only goals use calendar-local midnight across 23-hour and 25-hour DST days', async ({ page, request }) => {
+    const headers = { authorization: `Bearer ${current.token}` };
+    const calendarName = `DST goals ${Date.now()}`;
+    const createdCalendar = await request.post(`${API}/calendar/calendars`, {
+      headers,
+      data: { name: calendarName, timezone: 'Europe/Berlin' },
+    });
+    expect(createdCalendar.ok(), await createdCalendar.text()).toBeTruthy();
+
+    await signIn(page, current);
+    await page.goto('/calendar');
+
+    const cases = [
+      { date: '2026-03-29', expectedHours: 23, expectedStart: '2026-03-28T23:00:00.000Z', expectedEnd: '2026-03-29T22:00:00.000Z' },
+      { date: '2026-10-25', expectedHours: 25, expectedStart: '2026-10-24T22:00:00.000Z', expectedEnd: '2026-10-25T23:00:00.000Z' },
+    ];
+
+    for (const [index, item] of cases.entries()) {
+      await page.locator('button.btn-primary').first().click();
+      await page.locator('input[data-autofocus="true"]').fill(`DST goal ${index}`);
+      const calendarSelect = page.locator('select').filter({ has: page.locator('option', { hasText: calendarName }) });
+      await calendarSelect.selectOption({ label: calendarName });
+      await page.getByTestId('entry-all-day').check();
+      await page.getByTestId('entry-goal-start').fill(item.date);
+      await page.getByTestId('entry-goal-end').fill(item.date);
+
+      const responsePromise = page.waitForResponse((response) =>
+        response.url().includes('/calendar/entries') && response.request().method() === 'POST',
+      );
+      await page.locator('button.btn-primary').last().click();
+      const response = await responsePromise;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const payload = (await response.json()).data as { start_at: string; end_at: string; all_day: boolean };
+      expect(payload.all_day).toBe(true);
+      expect(payload.start_at).toBe(item.expectedStart);
+      expect(payload.end_at).toBe(item.expectedEnd);
+      expect((new Date(payload.end_at).getTime() - new Date(payload.start_at).getTime()) / 3_600_000).toBe(item.expectedHours);
+    }
+  });
 });

@@ -167,7 +167,7 @@ export class LabelProfilesService {
   }
 
   async grantConsent(userId: string, labelId: string, input: unknown) {
-    const { label, key } = await this.ownedLabel(userId, labelId);
+    const { key } = await this.ownedLabel(userId, labelId);
     const parsed = consentSchema.safeParse(input);
     if (!parsed.success) {
       throw AppError.validation('Invalid label profile consent', {
@@ -188,7 +188,8 @@ export class LabelProfilesService {
       ? new Date(grantedAt.getTime() + expires_in_days * 24 * 60 * 60 * 1000)
       : null;
 
-    return this.prisma.$transaction(async (tx) => {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
       const existing = await tx.label_profile_consents.findFirst({
         where: { user_id: userId, label_id: labelId, purpose, revoked_at: null },
       });
@@ -245,7 +246,14 @@ export class LabelProfilesService {
         revoked_at: consent.revoked_at,
         status: 'ACTIVE',
       };
-    });
+      });
+    } catch (error) {
+      // The partial unique index is the final guard against concurrent grants.
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw AppError.conflictTime('An active consent already exists for this purpose', { purpose });
+      }
+      throw error;
+    }
   }
 
   async revokeConsent(userId: string, labelId: string, consentId: string) {

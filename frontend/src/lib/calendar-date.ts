@@ -57,8 +57,8 @@ export function calendarDateTimeToUtc(value: string, timeZone: string): Date {
   const wallEpoch = tuple(target);
   let candidate = wallEpoch;
 
-  // Offset iteration resolves ordinary times and both DST offsets. Repeated
-  // wall times converge to the first matching occurrence in common IANA zones.
+  // Offset iteration resolves ordinary wall times. If the requested wall time
+  // is ambiguous, the converged offset is retained; gaps use the fallback below.
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const actual = partsAt(new Date(candidate), timeZone);
     const next = candidate + (wallEpoch - tuple(actual));
@@ -71,8 +71,9 @@ export function calendarDateTimeToUtc(value: string, timeZone: string): Date {
 
   // A few zones advance clocks at midnight. If 00:00 does not exist, choose
   // the first valid instant on that local date (compatible disambiguation).
-  const from = candidate - 4 * 60 * 60 * 1000;
-  for (let offset = 0; offset <= 8 * 60; offset += 1) {
+  // Search a full timezone-offset envelope so UTC+14 and UTC-12 are covered.
+  const from = candidate - 18 * 60 * 60 * 1000;
+  for (let offset = 0; offset <= 36 * 60; offset += 1) {
     const probe = new Date(from + offset * 60_000);
     const local = partsAt(probe, timeZone);
     if (compareWallTime(local, target) >= 0 && (local.year !== date.year || local.month !== date.month || local.day !== date.day)) {

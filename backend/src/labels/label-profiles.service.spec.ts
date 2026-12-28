@@ -151,7 +151,7 @@ describe('LabelProfilesService', () => {
     });
     tx.label_profile_consents.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.revokeConsent(USER, LABEL, 'cccccccc-cccc-cccc-cccc-cccccccccccc'))
-      .rejects.toMatchObject({ statusCode: 409 });
+      .rejects.toMatchObject({ status: 409, code: 'CONFLICT_STATUS' });
     expect(tx.label_profile_consent_events.create).not.toHaveBeenCalled();
   });
 

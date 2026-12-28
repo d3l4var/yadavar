@@ -190,62 +190,62 @@ export class LabelProfilesService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.label_profile_consents.findFirst({
-        where: { user_id: userId, label_id: labelId, purpose, revoked_at: null },
-      });
-      if (existing && (!existing.expires_at || existing.expires_at > grantedAt)) {
-        throw new AppError('CONFLICT_STATUS', 'An active consent already exists for this purpose', 409);
-      }
-      if (existing) {
-        await tx.label_profile_consents.update({
-          where: { id: existing.id },
-          data: { revoked_at: grantedAt },
+        const existing = await tx.label_profile_consents.findFirst({
+          where: { user_id: userId, label_id: labelId, purpose, revoked_at: null },
+        });
+        if (existing && (!existing.expires_at || existing.expires_at > grantedAt)) {
+          throw new AppError('CONFLICT_STATUS', 'An active consent already exists for this purpose', 409);
+        }
+        if (existing) {
+          await tx.label_profile_consents.update({
+            where: { id: existing.id },
+            data: { revoked_at: grantedAt },
+          });
+          await tx.label_profile_consent_events.create({
+            data: {
+              consent_id: existing.id,
+              user_id: userId,
+              label_id: labelId,
+              event_type: 'EXPIRED',
+              actor_type: 'SYSTEM',
+              policy_version: CONSENT_POLICY_VERSION,
+              metadata: { purpose, scopes: existing.scopes },
+            },
+          });
+        }
+
+        const consent = await tx.label_profile_consents.create({
+          data: {
+            user_id: userId,
+            label_id: labelId,
+            purpose,
+            scopes,
+            consent_version: CONSENT_POLICY_VERSION,
+            granted_at: grantedAt,
+            expires_at: expiresAt,
+          },
         });
         await tx.label_profile_consent_events.create({
           data: {
-            consent_id: existing.id,
+            consent_id: consent.id,
             user_id: userId,
             label_id: labelId,
-            event_type: 'EXPIRED',
-            actor_type: 'SYSTEM',
+            event_type: 'GRANTED',
+            actor_type: 'USER',
             policy_version: CONSENT_POLICY_VERSION,
-            metadata: { purpose, scopes: existing.scopes },
+            metadata: { purpose, scopes },
           },
         });
-      }
-
-      const consent = await tx.label_profile_consents.create({
-        data: {
-          user_id: userId,
-          label_id: labelId,
-          purpose,
-          scopes,
-          consent_version: CONSENT_POLICY_VERSION,
-          granted_at: grantedAt,
-          expires_at: expiresAt,
-        },
-      });
-      await tx.label_profile_consent_events.create({
-        data: {
-          consent_id: consent.id,
-          user_id: userId,
-          label_id: labelId,
-          event_type: 'GRANTED',
-          actor_type: 'USER',
-          policy_version: CONSENT_POLICY_VERSION,
-          metadata: { purpose, scopes },
-        },
-      });
-      return {
-        id: consent.id,
-        purpose: consent.purpose,
-        scopes: consent.scopes,
-        consent_version: consent.consent_version,
-        granted_at: consent.granted_at,
-        expires_at: consent.expires_at,
-        revoked_at: consent.revoked_at,
-        status: 'ACTIVE',
-      };
+        return {
+          id: consent.id,
+          purpose: consent.purpose,
+          scopes: consent.scopes,
+          consent_version: consent.consent_version,
+          granted_at: consent.granted_at,
+          expires_at: consent.expires_at,
+          revoked_at: consent.revoked_at,
+          status: 'ACTIVE',
+        };
       });
     } catch (error) {
       // The partial unique index is the final guard against concurrent grants.

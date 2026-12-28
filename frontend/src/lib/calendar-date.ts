@@ -110,11 +110,13 @@ export function allDayDatesToUtc(startDate: string, inclusiveEndDate: string, ti
 export function allDayUtcToDates(startAt: string, endAt: string, timeZone: string): { startDate: string; endDate: string } {
   const start = new Date(startAt);
   const end = new Date(endAt);
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) {
     throw new RangeError('Invalid stored goal interval');
   }
   return {
     startDate: dateInCalendarZone(start, timeZone),
-    endDate: dateInCalendarZone(new Date(end.getTime() - 1), timeZone),
+    endDate: end.getTime() === start.getTime()
+      ? dateInCalendarZone(start, timeZone)
+      : dateInCalendarZone(new Date(end.getTime() - 1), timeZone),
   };
 }

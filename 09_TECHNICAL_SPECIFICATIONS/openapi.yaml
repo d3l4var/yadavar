@@ -1978,6 +1978,7 @@ paths:
                   items: { type: string }
                 expires_in_days:
                   type: integer
+                  default: 90
                   minimum: 1
                   maximum: 365
               additionalProperties: false

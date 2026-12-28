@@ -2,10 +2,9 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from './ui';
 import LabelPicker from './LabelPicker';
-import { ENTRY_TYPES, entryLabel } from '../lib/format';
+import { ENTRY_TYPES, entryLabel, toLocalInput } from '../lib/format';
 import type { EntryType } from '../lib/types';
 import { calendarDateTimeToUtc, dateInCalendarZone } from '../lib/calendar-date';
-import { toLocalInput } from '../lib/format';
 
 /**
  * The editable shape of a calendar block.

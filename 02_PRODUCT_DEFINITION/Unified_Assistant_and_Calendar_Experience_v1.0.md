@@ -382,6 +382,42 @@ This section records the code-level baseline observed while preparing this speci
 - Existing goal-related behavior/tests already treat all-day calendar entries as goal-like ranges. The requested terminology aligns with this existing direction, but range semantics and conversion need a deliberate audit before implementation.
 - Event records also contain `all_day`; do not apply the block-specific label change indiscriminately to event-specific forms or APIs.
 
+
+### 8.1.1 Phase 0 code audit — verified findings at `main@ae7bad8`
+
+The first pass across `CalendarService`, `EntryFields`, `CalendarPage`, `GoalSection`, and the ICS exporter establishes the following implementation facts and risks:
+
+**Existing date-boundary contract**
+- The application currently behaves as if an all-day entry's end is inclusive at the user-facing date level. The calendar day expansion, goal day-coloring, and multi-day rendering subtract 1 ms from `end_at` before identifying the last covered date.
+- The API stores `start_at` and `end_at` as timestamps and validates only `end_at >= start_at`. Create/update do not normalize an all-day entry to local day boundaries.
+- ICS export converts the stored start and end instants to the user's local dates and emits RFC 5545 DATE values with an exclusive `DTEND` on the day after the last covered local date. This is the correct external representation for an inclusive UI date range.
+- Therefore, the proposed exclusive-end canonical storage contract is **not** the current contract. Changing it directly would alter which dates existing goals cover. Phase 1 must retain the current inclusive UI semantics and introduce an explicit, tested boundary adapter before any storage migration is considered.
+
+**Current form mismatch**
+- `EntryFields.tsx` shows `datetime-local` start and end inputs even when `all_day` is checked. The checkbox changes a boolean; it does not switch the form into date-only mode or normalize the underlying timestamps.
+- The Goal label cannot safely ship as a simple text replacement alone: a user can currently mark a timed interval as all-day while leaving its clock values intact. The form must make the date-level semantics explicit and preview the resulting covered dates.
+- The calendar-entry `all_day` field is mirrored to linked `events.all_day` during block updates. The Event form and event list still have their own all-day wording and behavior. Keep the new «هدف» label scoped to calendar-entry UI; preserve event wording unless a separately reviewed event-product decision changes it.
+
+**Aggregate-view and capacity risk**
+- `CalendarService.summary()` currently adds `end_at - start_at` to `busy_minutes` for every entry, including `all_day` entries. A multi-day goal can therefore be counted as 24-hour-per-day occupancy and distort capacity/busy-time summaries.
+- The same summary buckets count all-day entries in `entry_count` and `by_type`, which may be appropriate, but the product must distinguish commitment count from clock-time occupancy.
+- The goal endpoint selects `all_day = true` entries and treats them as goals. It computes task progress only from tasks attached through `scheduled_slot_id`; notes and other forms of progress are not represented in that percentage.
+
+**Visual identity gap**
+- Calendar blocks currently choose label color first and commitment-type neutral color as fallback. A label can therefore fully replace the type's visual accent, contrary to the intended independent sticker/type identity.
+- `GoalSection.goalColor()` uses a label color only; it does not yet provide a type-specific visual fallback or motif. This is separate from the date-range correctness work.
+
+**Required implementation safeguards**
+1. Preserve inclusive local-date semantics at the API boundary for this iteration; do not migrate existing timestamps to exclusive-end storage as part of the label change.
+2. Introduce a date-only Goal editor that derives local start/end instants using the owning calendar's IANA timezone. On toggle, show the dates that will be retained; never silently discard clock information.
+3. Add explicit tests for one-day, multi-day, midnight boundaries, leap day, Jalali/Gregorian year boundary, timezone changes, and DST gap/overlap.
+4. Exclude all-day goals from clock-capacity `busy_minutes` (or expose a separately named day-occupancy metric) while retaining them in commitment counts and goal summaries.
+5. Preserve ICS output as DATE values with exclusive `DTEND`; extend conformance tests to cover multi-day goals and local dates around DST transitions.
+6. Keep Event UI copy unchanged; test that editing a calendar block continues to synchronize linked event dates and `all_day` without changing event-only form semantics.
+7. Add migration-free regression tests for existing entries whose `end_at` is `23:59:59.999`, `23:59:59`, or an exact next-day midnight, because the current code paths do not interpret all three identically.
+
+These findings are an audit, not a runtime change. No API, schema, migration, or frontend code has been modified in this PR.
+
 ### 8.2 Assistant and conversation
 
 - `AgentAssistant.tsx` currently owns Quick Capture-like interaction, a floating panel, recent history, activity draft, and assistant actions in one component.

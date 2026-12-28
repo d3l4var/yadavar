@@ -80,6 +80,42 @@ describe('LabelProfilesService', () => {
     await expect(service.updateProfile(USER, LABEL, { diagnosis: 'example' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
+  it('reports automatically closed expired grants as EXPIRED, not REVOKED', async () => {
+    const { service, prisma } = harness();
+    const expiredAt = new Date(Date.now() - 60_000);
+    prisma.label_profile_consents.findMany.mockResolvedValue([
+      {
+        id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        purpose: 'assistant_personalization',
+        scopes: ['education_context'],
+        consent_version: 1,
+        granted_at: new Date(expiredAt.getTime() - 30 * 24 * 60 * 60 * 1000),
+        expires_at: expiredAt,
+        revoked_at: new Date(),
+      },
+      {
+        id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+        purpose: 'planning',
+        scopes: ['study_planning'],
+        consent_version: 1,
+        granted_at: new Date(expiredAt.getTime() - 30 * 24 * 60 * 60 * 1000),
+        expires_at: expiredAt,
+        revoked_at: null,
+      },
+      {
+        id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+        purpose: 'assistant_personalization',
+        scopes: ['learning_preferences'],
+        consent_version: 1,
+        granted_at: new Date(),
+        expires_at: new Date(Date.now() + 60_000),
+        revoked_at: new Date(),
+      },
+    ]);
+    const result = await service.listConsents(USER, LABEL);
+    expect(result.map((item) => item.status)).toEqual(['EXPIRED', 'EXPIRED', 'REVOKED']);
+  });
+
   it('grants explicit consent only for scopes supported by the label template', async () => {
     const { service, prisma } = harness();
     const result = await service.grantConsent(USER, LABEL, {

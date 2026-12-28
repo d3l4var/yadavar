@@ -36,7 +36,7 @@ const check = (name, ok, detail = '') => {
 
 try {
   const { tehranMidday } = await import('../frontend/e2e/time.ts');
-  const { allDayDatesToUtc, allDayUtcToDates } = await import('../frontend/src/lib/calendar-date.ts');
+  const { allDayDatesToUtc, allDayUtcToDates, calendarDateTimeToUtc, timeInCalendarZone } = await import('../frontend/src/lib/calendar-date.ts');
 
   // 23:59 on Dec 19 Tehran (20:29Z): +1 day is still Dec 20 in Tehran.
   const lateEvening = new Date('2026-12-19T20:29:00Z');
@@ -113,6 +113,24 @@ try {
       `${dates.startDate} → ${dates.endDate}`,
     );
   }
+
+  // Converting a timed block to a Goal and back must retain its calendar-local clock.
+  const berlinStart = new Date('2026-03-29T07:15:00.000Z');
+  const berlinEnd = new Date('2026-03-29T08:45:00.000Z');
+  check(
+    'Berlin conversion remembers the original local start and end times',
+    timeInCalendarZone(berlinStart, 'Europe/Berlin') === '09:15'
+      && timeInCalendarZone(berlinEnd, 'Europe/Berlin') === '10:45',
+    `${timeInCalendarZone(berlinStart, 'Europe/Berlin')}–${timeInCalendarZone(berlinEnd, 'Europe/Berlin')}`,
+  );
+  const restoredBerlinStart = calendarDateTimeToUtc('2026-03-29T09:15', 'Europe/Berlin');
+  const restoredBerlinEnd = calendarDateTimeToUtc('2026-03-29T10:45', 'Europe/Berlin');
+  check(
+    'Berlin conversion restores the original instants across the spring DST day',
+    restoredBerlinStart.toISOString() === berlinStart.toISOString()
+      && restoredBerlinEnd.toISOString() === berlinEnd.toISOString(),
+    `${restoredBerlinStart.toISOString()}–${restoredBerlinEnd.toISOString()}`,
+  );
 
   const tehranGoal = allDayDatesToUtc('2026-12-19', '2026-12-19', 'Asia/Tehran');
   check(

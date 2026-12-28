@@ -226,6 +226,10 @@ describe('CalendarService', () => {
       expect(bucket?.ranges).toHaveLength(2);
       expect(bucket?.ranges[0]).toMatchObject({ title: 'هدف همه‌روزه', all_day: true });
       expect(bucket?.ranges[1]).toMatchObject({ title: 'جلسه', all_day: false });
+      // Goals remain visible commitments but do not consume clock-time capacity.
+      expect(bucket?.busy_minutes).toBe(60);
+      expect(result.totals.busy_minutes).toBe(60);
+      expect(result.totals.entry_count).toBe(2);
     });
   });
 });

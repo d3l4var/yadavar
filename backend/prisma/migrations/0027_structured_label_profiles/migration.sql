@@ -1,0 +1,27 @@
+-- 0027 — safe, non-sensitive structured profiles for contextual labels.
+-- Sensitive health, medication, allergy, body and reproductive data are deliberately excluded.
+ALTER TABLE labels
+  ADD COLUMN IF NOT EXISTS template_key VARCHAR(40);
+
+ALTER TABLE labels
+  ADD CONSTRAINT ck_labels_template_key
+  CHECK (template_key IS NULL OR template_key IN ('learning', 'healthcare', 'exercise', 'food'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_labels_user_template
+  ON labels (user_id, template_key)
+  WHERE template_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS label_profiles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  label_id UUID NOT NULL UNIQUE REFERENCES labels(id) ON DELETE CASCADE,
+  template_key VARCHAR(40) NOT NULL
+    CHECK (template_key IN ('learning', 'healthcare', 'exercise', 'food')),
+  schema_version INTEGER NOT NULL DEFAULT 1 CHECK (schema_version > 0),
+  preferences JSONB NOT NULL DEFAULT '{}'::jsonb
+    CHECK (jsonb_typeof(preferences) = 'object'),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_label_profiles_template
+  ON label_profiles (template_key, schema_version);

@@ -192,6 +192,7 @@ export default function CalendarPage() {
   }, [entries.data]);
 
   const defaultCalendarId = calendars.data?.[0]?.id ?? '';
+  const selectedCalendarTimeZone = calendars.data?.find((calendar) => calendar.id === (form.calendar_id || defaultCalendarId))?.timezone;
 
   const openCreate = (start?: Date) => {
     setError(null);
@@ -202,9 +203,10 @@ export default function CalendarPage() {
   const create = useMutation({
     mutationFn: () => {
       const calendarId = form.calendar_id || defaultCalendarId;
-      const timeZone = calendars.data?.find((calendar) => calendar.id === calendarId)?.timezone ?? 'Asia/Tehran';
+      const timeZone = calendars.data?.find((calendar) => calendar.id === calendarId)?.timezone;
+      if (form.all_day && !timeZone) throw new Error('The selected calendar timezone is not available yet. Please wait for the calendar to load and try again.');
       const interval = form.all_day
-        ? allDayDatesToUtc(form.start_at, form.end_at, timeZone)
+        ? allDayDatesToUtc(form.start_at, form.end_at, timeZone!)
         : { start_at: new Date(form.start_at).toISOString(), end_at: new Date(form.end_at).toISOString() };
       return post<CalendarEntry>('/calendar/entries', {
         calendar_id: calendarId,
@@ -595,7 +597,7 @@ export default function CalendarPage() {
             <button
               className="btn-primary"
               onClick={() => create.mutate()}
-              disabled={!form.title || !form.calendar_id || create.isPending}
+              disabled={!form.title || !form.calendar_id || create.isPending || (form.all_day && !selectedCalendarTimeZone)}
               type="button"
             >
               {t('common.submit')}
@@ -607,7 +609,7 @@ export default function CalendarPage() {
           value={form}
           autoFocus
           showAllDay
-          timeZone={calendars.data?.find((calendar) => calendar.id === (form.calendar_id || defaultCalendarId))?.timezone ?? 'Asia/Tehran'}
+          timeZone={selectedCalendarTimeZone}
           onChange={(next) => setForm((current) => ({ ...current, ...next }))}
           extraField={
             <Field label={t('common.calendar')}>

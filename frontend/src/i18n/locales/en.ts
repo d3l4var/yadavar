@@ -21,6 +21,7 @@ const en = {
     location: 'Location',
     optional: 'Optional',
     allDay: 'All day',
+    goal: 'Goal',
     empty: 'Empty',
     minutes: '{{value}} min',
     hoursShort: '{{value}} h',

@@ -1829,6 +1829,120 @@ paths:
                 $ref: '#/components/schemas/Label'
         '409':
           $ref: '#/components/responses/ConflictStatus'
+  /labels/templates:
+    get:
+      tags: [Labels]
+      summary: فهرست قالب‌های ساختاریافته لیبل
+      operationId: listLabelProfileTemplates
+      responses:
+        '200':
+          description: چهار قالب پایه و فیلدهای قابل استفاده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, name, family, schema_version]
+                      properties:
+                        key:
+                          type: string
+                          enum: [learning, healthcare, exercise, food]
+                        name:
+                          type: string
+                        family:
+                          $ref: '#/components/schemas/LabelFamily'
+                        color:
+                          type: string
+                        description:
+                          type: string
+                        schema_version:
+                          type: integer
+  /labels/templates/{templateKey}/instantiate:
+    parameters:
+      - name: templateKey
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [learning, healthcare, exercise, food]
+    post:
+      tags: [Labels]
+      summary: ایجاد یا بازیابی نمونهٔ شخصی از قالب لیبل
+      description: |
+        درخواست تکراری همان لیبل متعلق به کاربر را برمی‌گرداند و سفارشی‌سازی‌های
+        قبلی را بازنویسی نمی‌کند. این نسخه فقط preferences غیرحساس را می‌پذیرد.
+      operationId: instantiateLabelProfileTemplate
+      responses:
+        '201':
+          description: لیبل و پروفایل ساختاریافته ایجاد یا بازیابی شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /labels/{id}/profile:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: دریافت پروفایل غیرحساس لیبل
+      operationId: getLabelProfile
+      responses:
+        '200':
+          description: پروفایل ساختاریافته با نسخهٔ schema
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Labels]
+      summary: به‌روزرسانی بخشی از preferences غیرحساس
+      description: |
+        فیلدها با schema اختصاصی همان template اعتبارسنجی می‌شوند؛ کلیدهای ناشناخته
+        (از جمله داده‌های پزشکی/بدنی/آلرژی) رد می‌شوند. فیلدهای ارسال‌نشده حفظ می‌شوند.
+      operationId: updateLabelProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  properties:
+                    education_level: { type: string, maxLength: 80 }
+                    field: { type: string, maxLength: 100 }
+                    languages: { type: array, maxItems: 10, items: { type: string, maxLength: 40 } }
+                    interests: { type: array, maxItems: 20, items: { type: string, maxLength: 80 } }
+                    study_formats: { type: array, maxItems: 5, items: { type: string, enum: [reading, video, audio, practice, group] } }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    appointment_reminder_style: { type: string, enum: [gentle, standard, advance] }
+                    preferred_contact_method: { type: string, enum: [phone, message, email] }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    preferred_activities: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    experience_level: { type: string, enum: [beginner, intermediate, advanced] }
+                    equipment: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
+                    training_formats: { type: array, maxItems: 5, items: { type: string, enum: [solo, coach, group, class, outdoor] } }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    cuisines: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    flavor_preferences: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    cooking_skill: { type: string, enum: [beginner, intermediate, advanced] }
+                    kitchen_equipment: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
+                    budget_band: { type: string, enum: [low, medium, high] }
+                  additionalProperties: false
+      responses:
+        '200':
+          description: پروفایل به‌روزرسانی شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /labels/{id}:
     parameters:
       - $ref: '#/components/parameters/labelId'

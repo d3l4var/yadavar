@@ -20,7 +20,9 @@ const en = {
     calendar: 'Calendar',
     location: 'Location',
     optional: 'Optional',
-    allDay: 'All day',
+    goal: 'Goal',
+    goalConversionPreview: 'Preview: this block becomes a date-based Goal. Its previous times can be restored.',
+    restoreTime: 'Restore previous times',
     empty: 'Empty',
     minutes: '{{value}} min',
     hoursShort: '{{value}} h',
@@ -97,6 +99,7 @@ const en = {
     doneToast: 'Nice! One small task done.',
   },
   calendar: {
+    timezoneLoading: 'Loading calendar timezone…',
     title: 'Calendar',
     subtitle: 'The calendar adapts to your life, not the other way around',
     viewGroup: 'Calendar view',

@@ -155,7 +155,7 @@ export class CalendarExportService {
       // puts an entry that starts at 00:30 Tehran (21:00Z the day before) on the
       // wrong day.
       const startDay = formatICSDateOnly(entry.start_at, timezone);
-      const endDay = formatICSDateOnly(addOneDayIfSameOrBefore(entry.start_at, entry.end_at, timezone), timezone);
+      const endDay = exclusiveEndICSDate(entry.start_at, entry.end_at, timezone);
       lines.push(`DTSTART;VALUE=DATE:${startDay}`);
       lines.push(`DTEND;VALUE=DATE:${endDay}`);
     } else {
@@ -250,16 +250,25 @@ function safeTimeZone(timeZone: string): string {
 }
 
 /**
- * For all-day events DTEND is exclusive, so it must be strictly after DTSTART's
- * day. If the stored end is the same day (or earlier), advance it by one day.
+ * RFC 5545 DTEND is an exclusive local DATE. If the stored end falls on the
+ * same local date as DTSTART (for example 23:59:59.999), advance the DATE value
+ * by one calendar day. Do not add 24 hours to the instant: DST days can be
+ * 23 or 25 hours, so UTC arithmetic can still format as the same local date.
  */
-function addOneDayIfSameOrBefore(start: Date, end: Date, timeZone: string): Date {
+function exclusiveEndICSDate(start: Date, end: Date, timeZone: string): string {
   const startDay = formatICSDateOnly(start, timeZone);
   const endDay = formatICSDateOnly(end, timeZone);
-  if (endDay > startDay) return end;
-  const d = new Date(start);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d;
+  if (endDay > startDay) return endDay;
+
+  const year = Number(startDay.slice(0, 4));
+  const month = Number(startDay.slice(4, 6));
+  const day = Number(startDay.slice(6, 8));
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return [
+    String(next.getUTCFullYear()).padStart(4, '0'),
+    String(next.getUTCMonth() + 1).padStart(2, '0'),
+    String(next.getUTCDate()).padStart(2, '0'),
+  ].join('');
 }
 
 /**

@@ -99,6 +99,7 @@ const en = {
     doneToast: 'Nice! One small task done.',
   },
   calendar: {
+    timezoneLoading: 'Loading calendar timezone…',
     title: 'Calendar',
     subtitle: 'The calendar adapts to your life, not the other way around',
     viewGroup: 'Calendar view',

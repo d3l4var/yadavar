@@ -21,6 +21,8 @@ const en = {
     location: 'Location',
     optional: 'Optional',
     goal: 'Goal',
+    goalConversionPreview: 'Preview: this block becomes a date-based Goal. Its previous times can be restored.',
+    restoreTime: 'Restore previous times',
     empty: 'Empty',
     minutes: '{{value}} min',
     hoursShort: '{{value}} h',

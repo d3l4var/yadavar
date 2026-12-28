@@ -518,6 +518,7 @@ i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌ش�
 |---|---|---|
 | پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
 | بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
+| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | نقش اپ `yadavar` بدون `CREATEDB`؛ نقش `yadavar_ops` (LOGIN CREATEDB، عضو `yadavar`) فقط برای `CREATE/DROP DATABASE`؛ اعتبارنامه‌ها در `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
 | زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
 | سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
 

@@ -20,7 +20,6 @@ const en = {
     calendar: 'Calendar',
     location: 'Location',
     optional: 'Optional',
-    allDay: 'All day',
     goal: 'Goal',
     empty: 'Empty',
     minutes: '{{value}} min',

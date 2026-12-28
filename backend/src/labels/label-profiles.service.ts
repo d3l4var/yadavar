@@ -94,7 +94,7 @@ export class LabelProfilesService {
           if (legacy && !legacy.template_key) {
             label = await tx.labels.update({ where: { id: legacy.id }, data: { template_key: rawKey } });
           } else if (legacy) {
-            throw AppError.conflict(`A label named "${template.name}" already exists`);
+            throw new AppError('CONFLICT_STATUS', `A label named "${template.name}" already exists`, 409);
           }
         }
         if (!label) {

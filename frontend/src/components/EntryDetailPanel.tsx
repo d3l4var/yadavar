@@ -123,7 +123,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <button className="btn-soft" onClick={openEdit} type="button" data-testid="entry-edit">
+              <button className="btn-soft" onClick={openEdit} disabled={data.all_day && !calendars.data} type="button" data-testid="entry-edit">
                 <Pencil size={15} /> {t('entryDetail.edit')}
               </button>
               <button

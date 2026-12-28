@@ -21,6 +21,7 @@ const ar = {
     location: 'الموقع',
     optional: 'اختياري',
     allDay: 'طوال اليوم',
+    goal: 'هدف',
     empty: 'فارغ',
     minutes: '{{value}} دقيقة',
     hoursShort: '{{value}} ساعة',

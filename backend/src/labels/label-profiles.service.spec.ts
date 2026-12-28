@@ -9,7 +9,7 @@ describe('LabelProfilesService', () => {
     const label = { id: LABEL, user_id: USER, template_key: 'learning' };
     const profile = { label_id: LABEL, template_key: 'learning', schema_version: 1, preferences: {}, updated_at: new Date() };
     const tx = {
-      labels: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(label) },
+      labels: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(label), update: jest.fn().mockResolvedValue(label) },
       label_profiles: { upsert: jest.fn().mockResolvedValue(profile) },
     };
     const prisma = {
@@ -38,6 +38,19 @@ describe('LabelProfilesService', () => {
       where: { label_id: LABEL },
       create: expect.objectContaining({ template_key: 'learning', preferences: {} }),
     }));
+  });
+
+  it('adopts the pre-existing seeded learning label without overwriting its custom fields', async () => {
+    const { service, tx } = harness();
+    tx.labels.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: LABEL, name: 'یادگیری', color: '#123456', description: 'custom text', template_key: null });
+    await service.instantiate(USER, 'learning');
+    expect(tx.labels.update).toHaveBeenCalledWith({
+      where: { id: LABEL },
+      data: { template_key: 'learning' },
+    });
+    expect(tx.labels.create).not.toHaveBeenCalled();
   });
 
   it('reuses an existing template label without overwriting user edits', async () => {

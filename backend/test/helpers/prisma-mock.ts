@@ -56,6 +56,8 @@ const MODELS = [
   'suggested_events',
   'labels',
   'label_profiles',
+  'label_profile_consents',
+  'label_profile_consent_events',
   'label_relations',
   'label_workflows',
   'entity_relations',

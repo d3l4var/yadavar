@@ -66,6 +66,25 @@ export class LabelsController {
     return this.profiles.updateProfile(user.userId, id, body);
   }
 
+  @Get(':id/profile/consents')
+  listProfileConsents(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.profiles.listConsents(user.userId, id);
+  }
+
+  @Post(':id/profile/consents')
+  grantProfileConsent(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.profiles.grantConsent(user.userId, id, body);
+  }
+
+  @Delete(':id/profile/consents/:consentId')
+  revokeProfileConsent(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('consentId') consentId: string,
+  ) {
+    return this.profiles.revokeConsent(user.userId, id, consentId);
+  }
+
   @Post(':id/assign')
   assign(
     @CurrentUser() user: AuthUser,

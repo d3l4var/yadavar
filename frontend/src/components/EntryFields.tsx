@@ -4,7 +4,7 @@ import { Field } from './ui';
 import LabelPicker from './LabelPicker';
 import { ENTRY_TYPES, entryLabel, toLocalInput } from '../lib/format';
 import type { EntryType } from '../lib/types';
-import { calendarDateTimeToUtc, dateInCalendarZone, timeInCalendarZone } from '../lib/calendar-date';
+import { addCalendarDays, calendarDateTimeToUtc, dateInCalendarZone, timeInCalendarZone } from '../lib/calendar-date';
 import { intlLocale } from '../i18n';
 
 /**
@@ -67,7 +67,13 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
       const startTime = timeInCalendarZone(new Date(timedOrigin.start_at), timeZone);
       const endTime = timeInCalendarZone(new Date(timedOrigin.end_at), timeZone);
       const start = calendarDateTimeToUtc(value.start_at + 'T' + startTime, timeZone);
-      const end = calendarDateTimeToUtc(value.end_at + 'T' + endTime, timeZone);
+      let end = calendarDateTimeToUtc(value.end_at + 'T' + endTime, timeZone);
+      // A block that crossed midnight (23:00 → 00:00 the next day) comes back from
+      // a single-day Goal with the same end date as the start date, so the end
+      // time landed *before* the start (2026-12-28T00:00 instead of 2026-12-29T00:00).
+      if (end <= start) {
+        end = calendarDateTimeToUtc(addCalendarDays(value.end_at, 1) + 'T' + endTime, timeZone);
+      }
       onChange({ ...value, all_day: false, start_at: toLocalInput(start), end_at: toLocalInput(end) });
       setTimedOrigin(null);
       return;

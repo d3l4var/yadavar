@@ -91,6 +91,14 @@ describe('LabelProfilesService', () => {
     expect(prisma.$transaction).toHaveBeenCalled();
   });
 
+  it('rejects duplicate consent scopes', async () => {
+    const { service } = harness();
+    await expect(service.grantConsent(USER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['education_context', 'education_context'],
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('rejects scopes that do not belong to the selected template', async () => {
     const { service } = harness();
     await expect(service.grantConsent(USER, LABEL, {

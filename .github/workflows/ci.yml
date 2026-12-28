@@ -71,10 +71,13 @@ jobs:
         run: node ../scripts/check-openapi-coverage.mjs
 
       - name: Unit tests
-        run: npm test -- --ci
+        run: npm test -- --ci --json --outputFile=jest-unit.json
 
       - name: E2E tests (real PostgreSQL + Redis)
-        run: npm run test:e2e
+        run: npm run test:e2e -- --json --outputFile=jest-e2e.json
+
+      - name: Doc numbers match the measured numbers (README status tables)
+        run: node ../scripts/check-docs-numbers.mjs --unit-json jest-unit.json --e2e-json jest-e2e.json
 
       # The post-audit asked for a migration test against a database that already
       # has data; every migration had only ever run against an empty one.
@@ -104,6 +107,10 @@ jobs:
         run: npm run typecheck
       - name: i18n key contract (locales vs API message keys)
         run: node ../scripts/check-i18n-keys.mjs
+      - name: Playwright test count (input for the doc-number gate)
+        run: npx playwright test --list --reporter=json > /tmp/pw.json
+      - name: Doc numbers match the measured numbers (README status tables)
+        run: node ../scripts/check-docs-numbers.mjs --playwright-list /tmp/pw.json
       - name: e2e time helper boundary check (Tehran midnight)
         run: node ../scripts/check-time-helper.mjs
       - name: Build

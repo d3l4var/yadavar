@@ -26,8 +26,8 @@ echo "==> restoring into $SCRATCH_DB"
 bash "$(dirname "$0")/restore-db.sh" "$DUMP"
 
 echo "==> comparing row counts (live vs restored)"
-live_counts="$(incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; for t in $TABLES; do printf '%s %s\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U yadavar -d yadavar -tAc \"select count(*) from \$t\")\"; done")"
-restored_counts="$(incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; for t in $TABLES; do printf '%s %s\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U yadavar -d $SCRATCH_DB -tAc \"select count(*) from \$t\")\"; done")"
+live_counts="$(incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; for t in $TABLES; do printf '%s %s\\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U \$PGUSER -d yadavar -tAc \"select count(*) from \$t\")\"; done")"
+restored_counts="$(incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; for t in $TABLES; do printf '%s %s\\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U \$PGUSER -d $SCRATCH_DB -tAc \"select count(*) from \$t\")\"; done")"
 
 fail=0
 while read -r table live; do
@@ -46,7 +46,7 @@ while read -r table live; do
 done <<< "$live_counts"
 
 echo "==> dropping $SCRATCH_DB"
-incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; psql -h 127.0.0.1 -U yadavar -d postgres -c 'DROP DATABASE IF EXISTS $SCRATCH_DB' >/dev/null"
+incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh ops; psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'DROP DATABASE IF EXISTS $SCRATCH_DB' >/dev/null"
 
 if [ "$fail" -ne 0 ]; then
   echo "DRILL FAILED" >&2

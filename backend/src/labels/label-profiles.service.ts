@@ -156,23 +156,31 @@ export class LabelProfilesService {
     const rows = await this.prisma.label_profile_consents.findMany({
       where: { user_id: userId, label_id: labelId },
       orderBy: { granted_at: 'desc' },
+      include: { events: { orderBy: { created_at: 'desc' }, take: 1 } },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      purpose: row.purpose,
-      scopes: row.scopes,
-      consent_version: row.consent_version,
-      granted_at: row.granted_at,
-      expires_at: row.expires_at,
-      revoked_at: row.revoked_at,
-      status: row.revoked_at && row.expires_at && row.revoked_at >= row.expires_at
+    return rows.map((row) => {
+      // The event ledger distinguishes a user revocation from system expiry.
+      // Timestamps alone cannot tell these apart when a user revokes an already
+      // expired grant.
+      const latestEvent = row.events[0]?.event_type;
+      const status = latestEvent === 'EXPIRED'
         ? 'EXPIRED'
-        : row.revoked_at
+        : latestEvent === 'REVOKED'
           ? 'REVOKED'
           : row.expires_at && row.expires_at <= now
             ? 'EXPIRED'
-            : 'ACTIVE',
-    }));
+            : 'ACTIVE';
+      return {
+        id: row.id,
+        purpose: row.purpose,
+        scopes: row.scopes,
+        consent_version: row.consent_version,
+        granted_at: row.granted_at,
+        expires_at: row.expires_at,
+        revoked_at: row.revoked_at,
+        status,
+      };
+    });
   }
 
   async grantConsent(userId: string, labelId: string, input: unknown) {

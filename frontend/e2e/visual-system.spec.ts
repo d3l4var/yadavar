@@ -33,12 +33,33 @@ test('manual season choice swaps the palette', async ({ page }) => {
   await page.goto('/settings?tab=appearance');
   await expect(page.getByText('ظاهر و پالت فصلی')).toBeVisible();
 
-  for (const [season, expected] of Object.entries(PALETTES)) {
-    await page.getByRole('button', { name: new RegExp(SEASON_BUTTON[season]) }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-season', season);
-    const applied = await cssVar(page, '--primary-500');
-    const mode = await page.evaluate(() => document.documentElement.dataset.theme);
-    expect(applied).toBe(mode === 'dark' ? expected.dark : expected.light);
+  // Clicking a season writes season_mode to the account, so the last season
+  // clicked is the one every later spec inherits — the contrast gate failed in
+  // summer only because this test had left the account there. Remember the
+  // starting mode and put it back, the same way contrast.spec.ts does for theme.
+  const started = await page.evaluate(() => {
+    try {
+      return JSON.parse(localStorage.getItem('yadavar.theme') ?? '{}').seasonMode ?? 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+
+  try {
+    for (const [season, expected] of Object.entries(PALETTES)) {
+      await page.getByRole('button', { name: new RegExp(SEASON_BUTTON[season]) }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-season', season);
+      const applied = await cssVar(page, '--primary-500');
+      const mode = await page.evaluate(() => document.documentElement.dataset.theme);
+      expect(applied).toBe(mode === 'dark' ? expected.dark : expected.light);
+    }
+  } finally {
+    await page.goto('/settings?tab=appearance');
+    // The first button of a segmented group sits inside the field's <label>, so its
+    // accessible name carries the field label too — match the auto option by text.
+    const auto = page.getByRole('button').filter({ hasText: /خودکار [(]تاریخ/ });
+    const restore = started === 'auto' || !SEASON_BUTTON[started] ? auto : page.getByRole('button', { name: new RegExp(SEASON_BUTTON[started]) });
+    await restore.click();
   }
 });
 
@@ -90,6 +111,7 @@ test('weather badge renders for the resolved location', async ({ page }) => {
 });
 
 const SEASON_BUTTON: Record<string, string> = {
+  auto: '^خودکار [(]تاریخ',
   spring: '^بهار$',
   summer: '^تابستان$',
   autumn: '^پاییز$',

@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { LabelsController } from './labels.controller';
 import { LabelsService } from './labels.service';
+import { LabelProfilesService } from './label-profiles.service';
 
 @Module({
   controllers: [LabelsController],
-  providers: [LabelsService],
+  providers: [LabelsService, LabelProfilesService],
   exports: [LabelsService],
 })
 export class LabelsModule {}

@@ -48,6 +48,7 @@ import {
   toLocalInput,
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
+import { allDayDatesToUtc } from '../lib/calendar-date';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
 import type { CalendarGoal } from '../components/goals/GoalSection';
 
@@ -191,6 +192,7 @@ export default function CalendarPage() {
   }, [entries.data]);
 
   const defaultCalendarId = calendars.data?.[0]?.id ?? '';
+  const selectedCalendarTimeZone = calendars.data?.find((calendar) => calendar.id === (form.calendar_id || defaultCalendarId))?.timezone;
 
   const openCreate = (start?: Date) => {
     setError(null);
@@ -199,18 +201,25 @@ export default function CalendarPage() {
   };
 
   const create = useMutation({
-    mutationFn: () =>
-      post<CalendarEntry>('/calendar/entries', {
-        calendar_id: form.calendar_id || defaultCalendarId,
+    mutationFn: () => {
+      const calendarId = form.calendar_id || defaultCalendarId;
+      const timeZone = calendars.data?.find((calendar) => calendar.id === calendarId)?.timezone;
+      if (form.all_day && !timeZone) throw new Error('The selected calendar timezone is not available yet. Please wait for the calendar to load and try again.');
+      const interval = form.all_day
+        ? allDayDatesToUtc(form.start_at, form.end_at, timeZone!)
+        : { start_at: new Date(form.start_at).toISOString(), end_at: new Date(form.end_at).toISOString() };
+      return post<CalendarEntry>('/calendar/entries', {
+        calendar_id: calendarId,
         entry_type: form.entry_type,
         title: form.title,
         description: form.description || undefined,
-        start_at: new Date(form.start_at).toISOString(),
-        end_at: new Date(form.end_at).toISOString(),
+        start_at: interval.start_at,
+        end_at: interval.end_at,
         all_day: form.all_day,
         location: form.location || undefined,
         label_ids: form.label_ids.length ? form.label_ids : undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setCreateOpen(false);
@@ -278,7 +287,7 @@ export default function CalendarPage() {
           {t('calendar.until', { defaultValue: 'تا' })} {fmtTime(entry.end_at)}
         </span>
       )}
-      {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
+      {entry.all_day && <span className="text-ink-500">{t('common.goal')}</span>}
       {!compact && entry.location && <span className="block truncate text-ink-500">{entry.location}</span>}
       {!!entry.labels?.length && (
         <span className="mt-1 flex flex-wrap gap-1">
@@ -371,7 +380,7 @@ export default function CalendarPage() {
             >
               <Sparkles size={16} /> {t('calendar.planning')}
             </button>
-            <button className="btn-primary" onClick={() => openCreate()} type="button">
+            <button className="btn-primary" onClick={() => openCreate()} data-testid="calendar-create-block" type="button">
               <Plus size={16} /> {t('calendar.block')}
             </button>
           </div>
@@ -588,7 +597,7 @@ export default function CalendarPage() {
             <button
               className="btn-primary"
               onClick={() => create.mutate()}
-              disabled={!form.title || !form.calendar_id || create.isPending}
+              disabled={!form.title || !form.calendar_id || create.isPending || (form.all_day && !selectedCalendarTimeZone)}
               type="button"
             >
               {t('common.submit')}
@@ -600,6 +609,7 @@ export default function CalendarPage() {
           value={form}
           autoFocus
           showAllDay
+          timeZone={selectedCalendarTimeZone}
           onChange={(next) => setForm((current) => ({ ...current, ...next }))}
           extraField={
             <Field label={t('common.calendar')}>

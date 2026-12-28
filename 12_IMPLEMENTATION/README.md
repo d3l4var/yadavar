@@ -8,10 +8,10 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۱ کنترلر، ۲۰۰ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۰ جدول، ۶۴ ENUM، ۲۳ مایگریشن از 0001_init تا 0022_notification_plan؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۱۱ unit (۸۹ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۵۷ Playwright (۴۲ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۸ مایگریشن از 0001_init تا 0027_structured_label_profiles؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| تست | ۱۳۲۲ unit (۹۰ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۰ Playwright (۴۲ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,9 +107,9 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۱۱ unit (۸۹ suite)
+npm run build && npx jest            # ۱۳۲۲ unit (۹۰ suite)
 npm run test:e2e                     # ۲۰۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
-node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۰ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
+node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
 e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، چرخهٔ وظیفه، Quick Wins، Next Actions، Breakdown، رمزنگاری و حذف تحلیل AI یادداشت Private، محافظت تعهد ثابت (AUTONOMY_VIOLATION)، تولید/اعمال/بازگردانی Change Set، لیبل‌ها، رویداد و Capture، تصمیم رویدادهای پیشنهادی (پذیرش/رد/بعداً)، و **جداسازی مالکیت (OWASP API1)**.
@@ -134,12 +134,13 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۱۱/۱۳۱۱ (۸۹ suite) |
+| `npm test` | ۱۳۲۲/۱۳۲۲ (۹۰ suite) |
 | `npm run test:e2e` | ۲۰۶/۲۰۶ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۵۷/۱۵۷ (۴۲ فایل) |
+| `npx playwright test` | ۱۶۰/۱۶۰ (۴۲ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
-| `node scripts/data-census.mjs` | ۷۰ جدول · ۶۴ enum · ۲۳ migration · ۲۰۰۲ از ۲۰۱۳ کاربر آزمونی/پروبی (۱۱ غیرآزمونی) · ۹ جدول بدون ردیف |
+| `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
+| `node scripts/data-census.mjs` | ۷۳ جدول · ۶۴ enum · ۲۸ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
@@ -518,6 +519,7 @@ i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌ش�
 |---|---|---|
 | پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
 | بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
+| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | نقش اپ `yadavar` بدون `CREATEDB`؛ نقش `yadavar_ops` (LOGIN CREATEDB، عضو `yadavar`) فقط برای `CREATE/DROP DATABASE`؛ اعتبارنامه‌ها در `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
 | زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
 | سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
 

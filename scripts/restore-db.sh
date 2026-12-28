@@ -47,12 +47,16 @@ fi
 incus file push "$DUMP" "$C/tmp/restore.sql.gz" >/dev/null
 incus exec "$C" -- bash -lc "
   set -euo pipefail
-  export PGPASSWORD=yadavar_dev_pw
+  # Creating/dropping a database is an ops action: the app role has no CREATEDB
+  # (#59). The scratch database is owned by the app role so the restore can run
+  # as the app role; the live database is never recreated here.
   if [ '$TARGET' != '$LIVE_DB' ]; then
-    psql -h 127.0.0.1 -U yadavar -d postgres -c \"DROP DATABASE IF EXISTS $TARGET\" >/dev/null
-    psql -h 127.0.0.1 -U yadavar -d postgres -c \"CREATE DATABASE $TARGET\" >/dev/null
+    . /srv/yadavar/scripts/db-creds.sh ops
+    psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'DROP DATABASE IF EXISTS $TARGET' >/dev/null
+    psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'CREATE DATABASE $TARGET OWNER yadavar' >/dev/null
   fi
-  gunzip -c /tmp/restore.sql.gz | psql -h 127.0.0.1 -U yadavar -d $TARGET -q -v ON_ERROR_STOP=0 > /tmp/restore.log 2>&1
+  . /srv/yadavar/scripts/db-creds.sh app
+  gunzip -c /tmp/restore.sql.gz | psql -h 127.0.0.1 -U \$PGUSER -d $TARGET -q -v ON_ERROR_STOP=0 > /tmp/restore.log 2>&1
   grep -c '^ERROR' /tmp/restore.log || true
 "
 incus exec "$C" -- rm -f /tmp/restore.sql.gz

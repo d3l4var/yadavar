@@ -13,8 +13,10 @@ import {
   type planning_rule_type,
 } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { databaseUrl } from '../src/common/prisma/database-url';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
 
 const DEMO_EMAIL = process.env.SEED_EMAIL ?? 'demo@yadavar.app';
 const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? 'Demo12345!';

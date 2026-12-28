@@ -93,6 +93,7 @@ describe('LabelProfilesService', () => {
         granted_at: new Date(expiredAt.getTime() - 30 * 24 * 60 * 60 * 1000),
         expires_at: expiredAt,
         revoked_at: new Date(),
+        events: [{ event_type: 'EXPIRED' }],
       },
       {
         id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
@@ -102,6 +103,7 @@ describe('LabelProfilesService', () => {
         granted_at: new Date(expiredAt.getTime() - 30 * 24 * 60 * 60 * 1000),
         expires_at: expiredAt,
         revoked_at: null,
+        events: [{ event_type: 'EXPIRED' }],
       },
       {
         id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
@@ -111,10 +113,21 @@ describe('LabelProfilesService', () => {
         granted_at: new Date(),
         expires_at: new Date(Date.now() + 60_000),
         revoked_at: new Date(),
+        events: [{ event_type: 'REVOKED' }],
+      },
+      {
+        id: 'abababab-abab-abab-abab-abababababab',
+        purpose: 'planning',
+        scopes: ['study_planning'],
+        consent_version: 1,
+        granted_at: new Date(expiredAt.getTime() - 30 * 24 * 60 * 60 * 1000),
+        expires_at: expiredAt,
+        revoked_at: new Date(),
+        events: [{ event_type: 'REVOKED' }],
       },
     ]);
     const result = await service.listConsents(USER, LABEL);
-    expect(result.map((item) => item.status)).toEqual(['EXPIRED', 'EXPIRED', 'REVOKED']);
+    expect(result.map((item) => item.status)).toEqual(['EXPIRED', 'EXPIRED', 'REVOKED', 'REVOKED']);
   });
 
   it('revokes consent with a conditional single-writer transition', async () => {

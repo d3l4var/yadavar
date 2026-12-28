@@ -4,7 +4,7 @@ import { Field } from './ui';
 import LabelPicker from './LabelPicker';
 import { ENTRY_TYPES, entryLabel } from '../lib/format';
 import type { EntryType } from '../lib/types';
-import { calendarDateTimeToUtc } from '../lib/calendar-date';
+import { calendarDateTimeToUtc, dateInCalendarZone } from '../lib/calendar-date';
 import { toLocalInput } from '../lib/format';
 
 /**
@@ -47,9 +47,8 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
       const start = new Date(value.start_at);
       const end = new Date(value.end_at);
       if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return;
-      const dateOptions: Intl.DateTimeFormatOptions = { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' };
-      const startDate = new Intl.DateTimeFormat('en-CA', dateOptions).format(start);
-      const endDate = new Intl.DateTimeFormat('en-CA', dateOptions).format(new Date(end.getTime() - 1));
+      const startDate = dateInCalendarZone(start, timeZone);
+      const endDate = dateInCalendarZone(new Date(end.getTime() - 1), timeZone);
       onChange({ ...value, all_day: true, start_at: startDate, end_at: endDate < startDate ? startDate : endDate });
       return;
     }

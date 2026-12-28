@@ -119,6 +119,35 @@ describe('LabelProfilesService', () => {
     })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('does not allow another account to grant consent to a label', async () => {
+    const { service, prisma } = harness();
+    prisma.labels.findFirst.mockResolvedValue(null);
+    await expect(service.grantConsent(OTHER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['education_context'],
+    })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('closes an expired grant before creating a replacement', async () => {
+    const { service, tx } = harness();
+    tx.label_profile_consents.findFirst.mockResolvedValue({
+      id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      expires_at: new Date(Date.now() - 60_000),
+      scopes: ['education_context'],
+    });
+    await service.grantConsent(USER, LABEL, {
+      purpose: 'assistant_personalization',
+      scopes: ['learning_preferences'],
+    });
+    expect(tx.label_profile_consents.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd' },
+      data: expect.objectContaining({ revoked_at: expect.any(Date) }),
+    }));
+    expect(tx.label_profile_consent_events.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ event_type: 'EXPIRED', actor_type: 'SYSTEM' }),
+    }));
+  });
+
   it('revokes consent and appends a revocation event', async () => {
     const { service, tx } = harness();
     tx.label_profile_consents.findFirst.mockResolvedValue({

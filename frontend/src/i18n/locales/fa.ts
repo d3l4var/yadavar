@@ -21,6 +21,8 @@ const fa = {
     location: 'مکان',
     optional: 'اختیاری',
     goal: 'هدف',
+    goalConversionPreview: 'پیش‌نمایش: این بلوک به هدف تاریخ‌محور تبدیل می‌شود؛ ساعت قبلی قابل بازگردانی است.',
+    restoreTime: 'بازگردانی ساعت قبلی',
     empty: 'خالی',
     minutes: '{{value}} دقیقه',
     hoursShort: '{{value}} ساعت',

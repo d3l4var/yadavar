@@ -9,14 +9,8 @@ type DateParts = { year: number; month: number; day: number; hour: number; minut
 
 function formatter(timeZone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   });
 }
 
@@ -56,29 +50,19 @@ export function calendarDateTimeToUtc(value: string, timeZone: string): Date {
   const target: DateParts = { ...date, hour, minute, second: 0 };
   const wallEpoch = tuple(target);
   let candidate = wallEpoch;
-
-  // Offset iteration resolves ordinary wall times. If the requested wall time
-  // is ambiguous, the converged offset is retained; gaps use the fallback below.
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const actual = partsAt(new Date(candidate), timeZone);
     const next = candidate + (wallEpoch - tuple(actual));
     if (next === candidate) return new Date(candidate);
     candidate = next;
   }
-
   const exact = partsAt(new Date(candidate), timeZone);
   if (compareWallTime(exact, target) === 0) return new Date(candidate);
-
-  // A few zones advance clocks at midnight. If 00:00 does not exist, choose
-  // the first valid instant on that local date (compatible disambiguation).
-  // Search a full timezone-offset envelope so UTC+14 and UTC-12 are covered.
   const from = candidate - 18 * 60 * 60 * 1000;
   for (let offset = 0; offset <= 36 * 60; offset += 1) {
     const probe = new Date(from + offset * 60_000);
     const local = partsAt(probe, timeZone);
-    if (compareWallTime(local, target) >= 0 && (local.year !== date.year || local.month !== date.month || local.day !== date.day)) {
-      break;
-    }
+    if (compareWallTime(local, target) >= 0 && (local.year !== date.year || local.month !== date.month || local.day !== date.day)) break;
     if (compareWallTime(local, target) >= 0) return probe;
   }
   throw new RangeError('Could not resolve calendar date in timezone');
@@ -88,6 +72,12 @@ export function calendarDateTimeToUtc(value: string, timeZone: string): Date {
 export function dateInCalendarZone(instant: Date, timeZone: string): string {
   const parts = partsAt(instant, timeZone);
   return [String(parts.year).padStart(4, '0'), String(parts.month).padStart(2, '0'), String(parts.day).padStart(2, '0')].join('-');
+}
+
+/** Preserve a block's wall-clock time when converting it back from a Goal. */
+export function timeInCalendarZone(instant: Date, timeZone: string): string {
+  const parts = partsAt(instant, timeZone);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
 }
 
 export function addCalendarDays(value: string, amount: number): string {
@@ -111,13 +101,9 @@ export function allDayDatesToUtc(startDate: string, inclusiveEndDate: string, ti
 export function allDayUtcToDates(startAt: string, endAt: string, timeZone: string): { startDate: string; endDate: string } {
   const start = new Date(startAt);
   const end = new Date(endAt);
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) {
-    throw new RangeError('Invalid stored goal interval');
-  }
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) throw new RangeError('Invalid stored goal interval');
   return {
     startDate: dateInCalendarZone(start, timeZone),
-    endDate: end.getTime() === start.getTime()
-      ? dateInCalendarZone(start, timeZone)
-      : dateInCalendarZone(new Date(end.getTime() - 1), timeZone),
+    endDate: end.getTime() === start.getTime() ? dateInCalendarZone(start, timeZone) : dateInCalendarZone(new Date(end.getTime() - 1), timeZone),
   };
 }

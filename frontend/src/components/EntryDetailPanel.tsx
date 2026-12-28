@@ -35,8 +35,8 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
     queryFn: () => get<CalendarEntry>(`/calendar/entries/${id}`),
     enabled: !!id,
   });
-  const timeZone = calendars.data?.find((calendar) => calendar.id === entry.data?.calendar_id)?.timezone
-    ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timeZone = calendars.data?.find((calendar) => calendar.id === entry.data?.calendar_id)?.timezone;
+  const displayTimeZone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const items = useQuery({
     queryKey: ['entry-items', id],
     queryFn: () => get<BlockItems>(`/calendar/entries/${id}/items`),
@@ -45,9 +45,9 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
 
   const openEdit = () => {
     const data = entry.data;
-    if (!data) return;
+    if (!data || (data.all_day && !timeZone)) return;
     setError(null);
-    const goalDates = data.all_day ? allDayUtcToDates(data.start_at, data.end_at, timeZone) : null;
+    const goalDates = data.all_day ? allDayUtcToDates(data.start_at, data.end_at, timeZone!) : null;
     setDraft({
       entry_type: data.entry_type,
       title: data.title,
@@ -63,9 +63,10 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
 
   const update = useMutation({
     mutationFn: () => {
+      if (draft?.all_day && !timeZone) throw new Error('The selected calendar timezone is not available yet. Please wait for the calendar to load and try again.');
       const interval = draft
         ? draft.all_day
-          ? allDayDatesToUtc(draft.start_at, draft.end_at, timeZone)
+          ? allDayDatesToUtc(draft.start_at, draft.end_at, timeZone!)
           : { start_at: new Date(draft.start_at).toISOString(), end_at: new Date(draft.end_at).toISOString() }
         : undefined;
       return patch<CalendarEntry>(`/calendar/entries/${id}`, {
@@ -123,7 +124,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <button className="btn-soft" onClick={openEdit} disabled={data.all_day && !calendars.data} type="button" data-testid="entry-edit">
+              <button className="btn-soft" onClick={openEdit} disabled={data.all_day && !timeZone} type="button" data-testid="entry-edit">
                 <Pencil size={15} /> {t('entryDetail.edit')}
               </button>
               <button
@@ -147,7 +148,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
                   {/* A block that spans days must say so: "11:30–12:30" on a
                       9→15 December block hides the week it covers. */}
                   {data.all_day
-                    ? `${new Intl.DateTimeFormat(intlLocale(), { timeZone, dateStyle: 'medium' }).format(new Date(data.start_at))} → ${new Intl.DateTimeFormat(intlLocale(), { timeZone, dateStyle: 'medium' }).format(new Date(new Date(data.end_at).getTime() - 1))}`
+                    ? `${new Intl.DateTimeFormat(intlLocale(), { timeZone: displayTimeZone, dateStyle: 'medium' }).format(new Date(data.start_at))} → ${new Intl.DateTimeFormat(intlLocale(), { timeZone, dateStyle: 'medium' }).format(new Date(new Date(data.end_at).getTime() - 1))}`
                     : new Date(data.start_at).toDateString() === new Date(data.end_at).toDateString()
                       ? `${fmtDate(data.start_at)} · ${fmtTime(data.start_at)}–${fmtTime(data.end_at)}`
                       : `${fmtDateTime(data.start_at)} → ${fmtDateTime(data.end_at)}`}
@@ -260,7 +261,7 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
             <button
               className="btn-primary"
               onClick={() => update.mutate()}
-              disabled={!draft?.title || update.isPending}
+              disabled={!draft?.title || update.isPending || (draft.all_day && !timeZone)}
               type="button"
               data-testid="entry-save"
             >

@@ -386,7 +386,12 @@ export class CalendarService {
     };
 
     for (const row of rows) {
-      const minutes = Math.max(0, Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60000));
+      // All-day entries are day-level commitments (goals), not clock-time
+      // occupancy. Keep them in commitment counts and ranges, but do not let
+      // their 24h-per-day storage interval inflate the calendar's busy capacity.
+      const minutes = row.all_day
+        ? 0
+        : Math.max(0, Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60000));
       totalMinutes += minutes;
       byType[row.entry_type] = (byType[row.entry_type] ?? 0) + 1;
 

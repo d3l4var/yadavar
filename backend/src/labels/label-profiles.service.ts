@@ -165,7 +165,13 @@ export class LabelProfilesService {
       granted_at: row.granted_at,
       expires_at: row.expires_at,
       revoked_at: row.revoked_at,
-      status: row.revoked_at ? 'REVOKED' : row.expires_at && row.expires_at <= now ? 'EXPIRED' : 'ACTIVE',
+      status: row.revoked_at && row.expires_at && row.revoked_at >= row.expires_at
+        ? 'EXPIRED'
+        : row.revoked_at
+          ? 'REVOKED'
+          : row.expires_at && row.expires_at <= now
+            ? 'EXPIRED'
+            : 'ACTIVE',
     }));
   }
 

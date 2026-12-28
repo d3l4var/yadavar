@@ -20,7 +20,9 @@ const fa = {
     calendar: 'تقویم',
     location: 'مکان',
     optional: 'اختیاری',
-    allDay: 'تمام روز',
+    goal: 'هدف',
+    goalConversionPreview: 'پیش‌نمایش: این بلوک به هدف تاریخ‌محور تبدیل می‌شود؛ ساعت قبلی قابل بازگردانی است.',
+    restoreTime: 'بازگردانی ساعت قبلی',
     empty: 'خالی',
     minutes: '{{value}} دقیقه',
     hoursShort: '{{value}} ساعت',
@@ -97,6 +99,7 @@ const fa = {
     doneToast: 'عالی! یک کار کوچک انجام شد.',
   },
   calendar: {
+    timezoneLoading: 'در حال دریافت منطقه زمانی تقویم…',
     title: 'تقویم',
     subtitle: 'تقویم با زندگی تو تطبیق پیدا می‌کند، نه برعکس',
     viewGroup: 'نمای تقویم',

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
@@ -64,7 +64,16 @@ export default function Labels() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Label | null>(null);
-  const [form, setForm] = useState<LabelForm>(emptyForm());
+  const [form, setFormState] = useState<LabelForm>(() => emptyForm());
+  // Submit reads the form through this ref. A click can land before React commits
+  // the state update from the last keystroke; the mutation then closed over the
+  // previous form and saved the old value (the CI label-edit test failed under
+  // load with the old description still in the PATCH body).
+  const formRef = useRef<LabelForm>(form);
+  const setForm = (next: LabelForm) => {
+    formRef.current = next;
+    setFormState(next);
+  };
   const [deleting, setDeleting] = useState<Label | null>(null);
   const [query, setQuery] = useState('');
   const [familyFilter, setFamilyFilter] = useState<LabelFamily | 'ALL'>('ALL');
@@ -123,12 +132,13 @@ export default function Labels() {
 
   const save = useMutation({
     mutationFn: () => {
+      const current = formRef.current;
       const payload = {
-        name: form.name.trim(),
-        family: form.family,
-        color: form.color,
+        name: current.name.trim(),
+        family: current.family,
+        color: current.color,
         // Editing sends null when emptied; creating sends undefined (nothing to clear).
-        description: form.description.trim() ? form.description : editing ? null : undefined,
+        description: current.description.trim() ? current.description : editing ? null : undefined,
       };
       return editing ? patch<Label>(`/labels/${editing.id}`, payload) : post<Label>('/labels', payload);
     },

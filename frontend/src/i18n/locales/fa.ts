@@ -21,6 +21,7 @@ const fa = {
     location: 'مکان',
     optional: 'اختیاری',
     allDay: 'تمام روز',
+    goal: 'هدف',
     empty: 'خالی',
     minutes: '{{value}} دقیقه',
     hoursShort: '{{value}} ساعت',

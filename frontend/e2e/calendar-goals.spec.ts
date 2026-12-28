@@ -122,6 +122,29 @@ test.describe('calendar goals', () => {
   });
 
 
+
+  test('converting a timed block to a Goal previews the change and can restore its original clock times', async ({ page }) => {
+    await signIn(page, current);
+    await page.goto('/calendar');
+    await page.locator('button.btn-primary').first().click();
+    await page.locator('input[data-autofocus="true"]').fill('Goal conversion undo');
+    const start = page.getByTestId('entry-time-start');
+    const end = page.getByTestId('entry-time-end');
+    const originalStart = await start.inputValue();
+    const originalEnd = await end.inputValue();
+
+    await page.getByTestId('entry-all-day').check();
+    await expect(page.getByTestId('goal-conversion-preview')).toBeVisible();
+    await expect(page.getByTestId('entry-goal-start')).toBeVisible();
+    await page.getByTestId('goal-conversion-undo').click();
+
+    await expect(page.getByTestId('entry-all-day')).not.toBeChecked();
+    await expect(page.getByTestId('entry-time-start')).toHaveValue(originalStart);
+    await expect(page.getByTestId('entry-time-end')).toHaveValue(originalEnd);
+    await expect(page.getByTestId('goal-conversion-preview')).toHaveCount(0);
+  });
+
+
   test('date-only goals use calendar-local midnight across 23-hour and 25-hour DST days', async ({ page, request }) => {
     const headers = { authorization: `Bearer ${current.token}` };
     const calendarName = `DST goals ${Date.now()}`;

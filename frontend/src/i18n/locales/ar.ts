@@ -20,7 +20,9 @@ const ar = {
     calendar: 'التقويم',
     location: 'الموقع',
     optional: 'اختياري',
-    allDay: 'طوال اليوم',
+    goal: 'هدف',
+    goalConversionPreview: 'معاينة: ستتحول هذه الكتلة إلى هدف مرتبط بالتاريخ، ويمكن استعادة الأوقات السابقة.',
+    restoreTime: 'استعادة الأوقات السابقة',
     empty: 'فارغ',
     minutes: '{{value}} دقيقة',
     hoursShort: '{{value}} ساعة',
@@ -97,6 +99,7 @@ const ar = {
     doneToast: 'رائع! أُنجزت مهمة صغيرة.',
   },
   calendar: {
+    timezoneLoading: 'جارٍ تحميل المنطقة الزمنية للتقويم…',
     title: 'التقويم',
     subtitle: 'يتكيّف التقويم مع حياتك، لا العكس',
     viewGroup: 'عرض التقويم',

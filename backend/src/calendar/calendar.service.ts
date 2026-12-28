@@ -409,7 +409,7 @@ export class CalendarService {
         const sliceEnd = Math.min(to, next);
         const key = bucketKey(new Date(cursor));
         const acc = perBucket.get(key) ?? { minutes: 0, start: sliceStart, end: sliceEnd };
-        acc.minutes += Math.round(Math.max(0, sliceEnd - sliceStart) / 60000);
+        if (!row.all_day) acc.minutes += Math.round(Math.max(0, sliceEnd - sliceStart) / 60000);
         acc.start = Math.min(acc.start, sliceStart);
         acc.end = Math.max(acc.end, sliceEnd);
         perBucket.set(key, acc);

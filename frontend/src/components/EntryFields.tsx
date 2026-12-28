@@ -5,6 +5,7 @@ import LabelPicker from './LabelPicker';
 import { ENTRY_TYPES, entryLabel, toLocalInput } from '../lib/format';
 import type { EntryType } from '../lib/types';
 import { calendarDateTimeToUtc, dateInCalendarZone, timeInCalendarZone } from '../lib/calendar-date';
+import { intlLocale } from '../i18n';
 
 /**
  * The editable shape of a calendar block.
@@ -31,6 +32,15 @@ interface Props {
   autoFocus?: boolean;
   /** IANA timezone belonging to the selected calendar. */
   timeZone?: string;
+}
+
+function formatGoalDate(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  return new Intl.DateTimeFormat(intlLocale(), {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+  }).format(date);
 }
 
 export default function EntryFields({ value, onChange, showAllDay = false, extraField, autoFocus, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone }: Props) {
@@ -91,20 +101,24 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
         <Field label={t('common.start')}>
           <input
             type={value.all_day ? 'date' : 'datetime-local'}
+            lang={intlLocale()}
             className="input"
             data-testid={value.all_day ? 'entry-goal-start' : 'entry-time-start'}
             value={value.start_at}
             onChange={(event) => set('start_at', event.target.value)}
           />
+          {value.all_day && <p className="mt-1 text-[11px] text-ink-500">{formatGoalDate(value.start_at)}</p>}
         </Field>
         <Field label={t('common.end')}>
           <input
             type={value.all_day ? 'date' : 'datetime-local'}
+            lang={intlLocale()}
             className="input"
             data-testid={value.all_day ? 'entry-goal-end' : 'entry-time-end'}
             value={value.end_at}
             onChange={(event) => set('end_at', event.target.value)}
           />
+          {value.all_day && <p className="mt-1 text-[11px] text-ink-500">{formatGoalDate(value.end_at)}</p>}
         </Field>
       </div>
       {showAllDay && (

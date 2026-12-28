@@ -99,6 +99,7 @@ const fa = {
     doneToast: 'عالی! یک کار کوچک انجام شد.',
   },
   calendar: {
+    timezoneLoading: 'در حال دریافت منطقه زمانی تقویم…',
     title: 'تقویم',
     subtitle: 'تقویم با زندگی تو تطبیق پیدا می‌کند، نه برعکس',
     viewGroup: 'نمای تقویم',

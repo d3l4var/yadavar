@@ -20,8 +20,12 @@ import { UuidParamsInterceptor } from '../common/http/uuid-params.interceptor';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { Scopes } from '../common/auth/scopes.decorator';
 
-const UPLOAD_DIR = process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
-mkdirSync(UPLOAD_DIR, { recursive: true });
+// Resolved per request, not at import time: ConfigModule loads .env when the
+// app is created, which is *after* this module is evaluated — a module-level
+// constant ignored STORAGE_DIR from .env while NotesService read it at request
+// time, so the upload landed in cwd/var/uploads and the delete looked in
+// STORAGE_DIR and left the file behind.
+const uploadDir = () => process.env.STORAGE_DIR ?? join(process.cwd(), 'var', 'uploads');
 
 /** The multer file shape the upload handler receives (disk storage). */
 interface UploadedFile {
@@ -135,7 +139,11 @@ export class NotesController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: UPLOAD_DIR,
+        destination: (_req, _file, cb) => {
+          const dir = uploadDir();
+          mkdirSync(dir, { recursive: true });
+          cb(null, dir);
+        },
         filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname)}`),
       }),
       limits: { fileSize: 25 * 1024 * 1024 },

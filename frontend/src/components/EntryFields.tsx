@@ -43,13 +43,13 @@ function formatGoalDate(value: string): string {
   }).format(date);
 }
 
-export default function EntryFields({ value, onChange, showAllDay = false, extraField, autoFocus, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone }: Props) {
+export default function EntryFields({ value, onChange, showAllDay = false, extraField, autoFocus, timeZone }: Props) {
   const { t } = useTranslation();
   const [timedOrigin, setTimedOrigin] = useState<{ start_at: string; end_at: string } | null>(null);
   const set = <K extends keyof EntryDraft>(key: K, next: EntryDraft[K]) => onChange({ ...value, [key]: next });
 
   const toggleGoal = (enabled: boolean) => {
-    if (enabled === value.all_day) return;
+    if (enabled === value.all_day || !timeZone) return;
     if (enabled) {
       const start = new Date(value.start_at);
       const end = new Date(value.end_at);
@@ -126,6 +126,8 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              disabled={!timeZone}
+              title={!timeZone ? t('calendar.timezoneLoading') : undefined}
               className="h-4 w-4 accent-primary-500"
               data-testid="entry-all-day"
               checked={value.all_day}

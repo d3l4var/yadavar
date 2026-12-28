@@ -86,6 +86,7 @@ export default function EntryFields({ value, onChange, showAllDay = false, extra
         <input
           className="input"
           data-autofocus={autoFocus ? true : undefined}
+          data-testid="entry-title"
           value={value.title}
           onChange={(event) => set('title', event.target.value)}
           placeholder={t('calendar.titlePlaceholder')}

@@ -55,6 +55,7 @@ const MODELS = [
   'event_followups',
   'suggested_events',
   'labels',
+  'label_profiles',
   'label_relations',
   'label_workflows',
   'entity_relations',

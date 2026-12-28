@@ -15,6 +15,7 @@ describe('LabelProfilesService', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', ...data, revoked_at: null })),
         update: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', ...data })),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       label_profile_consent_events: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -114,6 +115,44 @@ describe('LabelProfilesService', () => {
     ]);
     const result = await service.listConsents(USER, LABEL);
     expect(result.map((item) => item.status)).toEqual(['EXPIRED', 'EXPIRED', 'REVOKED']);
+  });
+
+  it('revokes consent with a conditional single-writer transition', async () => {
+    const { service, tx } = harness();
+    tx.label_profile_consents.findFirst.mockResolvedValue({
+      id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      purpose: 'assistant_personalization',
+      scopes: ['education_context'],
+      consent_version: 1,
+      granted_at: new Date(Date.now() - 60_000),
+      expires_at: new Date(Date.now() + 60_000),
+      revoked_at: null,
+    });
+    const result = await service.revokeConsent(USER, LABEL, 'cccccccc-cccc-cccc-cccc-cccccccccccc');
+    expect(tx.label_profile_consents.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', user_id: USER, label_id: LABEL, revoked_at: null },
+    }));
+    expect(tx.label_profile_consent_events.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ event_type: 'REVOKED', actor_type: 'USER' }),
+    }));
+    expect(result.status).toBe('REVOKED');
+  });
+
+  it('does not append a second revocation event when another request wins the race', async () => {
+    const { service, tx } = harness();
+    tx.label_profile_consents.findFirst.mockResolvedValue({
+      id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      purpose: 'assistant_personalization',
+      scopes: ['education_context'],
+      consent_version: 1,
+      granted_at: new Date(Date.now() - 60_000),
+      expires_at: new Date(Date.now() + 60_000),
+      revoked_at: null,
+    });
+    tx.label_profile_consents.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.revokeConsent(USER, LABEL, 'cccccccc-cccc-cccc-cccc-cccccccccccc'))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(tx.label_profile_consent_events.create).not.toHaveBeenCalled();
   });
 
   it('grants explicit consent only for scopes supported by the label template', async () => {

@@ -20,7 +20,6 @@ const fa = {
     calendar: 'تقویم',
     location: 'مکان',
     optional: 'اختیاری',
-    allDay: 'تمام روز',
     goal: 'هدف',
     empty: 'خالی',
     minutes: '{{value}} دقیقه',

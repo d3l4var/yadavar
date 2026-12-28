@@ -10,7 +10,7 @@ DEST="${1:-$HOME/backups/yadavar}"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 FILE="yadavar_${STAMP}.sql.gz"
 mkdir -p "$DEST"
-incus exec "$C" -- bash -lc "PGPASSWORD=yadavar_dev_pw pg_dump -h 127.0.0.1 -U yadavar -d yadavar --no-owner --clean --if-exists | gzip -9 > /tmp/${FILE}"
+incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; pg_dump -h 127.0.0.1 -U \$PGUSER -d yadavar --no-owner --clean --if-exists | gzip -9 > /tmp/${FILE}"
 incus file pull "$C/tmp/${FILE}" "$DEST/${FILE}" >/dev/null
 incus exec "$C" -- rm -f "/tmp/${FILE}"
 # Checksum on the host, where the file lives.

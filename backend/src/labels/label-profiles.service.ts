@@ -57,7 +57,10 @@ const consentSchema = z.object({
   purpose: z.enum(['assistant_personalization', 'reminders', 'recommendations', 'planning']),
   scopes: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
   expires_in_days: z.number().int().min(1).max(365).optional(),
-}).strict();
+}).strict().refine((value) => new Set(value.scopes).size === value.scopes.length, {
+  message: 'scopes must be unique',
+  path: ['scopes'],
+});
 
 const consentScopes: Record<LabelTemplateKey, readonly string[]> = {
   learning: ['education_context', 'learning_preferences', 'study_planning'],
@@ -184,9 +187,7 @@ export class LabelProfilesService {
     }
 
     const grantedAt = new Date();
-    const expiresAt = expires_in_days
-      ? new Date(grantedAt.getTime() + expires_in_days * 24 * 60 * 60 * 1000)
-      : null;
+    const expiresAt = new Date(grantedAt.getTime() + (expires_in_days ?? 90) * 24 * 60 * 60 * 1000);
 
     try {
       return await this.prisma.$transaction(async (tx) => {

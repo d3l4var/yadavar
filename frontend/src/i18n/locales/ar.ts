@@ -21,6 +21,8 @@ const ar = {
     location: 'الموقع',
     optional: 'اختياري',
     goal: 'هدف',
+    goalConversionPreview: 'معاينة: ستتحول هذه الكتلة إلى هدف مرتبط بالتاريخ، ويمكن استعادة الأوقات السابقة.',
+    restoreTime: 'استعادة الأوقات السابقة',
     empty: 'فارغ',
     minutes: '{{value}} دقيقة',
     hoursShort: '{{value}} ساعة',

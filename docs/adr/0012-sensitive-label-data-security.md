@@ -10,6 +10,33 @@ The structured-profile foundation intentionally stores only non-sensitive prefer
 
 No sensitive health, medication, reproductive, body, or allergy values may be stored through the current profile API.
 
+## Verified implementation inventory (main at `ae7bad8ba0bf3a75bf0d357ec88a682eb0f11dfc`)
+
+This section records inspected implementation facts, not target-state claims.
+
+### CryptoService
+- `backend/src/common/crypto/crypto.service.ts` uses Node.js AES-256-GCM with a fresh 12-byte random IV and a 16-byte authentication tag in a versioned string envelope.
+- The current API is `encrypt(plain: string)` / `decrypt(value: string)`; it has no AAD parameter and therefore does not bind ciphertext to user, label, record, purpose, or schema identity.
+- Key selection supports the current key plus one configured previous key ID. This is not a general key ring and there is no dedicated rotation workflow in this service.
+- Production requires `NOTES_ENCRYPTION_KEY`; development derives a stable development-only key. A legacy v1 decrypt path may fall back to a JWT-derived key for compatibility.
+- Existing unit tests cover round-trip, randomized ciphertext, tamper rejection, and plaintext passthrough. They do not cover AAD binding, tenant/record binding, multi-version key-ring rotation, or backup restore.
+- The current decrypt API returns non-encrypted input unchanged. A future sensitive-record adapter must reject plaintext envelopes explicitly; it must never use this compatibility behavior as a fallback.
+
+### Audit and privacy
+- `AiAuditService.record` writes to `ai_audit_log`, falls back to `AuditOutboxService`, and publishes an `ai.access` event containing the supplied metadata.
+- `AuditOutboxService.enqueue` persists the full `AuditEntry` as JSON payload. Consequently, caller-supplied metadata and reason fields must be treated as potentially persisted and propagated; sensitive plaintext must be prohibited at the API boundary.
+- Audit write failures are intentionally non-fatal to the originating request. This is a product availability policy, not proof of guaranteed audit completeness. The outbox itself can also fail and logs an error.
+- The canonical `ai_audit_log` relation to `users` uses `onDelete: Cascade`; user deletion can remove audit rows. This conflicts with any unconditional append-only/immutable claim and requires explicit retention/erasure design.
+- `PrivacyService` is a general AI privacy gate. It does not by itself implement purpose/scope consent checks for future sensitive label-profile records.
+- Current `AiService` uses note privacy settings and module consent and writes audit entries around AI note analysis. It is not a reusable authorization boundary for sensitive profile records.
+- The label-profile service currently stores only strict, non-sensitive preference schemas. Healthcare, exercise, and food templates deliberately do not accept diagnosis, medication, allergy, body, reproductive, or other sensitive values. Consent records currently represent grants/revocations; they do not authorize any sensitive-record read/write API because none exists.
+
+### Consequences
+- Do not pass sensitive plaintext through the existing generic `encrypt` API until a separately reviewed AAD-capable envelope is implemented.
+- Do not treat the existing AI audit table or outbox as an immutable sensitive-data audit ledger.
+- Do not infer that existing AI privacy settings grant profile-scope consent.
+- Keep sensitive profile collection and assistant retrieval disabled.
+
 ## Decision
 
 ### Data classification

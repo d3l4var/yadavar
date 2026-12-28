@@ -20,7 +20,6 @@ const ar = {
     calendar: 'التقويم',
     location: 'الموقع',
     optional: 'اختياري',
-    allDay: 'طوال اليوم',
     goal: 'هدف',
     empty: 'فارغ',
     minutes: '{{value}} دقيقة',

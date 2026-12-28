@@ -110,6 +110,46 @@ describe('generateICS', () => {
     expect(unfold(ics)).toContain('DTEND;VALUE=DATE:20261212');
   });
 
+  it('keeps an inclusive final local day when end_at is 23:59:59.999', async () => {
+    // Tehran is UTC+03:30: the stored end is the final millisecond of Dec 10.
+    const ics = await serviceWith([
+      entry({ all_day: true, start_at: new Date('2026-12-10T08:00:00Z'), end_at: new Date('2026-12-10T20:29:59.999Z') }),
+    ]).generateICS(USER);
+
+    expect(unfold(ics)).toContain('DTSTART;VALUE=DATE:20261210');
+    expect(unfold(ics)).toContain('DTEND;VALUE=DATE:20261211');
+  });
+
+  it('does not add an extra day when end_at is exactly local midnight', async () => {
+    // 20:30Z is 00:00 on Dec 11 in Tehran; [start, end) covers Dec 10 only.
+    const ics = await serviceWith([
+      entry({ all_day: true, start_at: new Date('2026-12-10T08:00:00Z'), end_at: new Date('2026-12-10T20:30:00Z') }),
+    ]).generateICS(USER);
+
+    expect(unfold(ics)).toContain('DTSTART;VALUE=DATE:20261210');
+    expect(unfold(ics)).toContain('DTEND;VALUE=DATE:20261211');
+  });
+
+  it('preserves local all-day boundaries across the Berlin spring DST change', async () => {
+    // Midnight Mar 29 to midnight Mar 30 in Europe/Berlin is a 23-hour UTC span.
+    const ics = await serviceWith([
+      entry({ all_day: true, start_at: new Date('2026-03-28T23:00:00Z'), end_at: new Date('2026-03-29T22:00:00Z') }),
+    ], 'Europe/Berlin').generateICS(USER);
+
+    expect(unfold(ics)).toContain('DTSTART;VALUE=DATE:20260329');
+    expect(unfold(ics)).toContain('DTEND;VALUE=DATE:20260330');
+  });
+
+  it('preserves local all-day boundaries across the Berlin autumn DST change', async () => {
+    // Oct 25 is a 25-hour local day in Berlin; DTEND remains the next local date.
+    const ics = await serviceWith([
+      entry({ all_day: true, start_at: new Date('2026-10-24T22:00:00Z'), end_at: new Date('2026-10-25T22:59:59.999Z') }),
+    ], 'Europe/Berlin').generateICS(USER);
+
+    expect(unfold(ics)).toContain('DTSTART;VALUE=DATE:20261025');
+    expect(unfold(ics)).toContain('DTEND;VALUE=DATE:20261026');
+  });
+
   it('emits UTC timestamps for a timed event', async () => {
     const ics = await serviceWith([entry()]).generateICS(USER);
     expect(unfold(ics)).toContain('DTSTART:20261210T090000Z');

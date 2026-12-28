@@ -380,7 +380,7 @@ export default function CalendarPage() {
             >
               <Sparkles size={16} /> {t('calendar.planning')}
             </button>
-            <button className="btn-primary" onClick={() => openCreate()} type="button">
+            <button className="btn-primary" onClick={() => openCreate()} data-testid="calendar-create-block" type="button">
               <Plus size={16} /> {t('calendar.block')}
             </button>
           </div>

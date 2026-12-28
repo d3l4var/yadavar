@@ -120,4 +120,68 @@ test.describe('calendar goals', () => {
     await expect(page.getByTestId('goal-section')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('goal-section')).toContainText(/هدف/);
   });
+
+
+
+  test('converting a timed block to a Goal previews the change and can restore its original clock times', async ({ page }) => {
+    await signIn(page, current);
+    await page.goto('/calendar');
+    await page.getByTestId('calendar-create-block').click();
+    await page.getByTestId('entry-title').fill('Goal conversion undo');
+    const start = page.getByTestId('entry-time-start');
+    const end = page.getByTestId('entry-time-end');
+    const originalStart = await start.inputValue();
+    const originalEnd = await end.inputValue();
+
+    await page.getByTestId('entry-all-day').check();
+    await expect(page.getByTestId('goal-conversion-preview')).toBeVisible();
+    await expect(page.getByTestId('entry-goal-start')).toBeVisible();
+    await page.getByTestId('goal-conversion-undo').click();
+
+    await expect(page.getByTestId('entry-all-day')).not.toBeChecked();
+    await expect(page.getByTestId('entry-time-start')).toHaveValue(originalStart);
+    await expect(page.getByTestId('entry-time-end')).toHaveValue(originalEnd);
+    await expect(page.getByTestId('goal-conversion-preview')).toHaveCount(0);
+  });
+
+
+  test('date-only goals use calendar-local midnight across 23-hour and 25-hour DST days', async ({ page, request }) => {
+    const headers = { authorization: `Bearer ${current.token}` };
+    const calendarName = `DST goals ${Date.now()}`;
+    const createdCalendar = await request.post(`${API}/calendar/calendars`, {
+      headers,
+      data: { name: calendarName, timezone: 'Europe/Berlin' },
+    });
+    expect(createdCalendar.ok(), await createdCalendar.text()).toBeTruthy();
+
+    await signIn(page, current);
+    await page.goto('/calendar');
+
+    const cases = [
+      { date: '2026-03-29', expectedHours: 23, expectedStart: '2026-03-28T23:00:00.000Z', expectedEnd: '2026-03-29T22:00:00.000Z' },
+      { date: '2026-10-25', expectedHours: 25, expectedStart: '2026-10-24T22:00:00.000Z', expectedEnd: '2026-10-25T23:00:00.000Z' },
+    ];
+
+    for (const [index, item] of cases.entries()) {
+      await page.getByTestId('calendar-create-block').click();
+      await page.getByTestId('entry-title').fill(`DST goal ${index}`);
+      const calendarSelect = page.locator('select').filter({ has: page.locator('option', { hasText: calendarName }) });
+      await calendarSelect.selectOption({ label: calendarName });
+      await page.getByTestId('entry-all-day').check();
+      await page.getByTestId('entry-goal-start').fill(item.date);
+      await page.getByTestId('entry-goal-end').fill(item.date);
+
+      const responsePromise = page.waitForResponse((response) =>
+        response.url().includes('/calendar/entries') && response.request().method() === 'POST',
+      );
+      await page.locator('button.btn-primary').last().click();
+      const response = await responsePromise;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const payload = (await response.json()).data as { start_at: string; end_at: string; all_day: boolean };
+      expect(payload.all_day).toBe(true);
+      expect(payload.start_at).toBe(item.expectedStart);
+      expect(payload.end_at).toBe(item.expectedEnd);
+      expect((new Date(payload.end_at).getTime() - new Date(payload.start_at).getTime()) / 3_600_000).toBe(item.expectedHours);
+    }
+  });
 });

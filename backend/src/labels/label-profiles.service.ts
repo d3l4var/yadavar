@@ -87,6 +87,17 @@ export class LabelProfilesService {
       return await this.prisma.$transaction(async (tx) => {
         let label = await tx.labels.findFirst({ where: { user_id: userId, template_key: rawKey } });
         if (!label) {
+          // The demo seed already created a plain "یادگیری" label for every
+          // demo user. Adopt a same-name legacy label by adding only the
+          // template marker; never replace its name, color or description.
+          const legacy = await tx.labels.findFirst({ where: { user_id: userId, name: template.name } });
+          if (legacy && !legacy.template_key) {
+            label = await tx.labels.update({ where: { id: legacy.id }, data: { template_key: rawKey } });
+          } else if (legacy) {
+            throw AppError.conflict(`A label named "${template.name}" already exists`);
+          }
+        }
+        if (!label) {
           label = await tx.labels.create({
             data: {
               user_id: userId,

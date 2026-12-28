@@ -3,7 +3,7 @@
 ALTER TABLE labels
   ADD COLUMN IF NOT EXISTS template_key VARCHAR(40);
 
-DO $
+DO $label_template$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'ck_labels_template_key'
@@ -12,7 +12,7 @@ BEGIN
       ADD CONSTRAINT ck_labels_template_key
       CHECK (template_key IS NULL OR template_key IN ('learning', 'healthcare', 'exercise', 'food'));
   END IF;
-END $;
+END $label_template$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_labels_user_template
   ON labels (user_id, template_key)

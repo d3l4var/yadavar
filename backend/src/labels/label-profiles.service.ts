@@ -53,6 +53,28 @@ export const LABEL_PROFILE_TEMPLATES: readonly TemplateDefinition[] = [
   { key: 'food', name: 'غذا', family: 'CONTEXT', color: '#F2994A', description: 'ترجیحات آشپزی و غذا', schema_version: 1 },
 ] as const;
 
+const consentSchema = z.object({
+  purpose: z.enum(['assistant_personalization', 'reminders', 'recommendations', 'planning']),
+  scopes: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
+  expires_in_days: z.number().int().min(1).max(365).optional(),
+}).strict();
+
+const consentScopes: Record<LabelTemplateKey, readonly string[]> = {
+  learning: ['education_context', 'learning_preferences', 'study_planning'],
+  healthcare: ['care_reminders', 'medication_management', 'recovery_support', 'health_context'],
+  exercise: ['training_preferences', 'body_context', 'health_constraints', 'competition_context'],
+  food: ['nutrition_preferences', 'dietary_restrictions', 'health_context', 'location_context'],
+};
+
+const consentPurposes: Record<LabelTemplateKey, readonly string[]> = {
+  learning: ['assistant_personalization', 'planning'],
+  healthcare: ['assistant_personalization', 'reminders', 'planning'],
+  exercise: ['assistant_personalization', 'recommendations', 'planning'],
+  food: ['assistant_personalization', 'recommendations', 'planning'],
+};
+
+const CONSENT_POLICY_VERSION = 1;
+
 const templateByKey = new Map<LabelTemplateKey, TemplateDefinition>(
   LABEL_PROFILE_TEMPLATES.map((template) => [template.key, template]),
 );
@@ -123,6 +145,145 @@ export class LabelProfilesService {
       const profile = await this.ensureProfile(this.prisma as unknown as Prisma.TransactionClient, label.id, rawKey);
       return { label, profile };
     }
+  }
+
+  async listConsents(userId: string, labelId: string) {
+    await this.ownedLabel(userId, labelId);
+    const now = new Date();
+    const rows = await this.prisma.label_profile_consents.findMany({
+      where: { user_id: userId, label_id: labelId },
+      orderBy: { granted_at: 'desc' },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      purpose: row.purpose,
+      scopes: row.scopes,
+      consent_version: row.consent_version,
+      granted_at: row.granted_at,
+      expires_at: row.expires_at,
+      revoked_at: row.revoked_at,
+      status: row.revoked_at ? 'REVOKED' : row.expires_at && row.expires_at <= now ? 'EXPIRED' : 'ACTIVE',
+    }));
+  }
+
+  async grantConsent(userId: string, labelId: string, input: unknown) {
+    const { label, key } = await this.ownedLabel(userId, labelId);
+    const parsed = consentSchema.safeParse(input);
+    if (!parsed.success) {
+      throw AppError.validation('Invalid label profile consent', {
+        issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
+      });
+    }
+    const { purpose, scopes, expires_in_days } = parsed.data;
+    if (!consentPurposes[key].includes(purpose)) {
+      throw AppError.validation('This purpose is not available for the selected label template', { purpose });
+    }
+    const unknownScopes = scopes.filter((scope) => !consentScopes[key].includes(scope));
+    if (unknownScopes.length) {
+      throw AppError.validation('Consent contains unsupported scopes for this label template', { scopes: unknownScopes });
+    }
+
+    const grantedAt = new Date();
+    const expiresAt = expires_in_days
+      ? new Date(grantedAt.getTime() + expires_in_days * 24 * 60 * 60 * 1000)
+      : null;
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.label_profile_consents.findFirst({
+        where: { user_id: userId, label_id: labelId, purpose, revoked_at: null },
+      });
+      if (existing && (!existing.expires_at || existing.expires_at > grantedAt)) {
+        throw new AppError('CONFLICT_STATUS', 'An active consent already exists for this purpose', 409);
+      }
+      if (existing) {
+        await tx.label_profile_consents.update({
+          where: { id: existing.id },
+          data: { revoked_at: grantedAt },
+        });
+        await tx.label_profile_consent_events.create({
+          data: {
+            consent_id: existing.id,
+            user_id: userId,
+            label_id: labelId,
+            event_type: 'EXPIRED',
+            actor_type: 'SYSTEM',
+            policy_version: CONSENT_POLICY_VERSION,
+            metadata: { purpose, scopes: existing.scopes },
+          },
+        });
+      }
+
+      const consent = await tx.label_profile_consents.create({
+        data: {
+          user_id: userId,
+          label_id: labelId,
+          purpose,
+          scopes,
+          consent_version: CONSENT_POLICY_VERSION,
+          granted_at: grantedAt,
+          expires_at: expiresAt,
+        },
+      });
+      await tx.label_profile_consent_events.create({
+        data: {
+          consent_id: consent.id,
+          user_id: userId,
+          label_id: labelId,
+          event_type: 'GRANTED',
+          actor_type: 'USER',
+          policy_version: CONSENT_POLICY_VERSION,
+          metadata: { purpose, scopes },
+        },
+      });
+      return {
+        id: consent.id,
+        purpose: consent.purpose,
+        scopes: consent.scopes,
+        consent_version: consent.consent_version,
+        granted_at: consent.granted_at,
+        expires_at: consent.expires_at,
+        revoked_at: consent.revoked_at,
+        status: 'ACTIVE',
+      };
+    });
+  }
+
+  async revokeConsent(userId: string, labelId: string, consentId: string) {
+    await this.ownedLabel(userId, labelId);
+    return this.prisma.$transaction(async (tx) => {
+      const consent = await tx.label_profile_consents.findFirst({
+        where: { id: consentId, user_id: userId, label_id: labelId },
+      });
+      if (!consent) throw AppError.notFound('Label profile consent', consentId);
+      if (consent.revoked_at) throw new AppError('CONFLICT_STATUS', 'Consent has already been revoked', 409);
+
+      const revokedAt = new Date();
+      const updated = await tx.label_profile_consents.update({
+        where: { id: consent.id },
+        data: { revoked_at: revokedAt },
+      });
+      await tx.label_profile_consent_events.create({
+        data: {
+          consent_id: consent.id,
+          user_id: userId,
+          label_id: labelId,
+          event_type: 'REVOKED',
+          actor_type: 'USER',
+          policy_version: CONSENT_POLICY_VERSION,
+          metadata: { purpose: consent.purpose, scopes: consent.scopes },
+        },
+      });
+      return {
+        id: updated.id,
+        purpose: updated.purpose,
+        scopes: updated.scopes,
+        consent_version: updated.consent_version,
+        granted_at: updated.granted_at,
+        expires_at: updated.expires_at,
+        revoked_at: updated.revoked_at,
+        status: 'REVOKED',
+      };
+    });
   }
 
   private async ownedLabel(userId: string, labelId: string) {

@@ -48,6 +48,7 @@ import {
   toLocalInput,
 } from '../lib/format';
 import type { Calendar, CalendarEntry, EntryType } from '../lib/types';
+import { allDayDatesToUtc } from '../lib/calendar-date';
 import { MonthView, SeasonView, YearView, type CalendarSummary } from '../components/CalendarViews';
 import type { CalendarGoal } from '../components/goals/GoalSection';
 
@@ -199,18 +200,24 @@ export default function CalendarPage() {
   };
 
   const create = useMutation({
-    mutationFn: () =>
-      post<CalendarEntry>('/calendar/entries', {
-        calendar_id: form.calendar_id || defaultCalendarId,
+    mutationFn: () => {
+      const calendarId = form.calendar_id || defaultCalendarId;
+      const timeZone = calendars.data?.find((calendar) => calendar.id === calendarId)?.timezone ?? 'Asia/Tehran';
+      const interval = form.all_day
+        ? allDayDatesToUtc(form.start_at, form.end_at, timeZone)
+        : { start_at: new Date(form.start_at).toISOString(), end_at: new Date(form.end_at).toISOString() };
+      return post<CalendarEntry>('/calendar/entries', {
+        calendar_id: calendarId,
         entry_type: form.entry_type,
         title: form.title,
         description: form.description || undefined,
-        start_at: new Date(form.start_at).toISOString(),
-        end_at: new Date(form.end_at).toISOString(),
+        start_at: interval.start_at,
+        end_at: interval.end_at,
         all_day: form.all_day,
         location: form.location || undefined,
         label_ids: form.label_ids.length ? form.label_ids : undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries();
       setCreateOpen(false);
@@ -278,7 +285,7 @@ export default function CalendarPage() {
           {t('calendar.until', { defaultValue: 'تا' })} {fmtTime(entry.end_at)}
         </span>
       )}
-      {entry.all_day && <span className="text-ink-500">{t('calendar.allDay')}</span>}
+      {entry.all_day && <span className="text-ink-500">{t('common.goal')}</span>}
       {!compact && entry.location && <span className="block truncate text-ink-500">{entry.location}</span>}
       {!!entry.labels?.length && (
         <span className="mt-1 flex flex-wrap gap-1">
@@ -600,6 +607,7 @@ export default function CalendarPage() {
           value={form}
           autoFocus
           showAllDay
+          timeZone={calendars.data?.find((calendar) => calendar.id === (form.calendar_id || defaultCalendarId))?.timezone ?? 'Asia/Tehran'}
           onChange={(next) => setForm((current) => ({ ...current, ...next }))}
           extraField={
             <Field label={t('common.calendar')}>

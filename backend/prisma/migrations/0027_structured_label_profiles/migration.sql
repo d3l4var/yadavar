@@ -20,7 +20,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_labels_user_template
 
 CREATE TABLE IF NOT EXISTS label_profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  label_id UUID NOT NULL UNIQUE REFERENCES labels(id) ON DELETE CASCADE,
+  label_id UUID NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+  CONSTRAINT uq_label_profiles_label UNIQUE (label_id),
   template_key VARCHAR(40) NOT NULL
     CHECK (template_key IN ('learning', 'healthcare', 'exercise', 'food')),
   schema_version INTEGER NOT NULL DEFAULT 1 CHECK (schema_version > 0),

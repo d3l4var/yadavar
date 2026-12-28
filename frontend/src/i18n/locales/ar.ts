@@ -99,6 +99,7 @@ const ar = {
     doneToast: 'رائع! أُنجزت مهمة صغيرة.',
   },
   calendar: {
+    timezoneLoading: 'جارٍ تحميل المنطقة الزمنية للتقويم…',
     title: 'التقويم',
     subtitle: 'يتكيّف التقويم مع حياتك، لا العكس',
     viewGroup: 'عرض التقويم',

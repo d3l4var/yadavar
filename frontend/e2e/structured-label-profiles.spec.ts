@@ -89,7 +89,7 @@ test.describe('structured label profiles', () => {
       headers: auth(session),
     });
     expect(entities.ok()).toBeTruthy();
-    expect((await entities.json()).data).toEqual(expect.arrayContaining([
+    expect((await entities.json()).data.entities.tasks).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: taskId }),
     ]));
     const unchangedProfile = await request.get(profileUrl, { headers: auth(session) });

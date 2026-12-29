@@ -78,8 +78,8 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
 خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۳۵۶ unit، ۲۰۸ e2e روی
-PostgreSQL/Redis واقعی، ۱۶۵ Playwright، smoke با ۱۰۸ بررسی و ۱۷۷ پروب HTTP
-(۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test).
+PostgreSQL/Redis واقعی، ۱۶۵ Playwright، smoke با ۱۰۸ بررسی و ۱۹۰ پروب HTTP
+(۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector).
 
 **دروازه‌های انتشار (Release Gate):**
 

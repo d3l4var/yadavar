@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۵۶ unit (۹۲ suite) + ۲۰۸ e2e (PostgreSQL/Redis واقعی) + ۱۶۵ Playwright (۴۴ فایل) + smoke با ۱۰۸ بررسی + ۱۷۷ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۵۶ unit (۹۲ suite) + ۲۰۸ e2e (PostgreSQL/Redis واقعی) + ۱۶۵ Playwright (۴۴ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -144,6 +144,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
+| `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |
@@ -609,6 +610,25 @@ i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 
 - OpenAPI: `/planning/weekly-summary` + schema `WeeklySummary`
 - تست: unit `weekly-summary.spec.ts` (۶) · e2e (۲) · Playwright `weekly-summary.spec.ts` (۲)
 - مرجع: #163، #145 (B)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
+
+---
+
+## v0.39 — ادغام با دستیار عمومی (E)
+
+قطعات اتصال از قبل بودند (Service Token، `POST /capture/quick`، ویجت، وب‌هوک با امضای HMAC)
+ولی مصرف‌کننده و راهنمای عملی نداشتند. سه‌گانهٔ تحویل:
+
+- **راهنمای اتصال:** `12_IMPLEMENTATION/ASSISTANT_INTEGRATION.md` — ساخت توکن `capture.write`،
+  `POST /capture/quick` (تک‌خطی → کار، چندخطی/بلند → یادداشت روزانه)، ویجت
+  `widget/capture.js`، اشتراک وب‌هوک + تأیید امضای `X-Yadavar-Signature` با نمونهٔ Node،
+  سقف‌ها و نکات امنیتی.
+- **کانکتور نمونه:** `scripts/sample-assistant-connector.mjs` (بدون وابستگی؛ `--mint` یا
+  `YADAVAR_TOKEN`، `--type task|note`).
+- **probe سرتاسری:** `scripts/probe-assistant-connector.mjs` (۱۳ بررسی، در CI جاب agent) —
+  توکن → capture → خواندن با JWT مالک → رد توکن بدون scope (`INSUFFICIENT_SCOPE`) → رد توکن
+  باطل‌شده (۴۰۱) → ویجت → رد مقصد loopback توسط SSRF guard.
+
+مرجع: #165، #145 (E)، `01_RESEARCH/Competitor_Analysis_Report.md` §۸ و §۹.
 
 ---
 

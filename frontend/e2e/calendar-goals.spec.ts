@@ -190,7 +190,7 @@ test.describe('calendar goals', () => {
     for (const [index, item] of cases.entries()) {
       await page.getByTestId('calendar-create-block').click();
       await page.getByTestId('entry-title').fill(`DST goal ${index}`);
-      const calendarSelect = page.locator('select').filter({ has: page.locator('option', { hasText: calendarName }) });
+      const calendarSelect = page.getByTestId('entry-calendar-select');
       await calendarSelect.selectOption({ label: calendarName });
       await page.getByTestId('entry-all-day').check();
       await page.getByTestId('entry-goal-start').fill(item.date);

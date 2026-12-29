@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, Flame } from 'lucide-react';
-import { durationLabel, entryLabel, localDateKey } from '../lib/format';
+import { durationLabel, entryLabel } from '../lib/format';
 import { intlLocale } from '../i18n';
 import { GoalSection, goalDayColors, type CalendarGoal } from './goals/GoalSection';
 
@@ -119,7 +119,9 @@ export function MonthView({
           ))}
           {buckets.map((bucket) => {
             const intensity = bucket.busy_minutes / max;
-            const today = bucket.key === localDateKey(new Date());
+            // Summary buckets are currently keyed by UTC days on the API. Keep the
+            // marker in that same key space until timezone-aware aggregation lands.
+            const today = bucket.key === new Date().toISOString().slice(0, 10);
             const ring = rings.get(bucket.key);
             return (
               <button

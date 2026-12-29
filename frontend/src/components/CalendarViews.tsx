@@ -103,7 +103,7 @@ export function MonthView({
   // The month view's visual change: a day a goal spans carries that goal's own
   // colour as a ring — the same language as the week grid's all-day ring, so
   // the commitment reads through both horizons without learning new shapes.
-  const rings = goalDayColors(goals);
+  const rings = goalDayColors(goals, summary.timezone);
   const todayParts = new Intl.DateTimeFormat('en-CA', {
     timeZone: summary.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(new Date());
@@ -176,7 +176,7 @@ export function MonthView({
           })}
         </div>
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }

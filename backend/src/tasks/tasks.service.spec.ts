@@ -364,8 +364,10 @@ describe('TasksService', () => {
   });
 
   describe('start and continue assist (F08)', () => {
+    const STEP_ONE = '33333333-3333-4333-8333-333333333331';
+    const STEP_TWO = '33333333-3333-4333-8333-333333333332';
     const step = (id: string, title: string, is_completed: boolean) => ({
-      id, task_id: TASK, step_number: Number(id), title, is_completed,
+      id, task_id: TASK, step_number: id === STEP_TWO ? 2 : 1, title, is_completed,
       completed_at: is_completed ? new Date() : null,
     });
 
@@ -379,11 +381,11 @@ describe('TasksService', () => {
     };
 
     it('skips completed first steps and proposes the first incomplete real step', async () => {
-      loadTask([step('1', 'جمع‌آوری منابع', true), step('2', 'نوشتن پیش‌نویس', false)]);
+      loadTask([step(STEP_ONE, 'جمع‌آوری منابع', true), step(STEP_TWO, 'نوشتن پیش‌نویس', false)]);
       const result = await service.startAssist(USER, TASK);
       expect(result.state).toBe('ready');
       expect(result.action).toMatchObject({
-        kind: 'progress_step', source: 'existing_step', progress_step_id: '2',
+        kind: 'progress_step', source: 'existing_step', progress_step_id: STEP_TWO,
         title: 'نوشتن پیش‌نویس', requires_confirmation: false,
       });
     });
@@ -398,34 +400,34 @@ describe('TasksService', () => {
     });
 
     it('returns an explicit all-complete state instead of inventing another step', async () => {
-      loadTask([step('1', 'تمام شد', true)]);
+      loadTask([step(STEP_ONE, 'تمام شد', true)]);
       const result = await service.continueAssist(USER, TASK);
       expect(result.state).toBe('all_complete');
       expect(result.next_action).toBeNull();
     });
 
     it('resumes the previously selected incomplete step after interruption', async () => {
-      loadTask([step('1', 'گام قبلی', true), step('2', 'گام جاری', false)], 'IN_PROGRESS');
+      loadTask([step(STEP_ONE, 'گام قبلی', true), step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
       prisma.task_execution_events.findFirst.mockResolvedValue({
-        note: 'progress_step:2', occurred_at: new Date(),
+        note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
       });
       const result = await service.continueAssist(USER, TASK);
       expect(result.last_completed_step).toBe('گام قبلی');
-      expect(result.next_action).toMatchObject({ progress_step_id: '2', title: 'گام جاری' });
+      expect(result.next_action).toMatchObject({ progress_step_id: STEP_TWO, title: 'گام جاری' });
     });
 
     it('starts from an explicitly selected existing step and records the step in execution history', async () => {
-      const steps = [step('2', 'گام دوم', false)];
+      const steps = [step(STEP_TWO, 'گام دوم', false)];
       prisma.tasks.findFirst
         .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps, estimated_duration_minutes: 30 })
         .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps })
         .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'IN_PROGRESS', progress_steps: steps, task_progress_steps: steps });
       prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'گزارش', ...data }));
       prisma.tasks.findMany.mockResolvedValue([]);
-      const result = await service.startFromAssist(USER, TASK, { progress_step_id: '2' });
-      expect(result.started_step_id).toBe('2');
+      const result = await service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO });
+      expect(result.started_step_id).toBe(STEP_TWO);
       expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ task_id: TASK, user_id: USER, kind: 'STARTED', note: 'progress_step:2' }),
+        data: expect.objectContaining({ task_id: TASK, user_id: USER, kind: 'STARTED', note: `progress_step:${STEP_TWO}` }),
       }));
     });
 

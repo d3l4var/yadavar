@@ -112,6 +112,8 @@ test -f dist/main.js'
 
 say "systemd unit"
 incus file push "$REPO/deploy/yadavar-api.service" "$C/etc/systemd/system/yadavar-api.service" >/dev/null
+incus exec "$C" -- bash -lc 'mkdir -p /etc/systemd/system/yadavar-api.service.d'
+incus file push "$REPO/deploy/yadavar-api-hardening.conf" "$C/etc/systemd/system/yadavar-api.service.d/10-hardening.conf" >/dev/null
 incus exec "$C" -- bash -lc 'systemctl daemon-reload && systemctl enable yadavar-api >/dev/null && systemctl restart yadavar-api'
 
 say "scheduler timer (A5)"

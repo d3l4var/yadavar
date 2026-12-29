@@ -70,7 +70,7 @@ export function GoalCard({ goal, timeZone = 'UTC' }: { goal: CalendarGoal; timeZ
         </p>
       </div>
       {goal.description && <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{goal.description}</p>}
-      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {(goal.labels ?? []).slice(0, 3).map((label) => (
           <span
             key={label.id}

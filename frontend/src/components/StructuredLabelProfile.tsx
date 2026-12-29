@@ -68,7 +68,7 @@ export default function StructuredLabelProfile({ labelId, templateKey }: Props) 
         {field.kind === 'choice' ? <select className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value || undefined }))}>
           <option value="">{t('common.optional')}</option>
           {(field.options ?? []).map((option) => <option key={option} value={option}>{optionsFor(field.key, option)}</option>)}
-        </select> : <input className="input" value={field.kind === 'list' ? (Array.isArray(values[field.key]) ? (values[field.key] as string[]).join(', ') : '') : String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: field.kind === 'list' ? e.target.value.split(',').map((x) => x.trim()).filter(Boolean) : e.target.value }))} />}
+        </select> : <input className="input" value={field.kind === 'list' ? (Array.isArray(values[field.key]) ? (values[field.key] as string[]).join(', ') : '') : String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: field.kind === 'list' ? e.target.value.split(',').map((x) => x.trim()).filter(Boolean) : (e.target.value.trim() ? e.target.value : undefined) }))} />}
       </Field>)}
     </div>
     <div className="mt-3 flex justify-end">

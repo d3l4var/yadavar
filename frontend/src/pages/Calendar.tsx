@@ -162,7 +162,8 @@ export default function CalendarPage() {
 
   const isAggregate = isAggregateView(view);
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
-  const aggregateCalendar = calendars.data?.[0];
+  const [selectedAggregateCalendarId, setSelectedAggregateCalendarId] = useState<string | null>(null);
+  const aggregateCalendar = calendars.data?.find((calendar) => calendar.id === selectedAggregateCalendarId) ?? calendars.data?.[0];
   const aggregateTimeZone = aggregateCalendar?.timezone ?? 'Asia/Tehran';
   const aggregateCalendarId = aggregateCalendar?.id;
   const anchorDateKey = aggregateAnchorKey ?? dateKeyInTimeZone(anchor, aggregateTimeZone);
@@ -436,7 +437,21 @@ export default function CalendarPage() {
               : summary.data?.label ?? '…'}
         </h2>
         {calendars.data?.length ? (
-          <p className="muted">{calendars.data[0].name} · {calendars.data[0].timezone}</p>
+          <div className="flex items-center gap-2 text-xs text-ink-500">
+            {calendars.data.length > 1 ? (
+              <select
+                className="input max-w-[220px] py-1 text-xs"
+                aria-label={t('common.calendar')}
+                value={aggregateCalendarId ?? ''}
+                onChange={(event) => setSelectedAggregateCalendarId(event.target.value)}
+              >
+                {calendars.data.map((calendar) => (
+                  <option key={calendar.id} value={calendar.id}>{calendar.name}</option>
+                ))}
+              </select>
+            ) : <span>{aggregateCalendar.name}</span>}
+            <span>· {aggregateCalendar.timezone}</span>
+          </div>
         ) : null}
       </div>
 
@@ -496,6 +511,7 @@ export default function CalendarPage() {
                 // it instead of navigating away.
                 onClick={() => {
                   setAnchor(day);
+                    setAggregateAnchorKey(null);
                   setView('day');
                 }}
                 role="button"
@@ -504,6 +520,7 @@ export default function CalendarPage() {
                   if (event.key !== 'Enter' && event.key !== ' ') return;
                   event.preventDefault();
                   setAnchor(day);
+                    setAggregateAnchorKey(null);
                   setView('day');
                 }}
                 className="card min-h-[280px] cursor-pointer p-3 transition hover:bg-ink-50/60 lg:min-h-[calc(100vh-22rem)] dark:hover:bg-white/5"
@@ -527,6 +544,7 @@ export default function CalendarPage() {
                   onClick={(event) => {
                     event.stopPropagation();
                     setAnchor(day);
+                    setAggregateAnchorKey(null);
                     setView('day');
                   }}
                   // Today is the whole header, not the two words inside it: a

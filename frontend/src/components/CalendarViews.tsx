@@ -232,7 +232,7 @@ export function SeasonView({
               <div className="mt-1.5 space-y-0.5 text-[10px] text-ink-500">
                 {(bucket.ranges ?? []).slice(0, 3).map((range) => (
                   <p key={range.start} className="truncate">
-                    <span dir="ltr">{rangeText(range, t('calendarViews.allDay'))}</span> — {range.title}
+                    <span dir="ltr">{rangeText(range, t('calendarViews.allDay'), summary.timezone)}</span> — {range.title}
                   </p>
                 ))}
               </div>
@@ -247,7 +247,7 @@ export function SeasonView({
           );
         })}
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }
@@ -298,14 +298,14 @@ export function YearView({
               <p className="text-[10px] text-ink-500">{durationLabel(bucket.busy_minutes)}</p>
               {bucket.ranges?.[0] && (
                 <p className="mt-1 truncate text-[10px] text-ink-400" dir="ltr">
-                  {rangeText(bucket.ranges[0], t('calendarViews.allDay'))}
+                  {rangeText(bucket.ranges[0], t('calendarViews.allDay'), summary.timezone)}
                 </p>
               )}
             </button>
           );
         })}
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }

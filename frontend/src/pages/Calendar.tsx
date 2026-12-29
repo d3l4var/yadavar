@@ -118,6 +118,26 @@ const emptyForm = (calendarId: string, start = defaultStart()): EntryForm => ({
   label_ids: [],
 });
 
+const isAggregateView = (value: ViewMode) => value === 'month' || value === 'season' || value === 'year';
+
+const dateKeyInTimeZone = (date: Date, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-${parts.find((part) => part.type === 'day')?.value}`;
+};
+
+const dateFromKeyLocal = (key: string): Date => {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+};
+
+const shiftMonthKey = (key: string, amount: number): string => {
+  const [year, month] = key.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1 + amount, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-01`;
+};
+
 export default function CalendarPage() {
   const { t } = useTranslation();
   const { resolvedMode } = useTheme();
@@ -126,6 +146,7 @@ export default function CalendarPage() {
   const { notify } = useToast();
   const [view, setView] = useState<ViewMode>('week');
   const [anchor, setAnchor] = useState(() => new Date());
+  const [aggregateAnchorKey, setAggregateAnchorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<EntryForm>(emptyForm(''));
   // The block drawer: the week stays behind it, so reading a block no longer
@@ -139,28 +160,29 @@ export default function CalendarPage() {
   const rangeStart = view === 'week' ? startOfWeek(anchor) : startOfDay(anchor);
   const rangeEnd = view === 'week' ? addDays(startOfWeek(anchor), 7) : endOfDay(anchor);
 
-  const isAggregate = view === 'month' || view === 'season' || view === 'year';
+  const isAggregate = isAggregateView(view);
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
+  const aggregateCalendar = calendars.data?.[0];
+  const aggregateTimeZone = aggregateCalendar?.timezone ?? 'Asia/Tehran';
+  const aggregateCalendarId = aggregateCalendar?.id;
+  const anchorDateKey = aggregateAnchorKey ?? dateKeyInTimeZone(anchor, aggregateTimeZone);
   // The year view follows the user's calendar: a Persian user gets فروردین…اسفند
   // in order, not Gregorian buckets labelled with Persian month names.
   const calendarSystem = intlLocale().startsWith('fa') ? 'persian' : 'gregory';
+  const aggregateQuery = qs({ view, anchor: anchorDateKey, calendar: calendarSystem, calendar_id: aggregateCalendarId });
   const summary = useQuery({
-    queryKey: ['calendar-summary', view, anchor.toISOString().slice(0, 10), calendarSystem],
-    queryFn: () =>
-      get<CalendarSummary>(
-        `/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
-      ),
-    enabled: isAggregate,
+    queryKey: ['calendar-summary', view, anchorDateKey, calendarSystem, aggregateCalendarId],
+    queryFn: () => get<CalendarSummary>(`/calendar/summary?${aggregateQuery}`),
+    enabled: isAggregate && !!aggregateCalendarId,
   });
-  // هدف — what the period is *for*. The same anchor/calendar system as the
-  // summary, so the goal section answers the grid's question, not another one.
+  // Goal and grid use one calendar id, timezone and date-only anchor.
   const goals = useQuery({
-    queryKey: ['calendar-goals', view, anchor.toISOString().slice(0, 10), calendarSystem],
+    queryKey: ['calendar-goals', view, anchorDateKey, calendarSystem, aggregateCalendarId],
     queryFn: () =>
-      get<{ view: string; label: string; goals: CalendarGoal[] }>(
-        `/calendar/goals?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
+      get<{ view: string; label: string; calendar_id: string | null; timezone: string; goals: CalendarGoal[] }>(
+        `/calendar/goals?${aggregateQuery}`,
       ),
-    enabled: isAggregate,
+    enabled: isAggregate && !!aggregateCalendarId,
   });
   const entries = useQuery({
     queryKey: ['entries', rangeStart.toISOString(), rangeEnd.toISOString()],
@@ -229,14 +251,17 @@ export default function CalendarPage() {
   });
 
   const shift = (direction: number) => {
+    if (isAggregate) {
+      const months = view === 'month' ? direction : view === 'season' ? direction * 3 : direction * 12;
+      const nextKey = shiftMonthKey(anchorDateKey, months);
+      setAggregateAnchorKey(nextKey);
+      setAnchor(dateFromKeyLocal(nextKey));
+      return;
+    }
+    setAggregateAnchorKey(null);
     setAnchor((current) => {
       if (view === 'week') return addDays(current, direction * 7);
-      if (view === 'day') return addDays(current, direction);
-      const next = new Date(current);
-      if (view === 'month') next.setMonth(next.getMonth() + direction);
-      if (view === 'season') next.setMonth(next.getMonth() + direction * 3);
-      if (view === 'year') next.setFullYear(next.getFullYear() + direction);
-      return next;
+      return addDays(current, direction);
     });
   };
 
@@ -344,7 +369,14 @@ export default function CalendarPage() {
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setView(key)}
+                    onClick={() => {
+                      if (isAggregateView(key)) {
+                        setAggregateAnchorKey(aggregateAnchorKey ?? dateKeyInTimeZone(anchor, aggregateTimeZone));
+                      } else if (isAggregate) {
+                        setAnchor(dateFromKeyLocal(anchorDateKey));
+                      }
+                      setView(key);
+                    }}
                     aria-pressed={active}
                     data-testid={`cal-view-${key}`}
                     className={clsx(
@@ -364,7 +396,11 @@ export default function CalendarPage() {
             <button className="btn-ghost p-2" onClick={() => shift(-1)} aria-label={t('calendar.prev')} data-testid="cal-prev" type="button">
               <ChevronRight size={18} />
             </button>
-            <button className="btn-ghost text-xs" onClick={() => setAnchor(new Date())} type="button">
+            <button className="btn-ghost text-xs" onClick={() => {
+                const now = new Date();
+                setAnchor(now);
+                setAggregateAnchorKey(dateKeyInTimeZone(now, aggregateTimeZone));
+              }} type="button">
               {t('calendar.today')}
             </button>
             <button className="btn-ghost p-2" onClick={() => shift(1)} aria-label={t('calendar.next')} data-testid="cal-next" type="button">

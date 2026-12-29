@@ -436,6 +436,15 @@ describe('TasksService', () => {
       await expect(service.startFromAssist(USER, TASK, {} as never)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
       expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
       expect(prisma.tasks.update).not.toHaveBeenCalled();
+
+      for (const status of ['BLOCKED', 'COMPLETED', 'CANCELED', 'ARCHIVED']) {
+        prisma.tasks.findFirst.mockReset();
+        loadTask([], status);
+        await expect(service.startFromAssist(USER, TASK, { confirm_micro_start: true }))
+          .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      }
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+      expect(prisma.tasks.update).not.toHaveBeenCalled();
     });
   });
 

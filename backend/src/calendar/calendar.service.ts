@@ -175,8 +175,8 @@ export class CalendarService {
     });
   }
 
-  async assertCalendar(userId: string, calendarId: string) {
-    const cal = await this.prisma.calendars.findFirst({ where: { id: calendarId, user_id: userId } });
+  async assertCalendar(userId: string, calendarId: string, client: Prisma.TransactionClient = this.prisma) {
+    const cal = await client.calendars.findFirst({ where: { id: calendarId, user_id: userId } });
     if (!cal) throw AppError.notFound('Calendar', calendarId);
     return cal;
   }
@@ -549,10 +549,16 @@ export class CalendarService {
     return { ...row, labels: labelMap.get(id) ?? [], attached: counts.get(id) ?? { tasks: 0, notes: 0 } };
   }
 
-  async createEntry(userId: string, dto: z.infer<typeof CalendarEntryCreateSchema>) {
-    await this.assertCalendar(userId, dto.calendar_id);
+  /**
+   * The transactional core of an entry create: validation, the row, its labels
+   * and the history record all run on `client`, so a caller can wrap the entry
+   * and its back-pointer (task ↔ block) in one transaction. Returns the raw row;
+   * the public `createEntry` hydrates it.
+   */
+  async createEntryWithClient(client: Prisma.TransactionClient, userId: string, dto: z.infer<typeof CalendarEntryCreateSchema>) {
+    await this.assertCalendar(userId, dto.calendar_id, client);
     if (dto.end_at < dto.start_at) throw AppError.validation('end_at must be >= start_at');
-    const row = await this.prisma.calendar_entries.create({
+    const row = await client.calendar_entries.create({
       data: {
         calendar_id: dto.calendar_id,
         entry_type: dto.entry_type,
@@ -565,20 +571,29 @@ export class CalendarService {
         origin: 'user',
       },
     });
-    await this.labels.assignMany(userId, dto.label_ids, 'CALENDAR_ENTRY', row.id);
-    await this.prisma.schedule_history.create({
+    await this.labels.assignMany(userId, dto.label_ids, 'CALENDAR_ENTRY', row.id, client);
+    await client.schedule_history.create({
       data: { calendar_entry_id: row.id, action: 'CREATE', new_state: this.snapshot(row), origin: 'user' },
     });
+    return row;
+  }
+
+  async createEntry(userId: string, dto: z.infer<typeof CalendarEntryCreateSchema>) {
+    const row = await this.createEntryWithClient(this.prisma, userId, dto);
     return this.getEntry(userId, row.id);
   }
 
-  async updateEntry(
+  async updateEntryWithClient(
+    client: Prisma.TransactionClient,
     userId: string,
     id: string,
     dto: z.infer<typeof CalendarEntryUpdateSchema>,
     origin: 'user' | 'planning_engine' | 'automation' = 'user',
   ) {
-    const current = await this.getEntry(userId, id);
+    const current = await client.calendar_entries.findFirst({
+      where: { id, calendars: { user_id: userId }, deleted_at: null },
+    });
+    if (!current) throw AppError.notFound('CalendarEntry', id);
     const timeChanged =
       (dto.start_at && +dto.start_at !== +current.start_at) || (dto.end_at && +dto.end_at !== +current.end_at);
     // Fixed commitments are protected: time changes need explicit user confirmation.
@@ -599,7 +614,7 @@ export class CalendarService {
     const nextEnd = dto.end_at ?? current.end_at;
     if (nextEnd < nextStart) throw AppError.validation('end_at must be >= start_at');
 
-    const updated = await this.prisma.calendar_entries.update({
+    const updated = await client.calendar_entries.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
@@ -611,11 +626,11 @@ export class CalendarService {
         ...(dto.entry_type !== undefined ? { entry_type: dto.entry_type } : {}),
       },
     });
-    await this.labels.replaceMany(userId, dto.label_ids, 'CALENDAR_ENTRY', id);
+    await this.labels.replaceMany(userId, dto.label_ids, 'CALENDAR_ENTRY', id, client);
     // The event mirrors its block one way (event -> block), but editing the block
     // from the calendar must not leave the event showing the old title/time:
     // push the shared fields back onto any event that points at this block.
-    await this.prisma.events.updateMany({
+    await client.events.updateMany({
       where: { calendar_entry_id: id },
       data: {
         title: updated.title,
@@ -626,7 +641,7 @@ export class CalendarService {
         all_day: updated.all_day,
       },
     });
-    await this.prisma.schedule_history.create({
+    await client.schedule_history.create({
       data: {
         calendar_entry_id: id,
         action: timeChanged ? 'MOVE' : 'UPDATE',
@@ -635,34 +650,57 @@ export class CalendarService {
         origin,
       },
     });
+    return updated;
+  }
+
+  async updateEntry(
+    userId: string,
+    id: string,
+    dto: z.infer<typeof CalendarEntryUpdateSchema>,
+    origin: 'user' | 'planning_engine' | 'automation' = 'user',
+  ) {
+    await this.updateEntryWithClient(this.prisma, userId, id, dto, origin);
     return this.getEntry(userId, id);
   }
 
-  async deleteEntry(userId: string, id: string) {
-    const current = await this.getEntry(userId, id);
-    await this.prisma.calendar_entries.update({ where: { id }, data: { deleted_at: new Date() } });
+  /**
+   * The transactional core of a delete: the soft delete, the event links, the
+   * tasks that pointed at this block (slot cleared, SCHEDULED → READY through the
+   * lifecycle) and the history record all run on `client`. Nothing here can be
+   * left half-done when a caller wraps it in a transaction.
+   */
+  async deleteEntryWithClient(client: Prisma.TransactionClient, userId: string, id: string) {
+    const current = await client.calendar_entries.findFirst({
+      where: { id, calendars: { user_id: userId }, deleted_at: null },
+    });
+    if (!current) throw AppError.notFound('CalendarEntry', id);
+    await client.calendar_entries.update({ where: { id }, data: { deleted_at: new Date() } });
     // Links pointing at the removed block are dead now: an event would hide its
     // add-to-calendar action until an edit cleared the id, and a task stayed
     // SCHEDULED with a slot that no longer exists.
-    await this.prisma.events.updateMany({ where: { calendar_entry_id: id }, data: { calendar_entry_id: null } });
-    const scheduled = await this.prisma.tasks.findMany({
+    await client.events.updateMany({ where: { calendar_entry_id: id }, data: { calendar_entry_id: null } });
+    const scheduled = await client.tasks.findMany({
       where: { scheduled_slot_id: id },
       select: { id: true, status: true },
     });
     if (scheduled.length) {
-      await this.prisma.tasks.updateMany({ where: { scheduled_slot_id: id }, data: { scheduled_slot_id: null } });
+      await client.tasks.updateMany({ where: { scheduled_slot_id: id }, data: { scheduled_slot_id: null } });
       const backToReady = scheduled.filter((task) => task.status === 'SCHEDULED').map((task) => task.id);
       if (backToReady.length) {
         // READY through the lifecycle: one place decides what a status change
         // means (SCHEDULED -> READY records no execution event, but the guarded
         // write stays the same one every other writer uses).
-        await transitionLifecycle(this.prisma, userId, backToReady, 'READY');
+        await transitionLifecycle(client, userId, backToReady, 'READY');
       }
     }
-    await this.prisma.schedule_history.create({
+    await client.schedule_history.create({
       data: { calendar_entry_id: id, action: 'DELETE', previous_state: this.snapshot(current), origin: 'user' },
     });
     return { deleted: true };
+  }
+
+  async deleteEntry(userId: string, id: string) {
+    return this.deleteEntryWithClient(this.prisma, userId, id);
   }
 
   async history(userId: string, entryId: string) {

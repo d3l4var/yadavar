@@ -411,50 +411,65 @@ export class TasksService {
    * Scheduling an already-scheduled task moves its block instead of stacking a
    * second one: same calendar → the linked entry is updated in place; a different
    * calendar → the old entry is deleted and a new one created there.
+   *
+   * Atomicity: the task row is locked first and everything — the block, its
+   * back-pointer, the old block's removal, the slot and the status move — runs in
+   * one transaction. A failure at any step leaves no orphan block and no slot
+   * pointing at a block that does not exist.
    */
   async schedule(userId: string, id: string, dto: z.infer<typeof ScheduleTaskSchema>) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
+    const entryId = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
 
-    let entryId: string;
-    // Only a block this endpoint created points back at the task; getEntry also
-    // enforces that the calendar belongs to the caller.
-    let linked: { id: string; calendar_id: string } | null = null;
-    if (task.scheduled_slot_id) {
-      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
-      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) linked = entry;
-    }
-    if (linked && linked.calendar_id === dto.calendar_id) {
-      await this.calendar.updateEntry(userId, linked.id, {
-        title: task.title,
-        start_at: dto.start_at,
-        end_at: dto.end_at,
+      // Only a block this endpoint created points back at the task; the read is
+      // scoped to the caller's calendars inside the same transaction.
+      let linked: { id: string; calendar_id: string } | null = null;
+      if (task.scheduled_slot_id) {
+        const entry = await tx.calendar_entries.findFirst({
+          where: { id: task.scheduled_slot_id, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) linked = entry;
+      }
+
+      let nextEntryId: string;
+      if (linked && linked.calendar_id === dto.calendar_id) {
+        await this.calendar.updateEntryWithClient(tx, userId, linked.id, {
+          title: task.title,
+          start_at: dto.start_at,
+          end_at: dto.end_at,
+        });
+        nextEntryId = linked.id;
+      } else {
+        if (linked) await this.calendar.deleteEntryWithClient(tx, userId, linked.id);
+        const entry = await this.calendar.createEntryWithClient(tx, userId, {
+          calendar_id: dto.calendar_id,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: task.title,
+          start_at: dto.start_at,
+          end_at: dto.end_at,
+          description: task.description ?? undefined,
+        });
+        // Back-pointer in the same transaction: a block without it is an orphan
+        // the task can never find again.
+        await tx.calendar_entries.update({
+          where: { id: entry.id },
+          data: { source_entity_type: 'TASK', source_entity_id: task.id },
+        });
+        nextEntryId = entry.id;
+      }
+
+      const { transitions } = await transitionLifecycle(tx, userId, [id], 'SCHEDULED', {
+        data: () => ({ scheduled_slot_id: nextEntryId }),
       });
-      entryId = linked.id;
-    } else {
-      if (linked) await this.calendar.deleteEntry(userId, linked.id);
-      const entry = await this.calendar.createEntry(userId, {
-        calendar_id: dto.calendar_id,
-        entry_type: 'FLEXIBLE_ACTIVITY',
-        title: task.title,
-        start_at: dto.start_at,
-        end_at: dto.end_at,
-        description: task.description ?? undefined,
-      });
-      await this.prisma.calendar_entries.update({
-        where: { id: entry.id },
-        data: { source_entity_type: 'TASK', source_entity_id: task.id },
-      });
-      entryId = entry.id;
-    }
-    if (task.status === 'SCHEDULED') {
-      // Already scheduled: only the block moved, so there is no transition to record.
-      await this.prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: entryId } });
-    } else {
-      await this.prisma.$transaction((tx) =>
-        transitionLifecycle(tx, userId, [id], 'SCHEDULED', { data: () => ({ scheduled_slot_id: entryId }) }),
-      );
-    }
+      if (transitions.length === 0) {
+        // Already SCHEDULED (only the block moved): the slot still has to point
+        // at the block that now exists.
+        await tx.tasks.update({ where: { id }, data: { scheduled_slot_id: nextEntryId } });
+      }
+      return nextEntryId;
+    });
     return { task: await this.get(userId, id), calendar_entry: await this.calendar.getEntry(userId, entryId) };
   }
 
@@ -462,20 +477,29 @@ export class TasksService {
    * Take the task out of the calendar: only a block this endpoint created (the
    * entry points back at the task) is deleted; the slot is cleared and a
    * SCHEDULED task returns to READY so it can be given a due date instead.
+   *
+   * Atomicity: the block delete, the slot clear and the status move run in one
+   * transaction under a row lock on the task.
    */
   async unschedule(userId: string, id: string) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    if (task.scheduled_slot_id) {
-      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
-      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
-        await this.calendar.deleteEntry(userId, entry.id);
-      }
-    }
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
+
+      if (task.scheduled_slot_id) {
+        const entry = await tx.calendar_entries.findFirst({
+          where: { id: task.scheduled_slot_id, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
+          // The block delete clears this task's slot and returns a SCHEDULED
+          // task to READY, inside the same transaction.
+          await this.calendar.deleteEntryWithClient(tx, userId, entry.id);
+        }
+      }
+      // Covers the cases the block delete did not: a block the task does not own,
+      // or a slot whose entry is already gone.
       await tx.tasks.update({ where: { id }, data: { scheduled_slot_id: null } });
-      // A SCHEDULED task returns to READY through the lifecycle so the change is
-      // recorded; any other status keeps its meaning (only the slot is cleared).
       if (task.status === 'SCHEDULED') {
         await transitionLifecycle(tx, userId, [id], 'READY');
       }

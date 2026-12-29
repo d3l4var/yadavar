@@ -638,15 +638,26 @@ export class TasksService {
    *   1. guarded status transition (`updateMany` matching the status this
    *      transaction read) — two concurrent starts cannot both win; the loser
    *      matches zero rows, throws and rolls back with nothing persisted;
-   *   2. micro-start step creation — `uk_step_number` is the backstop if a
+   *   2. resume guard — the transition above cannot tell IN_PROGRESS from
+   *      IN_PROGRESS, so a resume is guarded by the execution history: a task
+   *      already running on the same step is refused with 409 instead of
+   *      recording a second RESUMED event. A row lock taken first serializes
+   *      two racing resumes so the second one sees the first one's event;
+   *   3. micro-start step creation — `uk_step_number` is the backstop if a
    *      concurrent transaction slipped past the guard (P2002 → 409);
-   *   3. execution event insert — the failure-injection point the rollback
+   *   4. execution event insert — the failure-injection point the rollback
    *      test aims at: everything before it must undo.
    *
    * `task.started` publishes only after the transaction commits.
    */
   async startFromAssist(userId: string, id: string, input: z.infer<typeof AssistStartSchema>) {
     const { started_step_id, emitted } = await this.prisma.$transaction(async (tx) => {
+      // Serialize assist starts on the same task. The guarded transition below
+      // is a no-op when the task is already IN_PROGRESS, so without this lock
+      // two racing resumes would both read the same history and each record a
+      // RESUMED event. The second transaction waits here and then reads the
+      // first one's committed event.
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
       const row = await tx.tasks.findFirst({
         where: { id, user_id: userId, deleted_at: null },
         include: { task_progress_steps: { orderBy: { step_number: 'asc' } } },
@@ -668,6 +679,23 @@ export class TasksService {
       } else {
         if (!input.confirm_micro_start || resolved.action.kind !== 'micro_start') {
           throw AppError.validation('Confirm the suggested micro-start before saving it');
+        }
+      }
+
+      // A resume is only a resume when the task is not already running on this
+      // step. The state transition cannot tell IN_PROGRESS from IN_PROGRESS,
+      // so the execution history is the guard: PAUSED (or no history at all,
+      // for a task started outside assist) allows the resume, while a
+      // STARTED/RESUMED for the same step means another request already
+      // resumed it.
+      if (row.status === 'IN_PROGRESS') {
+        const latest = await tx.task_execution_events.findFirst({
+          where: { task_id: id },
+          orderBy: { occurred_at: 'desc' },
+        });
+        const note = stepId ? `progress_step:${stepId}` : null;
+        if (latest && (latest.kind === 'STARTED' || latest.kind === 'RESUMED') && (latest.note ?? null) === note) {
+          throw AppError.conflict('This task is already running on this step; reload it and try again');
         }
       }
 

@@ -131,4 +131,37 @@ describe('Task assist atomicity (e2e)', () => {
     const started = await prisma.task_execution_events.findMany({ where: { task_id: id, kind: 'STARTED' } });
     expect(started).toHaveLength(1);
   });
+
+  it('records exactly one RESUMED event when two resumes race on an in-progress task', async () => {
+    const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'مسابقهٔ ادامهٔ کمکی' }).expect(201);
+    const id = created.body.data.id;
+    const step = await request(http).post(`/api/v1/tasks/${id}/progress-steps`).set(auth())
+      .send({ title: 'گام اول' }).expect(201);
+    const stepId = step.body.data.id;
+
+    // Start once (READY -> IN_PROGRESS), then pause through the execution-event
+    // API so the next assist start is a legitimate resume. The transition guard
+    // cannot tell IN_PROGRESS from IN_PROGRESS, so the history is the guard.
+    await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+      .send({ progress_step_id: stepId }).expect(201);
+    await request(http).post(`/api/v1/tasks/${id}/execution-events`).set(auth())
+      .send({ kind: 'PAUSED' }).expect(201);
+
+    const fire = () => request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+      .send({ progress_step_id: stepId });
+    const [first, second] = await Promise.all([fire(), fire()]);
+
+    for (const response of [first, second]) expect(response.status).toBeLessThan(500);
+    // One resume wins, the other is refused as a conflict — never two events.
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    const resumed = await prisma.task_execution_events.findMany({ where: { task_id: id, kind: 'RESUMED' } });
+    expect(resumed).toHaveLength(1);
+
+    // A pause re-opens the resume path: the history now ends in PAUSED.
+    await request(http).post(`/api/v1/tasks/${id}/execution-events`).set(auth())
+      .send({ kind: 'PAUSED' }).expect(201);
+    await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+      .send({ progress_step_id: stepId }).expect(201);
+    expect(await prisma.task_execution_events.count({ where: { task_id: id, kind: 'RESUMED' } })).toBe(2);
+  });
 });

@@ -550,6 +550,45 @@ describe('TasksService', () => {
       }));
       expect(bus.emit).not.toHaveBeenCalled();
     });
+
+    it('refuses a second resume on the same step instead of recording a duplicate RESUMED event', async () => {
+      loadTask([step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        kind: 'RESUMED', note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
+      });
+
+      await expect(service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO }))
+        .rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('resumes after a pause: a PAUSED latest event is not a running step', async () => {
+      loadTask([step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        kind: 'PAUSED', note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
+      });
+
+      const result = await service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO });
+
+      expect(result.started_step_id).toBe(STEP_TWO);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ kind: 'RESUMED', note: `progress_step:${STEP_TWO}` }),
+      }));
+    });
+
+    it('takes a row lock on the task before reading it, so two resumes serialize', async () => {
+      loadTask([], 'READY');
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue(null);
+      prisma.task_progress_steps.create.mockResolvedValue({ id: STEP_ONE });
+
+      await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('update — transaction boundary and event ordering', () => {

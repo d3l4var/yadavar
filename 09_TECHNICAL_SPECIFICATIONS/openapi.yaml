@@ -5701,10 +5701,15 @@ paths:
             default: month
         - name: anchor
           in: query
-          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          description: تاریخ لنگر تقویمی به‌شکل YYYY-MM-DD در منطقهٔ زمانی تقویم؛ timestamp نیز پذیرفته می‌شود. پیش‌فرض اکنون
           schema:
             type: string
-            format: date-time
+        - name: calendar_id
+          in: query
+          description: شناسهٔ تقویم؛ در صورت حذف، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+          schema:
+            type: string
+            format: uuid
         - name: hemisphere
           in: query
           schema:

@@ -436,7 +436,7 @@ export default function CalendarPage() {
               ? fmtLongDate(anchor)
               : summary.data?.label ?? '…'}
         </h2>
-        {calendars.data?.length ? (
+        {aggregateCalendar ? (
           <div className="flex items-center gap-2 text-xs text-ink-500">
             {calendars.data.length > 1 ? (
               <select

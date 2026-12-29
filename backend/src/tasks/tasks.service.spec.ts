@@ -78,13 +78,14 @@ describe('TasksService', () => {
       prisma.tasks.findFirst
         .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'IN_PROGRESS', updated_at: new Date() })
         .mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED' });
-      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'IN_PROGRESS' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await service.complete(USER, TASK, 25);
 
       expect(result.status).toBe('COMPLETED');
-      expect(prisma.tasks.update.mock.calls[0][0].data.actual_duration_minutes).toBe(25);
+      expect(prisma.tasks.updateMany.mock.calls[0][0].data.actual_duration_minutes).toBe(25);
     });
 
     it('infers a duration of at least one minute when the user reports none', async () => {
@@ -98,12 +99,13 @@ describe('TasksService', () => {
           actual_duration_minutes: null,
         })
         .mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED' });
-      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, ...data }));
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'IN_PROGRESS' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
 
       await service.complete(USER, TASK);
 
-      expect(prisma.tasks.update.mock.calls[0][0].data.actual_duration_minutes).toBeGreaterThanOrEqual(7);
+      expect(prisma.tasks.updateMany.mock.calls[0][0].data.actual_duration_minutes).toBeGreaterThanOrEqual(7);
     });
 
     it('404s for a task owned by another user', async () => {
@@ -338,14 +340,21 @@ describe('TasksService', () => {
       calendar.getEntry.mockResolvedValue({ id: 'entry-1', calendar_id: 'cal-1', source_entity_type: 'TASK', source_entity_id: TASK });
       calendar.deleteEntry.mockResolvedValue({ deleted: true });
       prisma.tasks.update.mockResolvedValue({ id: TASK, status: 'READY', scheduled_slot_id: null });
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'SCHEDULED' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await service.unschedule(USER, TASK);
 
       expect(calendar.deleteEntry).toHaveBeenCalledWith(USER, 'entry-1');
       expect(prisma.tasks.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ scheduled_slot_id: null, status: 'READY' }) }),
+        expect.objectContaining({ data: { scheduled_slot_id: null } }),
       );
+      // The status change goes through the shared lifecycle transition.
+      expect(prisma.tasks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: TASK, status: 'SCHEDULED' }),
+        data: expect.objectContaining({ status: 'READY' }),
+      }));
       expect(result.scheduled_slot_id).toBeNull();
     });
 
@@ -380,7 +389,11 @@ describe('TasksService', () => {
         actual_duration_minutes: 0, progress_steps,
         task_progress_steps: progress_steps,
       });
-      prisma.tasks.findMany.mockResolvedValue([]);
+      // transitionLifecycle: ownership filter first, then the row lock, then the
+      // guarded write. The lock returns the row's current status.
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'گزارش', status }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
     };
 
     it('skips completed first steps and proposes the first incomplete real step', async () => {
@@ -426,7 +439,8 @@ describe('TasksService', () => {
         .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps, estimated_duration_minutes: 30 })
         .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'IN_PROGRESS', progress_steps: steps, task_progress_steps: steps });
       prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'گزارش', status: 'READY' }]);
       const result = await service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO });
       expect(result.started_step_id).toBe(STEP_TWO);
       expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -464,7 +478,8 @@ describe('TasksService', () => {
         actual_duration_minutes: 0, progress_steps: [{ id: STEP_ONE, title: 'Open the relevant material and identify the first concrete action.', is_completed: false }],
         task_progress_steps: [],
       });
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'گزارش', status: 'READY' }]);
 
       const result = await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
 
@@ -587,28 +602,72 @@ describe('TasksService', () => {
 
       await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
 
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // One lock before the step read (the service) and one inside the shared
+      // lifecycle transition — both are `SELECT … FOR UPDATE` on the task row.
+      expect(prisma.$queryRaw.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
   });
 
   describe('update — transaction boundary and event ordering', () => {
-    it('runs the field patch and label replacement in one transaction and emits after commit', async () => {
+    it('runs the field patch and label replacement in one transaction', async () => {
       prisma.tasks.findFirst
         .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'INBOX' })
-        .mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED', completed_at: new Date() });
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'READY' });
       prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
-      prisma.tasks.findMany.mockResolvedValue([]);
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'INBOX' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
       const labelId = '44444444-4444-4444-8444-444444444444';
 
-      await service.update(USER, TASK, { status: 'COMPLETED', label_ids: [labelId] });
+      await service.update(USER, TASK, { status: 'READY', label_ids: [labelId] });
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       // The label replacement ran against the transaction, not the plain client.
       expect(labels.replaceMany).toHaveBeenCalledWith(USER, [labelId], 'TASK', TASK, prisma);
-      expect(bus.emit).toHaveBeenCalledTimes(1);
-      expect(bus.emit).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'task.completed',
-        payload: expect.objectContaining({ task_id: TASK, previous_status: 'INBOX', status: 'COMPLETED' }),
+      // INBOX → READY is not an execution transition: no history row, no domain event.
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('records PAUSED when PATCH reopens a task that was running', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'IN_PROGRESS' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'READY' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'IN_PROGRESS' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.update(USER, TASK, { status: 'READY' });
+
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'PAUSED' }),
+      }));
+    });
+
+    it('refuses a status that has its own route on the general PATCH', async () => {
+      for (const status of ['IN_PROGRESS', 'COMPLETED', 'SCHEDULED'] as const) {
+        await expect(service.update(USER, TASK, { status }))
+          .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+      }
+      // Refused before any transaction or write: a field edit cannot start, finish or schedule a task.
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.tasks.update).not.toHaveBeenCalled();
+    });
+
+    it('records BLOCKED when PATCH blocks a task (a state with no dedicated route)', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'READY' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'BLOCKED' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.update(USER, TASK, { status: 'BLOCKED' });
+
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'BLOCKED' }),
       }));
     });
 
@@ -617,7 +676,128 @@ describe('TasksService', () => {
       prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
       labels.replaceMany.mockRejectedValue(new Error('labels exploded'));
 
-      await expect(service.update(USER, TASK, { status: 'COMPLETED', label_ids: [] })).rejects.toThrow('labels exploded');
+      await expect(service.update(USER, TASK, { status: 'READY', label_ids: [] })).rejects.toThrow('labels exploded');
+      expect(bus.emit).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('lifecycle transitions (start / complete / bulk)', () => {
+    it('starts a READY task: guarded write, one STARTED event, one domain event', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'READY' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'IN_PROGRESS' });
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.start(USER, TASK);
+
+      expect(result.status).toBe('IN_PROGRESS');
+      expect(prisma.tasks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: TASK, user_id: USER, status: 'READY' }),
+        data: expect.objectContaining({ status: 'IN_PROGRESS' }),
+      }));
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'STARTED' }),
+      }));
+      expect(bus.emit).toHaveBeenCalledTimes(1);
+      expect(bus.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'task.started',
+        payload: expect.objectContaining({ task_id: TASK, previous_status: 'READY', status: 'IN_PROGRESS' }),
+      }));
+    });
+
+    it('is idempotent: starting an already running task records no second event', async () => {
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'IN_PROGRESS' });
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'IN_PROGRESS' }]);
+
+      const result = await service.start(USER, TASK);
+
+      expect(result.status).toBe('IN_PROGRESS');
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('refuses to start a COMPLETED task instead of silently reopening it', async () => {
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED' });
+      await expect(service.start(USER, TASK)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('completes a task: COMPLETED event with the measured duration, and is idempotent', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'IN_PROGRESS', updated_at: new Date(), actual_duration_minutes: null })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED' });
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'IN_PROGRESS' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.complete(USER, TASK, 25);
+
+      expect(prisma.tasks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: 'COMPLETED', actual_duration_minutes: 25 }),
+      }));
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ kind: 'COMPLETED' }),
+      }));
+      expect(bus.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'task.completed' }));
+
+      // Second call on an already COMPLETED task: no write, no event.
+      prisma.task_execution_events.create.mockClear();
+      prisma.tasks.updateMany.mockClear();
+      bus.emit.mockClear();
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'COMPLETED' }]);
+      await service.complete(USER, TASK, 25);
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('bulk status counts only real changes and records one event per changed task', async () => {
+      const SECOND = '55555555-5555-4555-8555-555555555555';
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }, { id: SECOND }]).mockResolvedValue([]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: TASK, title: 'الف', status: 'INBOX' }])
+        .mockResolvedValueOnce([{ id: SECOND, title: 'ب', status: 'COMPLETED' }]);
+      prisma.tasks.updateMany.mockResolvedValueOnce({ count: 1 });
+
+      const result = await service.bulk(USER, { action: 'status', ids: [TASK, SECOND], status: 'COMPLETED' } as never);
+
+      // The second task was already COMPLETED: not written, not counted, no event.
+      expect(result).toMatchObject({ action: 'status', requested: 2, affected: 1 });
+      expect(prisma.tasks.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledTimes(1);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'COMPLETED' }),
+      }));
+      expect(bus.emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('bulk re-status runs in one transaction with a row lock per task', async () => {
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'INBOX' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.bulk(USER, { action: 'status', ids: [TASK], status: 'READY' } as never);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // INBOX → READY is not an execution transition: no history row.
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+    });
+
+    it('records nothing and emits nothing when the guarded write loses the race', async () => {
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 0 });
+
+      const result = await service.bulk(USER, { action: 'status', ids: [TASK], status: 'IN_PROGRESS' } as never);
+
+      expect(result.affected).toBe(0);
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
       expect(bus.emit).not.toHaveBeenCalled();
     });
   });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { transitionLifecycle } from '../tasks/task-lifecycle';
 import {
   ENGINE_VERSION,
   TIE_BREAK,
@@ -534,17 +535,16 @@ export class RankingService {
 
       // A COMPLETED attempt finishes the task itself: otherwise the task stays
       // READY and can be "started" again, which is exactly what the guard above
-      // is meant to prevent.
+      // is meant to prevent. The status move is the shared lifecycle transition
+      // (guarded write, row lock); the event recorded above is the one this
+      // endpoint was asked for, so the transition does not add a second one.
       if (dto.kind === 'COMPLETED') {
-        await tx.tasks.update({
-          where: { id: taskId },
-          data: {
-            status: 'COMPLETED',
-            completed_at: task.completed_at ?? new Date(),
-            ...(task.actual_duration_minutes == null && dto.minutes != null
+        await transitionLifecycle(tx, userId, [taskId], 'COMPLETED', {
+          recordEvent: false,
+          data: () =>
+            task.actual_duration_minutes == null && dto.minutes != null
               ? { actual_duration_minutes: dto.minutes }
-              : {}),
-          },
+              : {},
         });
       }
       return event;

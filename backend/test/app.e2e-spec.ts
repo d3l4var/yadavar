@@ -381,6 +381,54 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.data.next_actions.every((t: any) => t.context === 'outside')).toBe(true);
     });
 
+    it('returns the next incomplete step and resumes that exact step through the assist API', async () => {
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'گزارش با گام‌ها' }).expect(201);
+      const id = created.body.data.id;
+      const first = await request(http).post(`/api/v1/tasks/${id}/progress-steps`).set(auth()).send({ title: 'جمع‌آوری منابع' }).expect(201);
+      const second = await request(http).post(`/api/v1/tasks/${id}/progress-steps`).set(auth()).send({ title: 'نوشتن پیش‌نویس' }).expect(201);
+      await request(http).patch(`/api/v1/tasks/${id}/progress-steps/${first.body.data.id}`).set(auth()).send({ is_completed: true }).expect(200);
+
+      const assist = await request(http).get(`/api/v1/tasks/${id}/start-assist`).set(auth()).expect(200);
+      expect(assist.body.data.action).toMatchObject({
+        kind: 'progress_step', source: 'existing_step', progress_step_id: second.body.data.id,
+        title: 'نوشتن پیش‌نویس', requires_confirmation: false,
+      });
+
+      const started = await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+        .send({ progress_step_id: second.body.data.id }).expect(201);
+      expect(started.body.data.task.status).toBe('IN_PROGRESS');
+      expect(started.body.data.started_step_id).toBe(second.body.data.id);
+
+      const continued = await request(http).get(`/api/v1/tasks/${id}/continue-assist`).set(auth()).expect(200);
+      expect(continued.body.data.last_completed_step).toBe('جمع‌آوری منابع');
+      expect(continued.body.data.next_action.progress_step_id).toBe(second.body.data.id);
+
+      await request(http).patch(`/api/v1/tasks/${id}/progress-steps/${second.body.data.id}`).set(auth()).send({ is_completed: true }).expect(200);
+      const complete = await request(http).get(`/api/v1/tasks/${id}/continue-assist`).set(auth()).expect(200);
+      expect(complete.body.data.state).toBe('all_complete');
+      expect(complete.body.data.next_action).toBeNull();
+    });
+
+    it('requires explicit confirmation before a suggested micro-start becomes task data', async () => {
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'وظیفه بدون گام' }).expect(201);
+      const id = created.body.data.id;
+      const assist = await request(http).get(`/api/v1/tasks/${id}/start-assist`).set(auth()).expect(200);
+      expect(assist.body.data.action).toMatchObject({
+        kind: 'micro_start', source: 'suggested_micro_start', requires_confirmation: true,
+      });
+
+      await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth()).send({}).expect(400);
+      const unchanged = await request(http).get(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+      expect(unchanged.body.data.status).toBe('INBOX');
+      expect(unchanged.body.data.progress_steps).toHaveLength(0);
+
+      const accepted = await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+        .send({ confirm_micro_start: true }).expect(201);
+      expect(accepted.body.data.task.status).toBe('IN_PROGRESS');
+      expect(accepted.body.data.task.progress_steps).toHaveLength(1);
+      expect(accepted.body.data.task.progress_steps[0].title).toBe(assist.body.data.action.title);
+    });
+
     it('breaks a task down manually and proposes steps without AI', async () => {
       const t = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'گزارش بزرگ', estimated_duration_minutes: 120 }).expect(201);
       const manual = await request(http)

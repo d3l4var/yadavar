@@ -81,9 +81,18 @@ export const BreakdownSchema = z.object({
 
 export const ProgressStepCreateSchema = z.object({ title: z.string().trim().min(1).max(500) });
 export const ProgressStepUpdateSchema = z.object({ is_completed: z.boolean() });
+export const AssistStartSchema = z.object({
+  progress_step_id: z.string().uuid().optional(),
+  confirm_micro_start: z.boolean().optional(),
+}).refine((value) => Boolean(value.progress_step_id) !== Boolean(value.confirm_micro_start), {
+  message: 'Choose one suggested progress step or explicitly confirm the micro-start',
+});
 
 /** A task row as `hydrate` receives it: with its progress steps included. */
 type TaskWithSteps = Prisma.tasksGetPayload<{ include: { task_progress_steps: true } }>;
+
+/** Whatever client a write runs against: an interactive transaction or the plain client. */
+type QueryClient = Prisma.TransactionClient | PrismaService;
 
 @Injectable()
 export class TasksService {
@@ -218,8 +227,21 @@ export class TasksService {
     return this.get(userId, task.id);
   }
 
-  async update(userId: string, id: string, dto: z.infer<typeof TaskUpdateSchema>) {
-    const current = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+  /**
+   * The transactional core of a task update: read the current row, apply the
+   * patch, recompute ranking/readiness, re-file the block, replace labels —
+   * all against one `client`, so callers choose the transaction boundary.
+   * Nothing observable happens here: no events, no re-read, no HTTP-shaped
+   * response. Returns the minimal state the caller needs to publish the
+   * domain event *after* the transaction commits.
+   */
+  private async applyTaskUpdate(
+    client: QueryClient,
+    userId: string,
+    id: string,
+    dto: z.infer<typeof TaskUpdateSchema>,
+  ): Promise<{ previous_status: string; title: string; event: 'task.completed' | 'task.started' | null }> {
+    const current = await client.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!current) throw AppError.notFound('Task', id);
 
     const status = dto.status ?? current.status;
@@ -246,7 +268,7 @@ export class TasksService {
             await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date })
           : undefined;
 
-    await this.prisma.tasks.update({
+    await client.tasks.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
@@ -279,19 +301,36 @@ export class TasksService {
         }),
       },
     });
-    await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id);
+    // Labels replace inside the same transaction: the delete + create pair must
+    // never survive a rolled-back task update (and vice versa).
+    await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id, client as Prisma.TransactionClient);
     // Only real transitions are worth telling anyone about: re-saving a task that
-    // is already COMPLETED must not re-fire the event.
-    if (dto.status !== undefined && dto.status !== current.status) {
-      const event = dto.status === 'COMPLETED' ? 'task.completed' : dto.status === 'IN_PROGRESS' ? 'task.started' : null;
-      if (event) {
-        this.bus.emit({
-          type: event,
-          userId,
-          payload: { task_id: id, title: dto.title ?? current.title, previous_status: current.status, status: dto.status },
-          timestamp: new Date(),
-        });
-      }
+    // is already COMPLETED must not re-fire the event. Emitting is left to the
+    // caller, which runs after the transaction commits.
+    const event =
+      dto.status !== undefined && dto.status !== current.status
+        ? dto.status === 'COMPLETED'
+          ? 'task.completed'
+          : dto.status === 'IN_PROGRESS'
+            ? 'task.started'
+            : null
+        : null;
+    return { previous_status: current.status, title: dto.title ?? current.title, event };
+  }
+
+  async update(userId: string, id: string, dto: z.infer<typeof TaskUpdateSchema>) {
+    const { previous_status, title, event } = await this.prisma.$transaction((tx) =>
+      this.applyTaskUpdate(tx, userId, id, dto),
+    );
+    // The event publishes only after the transaction committed: a subscriber
+    // must never react to a transition that can still roll back.
+    if (event) {
+      this.bus.emit({
+        type: event,
+        userId,
+        payload: { task_id: id, title, previous_status, status: event === 'task.completed' ? 'COMPLETED' : 'IN_PROGRESS' },
+        timestamp: new Date(),
+      });
     }
     return this.get(userId, id);
   }
@@ -510,30 +549,218 @@ export class TasksService {
   }
 
   // ---------- Initiation assist (F08) ----------
+  /**
+   * One canonical resolver is shared by start and continue assist. A real
+   * progress step always wins; generated micro-start copy is explicitly marked
+   * as a proposal and is never persisted until the user confirms it.
+   */
+  private resolveAssistAction(steps: Array<{ id: string; title: string; is_completed: boolean }>, estimatedDurationMinutes: number | null) {
+    const next = steps.find((step) => !step.is_completed);
+    if (next) {
+      return {
+        state: 'ready' as const,
+        action: {
+          kind: 'progress_step' as const,
+          source: 'existing_step' as const,
+          progress_step_id: next.id,
+          title: next.title,
+          estimated_minutes: Math.min(10, estimatedDurationMinutes ?? 10),
+          requires_confirmation: false,
+        },
+      };
+    }
+    if (steps.length > 0) return { state: 'all_complete' as const, action: null };
+    return {
+      state: 'ready' as const,
+      action: {
+        kind: 'micro_start' as const,
+        source: 'suggested_micro_start' as const,
+        progress_step_id: null,
+        title: 'Open the relevant material and identify the first concrete action.',
+        estimated_minutes: 5,
+        requires_confirmation: true,
+      },
+    };
+  }
+
   async startAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
-    const firstStep = task.progress_steps?.[0]?.title;
     return {
       task_id: task.id,
-      first_step: firstStep ?? `فقط شروع کن: ${task.title} را باز کن و ۵ دقیقه روی آن بمان`,
-      smaller_version: `نسخه کوچک‌تر: فقط اولین بخش «${task.title}» را انجام بده`,
-      estimated_first_step_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+      ...this.resolveAssistAction(task.progress_steps ?? [], task.estimated_duration_minutes),
     };
   }
 
   async continueAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
     const steps = task.progress_steps ?? [];
-    const lastCompleted = [...steps].reverse().find((s) => s.is_completed);
-    const next = steps.find((s) => !s.is_completed);
+    const lastCompleted = [...steps].reverse().find((step) => step.is_completed);
+    const resolved = this.resolveAssistAction(steps, task.estimated_duration_minutes);
+    const latestStart = await this.prisma.task_execution_events.findFirst({
+      where: { task_id: id, user_id: userId, kind: { in: ['STARTED', 'RESUMED'] } },
+      orderBy: { occurred_at: 'desc' },
+    });
+    const activeStepId = typeof latestStart?.note === 'string' && latestStart.note.startsWith('progress_step:')
+      ? latestStart.note.slice('progress_step:'.length)
+      : null;
+    const activeStep = activeStepId ? steps.find((step) => step.id === activeStepId && !step.is_completed) : null;
     const remaining = task.estimated_duration_minutes
       ? Math.max(5, task.estimated_duration_minutes - (task.actual_duration_minutes ?? 0))
       : null;
     return {
       task_id: task.id,
+      state: resolved.state,
       last_completed_step: lastCompleted?.title ?? null,
-      next_step: next?.title ?? `ادامه بده: ${task.title}`,
+      next_action: activeStep
+        ? {
+            kind: 'progress_step' as const,
+            source: 'existing_step' as const,
+            progress_step_id: activeStep.id,
+            title: activeStep.title,
+            estimated_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+            requires_confirmation: false,
+          }
+        : resolved.action,
       estimated_remaining_minutes: remaining,
     };
+  }
+
+  /**
+   * Explicitly accept an assist suggestion and start/resume the task. The
+   * event note records the selected step id so a later Continue Assist can
+   * return to the same incomplete step after an interruption.
+   *
+   * Atomicity: the status transition, the optional micro-start step and the
+   * execution event are three writes that must stand or fall together — a step
+   * without a matching start/resume record is exactly the kind of half-state
+   * that breaks recovery flows. They run in one transaction, in this order:
+   *
+   *   1. guarded status transition (`updateMany` matching the status this
+   *      transaction read) — two concurrent starts cannot both win; the loser
+   *      matches zero rows, throws and rolls back with nothing persisted;
+   *   2. resume guard — the transition above cannot tell IN_PROGRESS from
+   *      IN_PROGRESS, so a resume is guarded by the execution history: a task
+   *      already running on the same step is refused with 409 instead of
+   *      recording a second RESUMED event. A row lock taken first serializes
+   *      two racing resumes so the second one sees the first one's event;
+   *   3. micro-start step creation — `uk_step_number` is the backstop if a
+   *      concurrent transaction slipped past the guard (P2002 → 409);
+   *   4. execution event insert — the failure-injection point the rollback
+   *      test aims at: everything before it must undo.
+   *
+   * `task.started` publishes only after the transaction commits.
+   */
+  async startFromAssist(userId: string, id: string, input: z.infer<typeof AssistStartSchema>) {
+    const { started_step_id, emitted } = await this.prisma.$transaction(async (tx) => {
+      // Serialize assist starts on the same task. The guarded transition below
+      // is a no-op when the task is already IN_PROGRESS, so without this lock
+      // two racing resumes would both read the same history and each record a
+      // RESUMED event. The second transaction waits here and then reads the
+      // first one's committed event.
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.tasks.findFirst({
+        where: { id, user_id: userId, deleted_at: null },
+        include: { task_progress_steps: { orderBy: { step_number: 'asc' } } },
+      });
+      if (!row) throw AppError.notFound('Task', id);
+      if (['BLOCKED', 'COMPLETED', 'CANCELED', 'ARCHIVED'].includes(row.status)) {
+        throw AppError.validation('This task cannot be started until its status is actionable');
+      }
+      const resolved = this.resolveAssistAction(row.task_progress_steps, row.estimated_duration_minutes);
+      if (resolved.state === 'all_complete' || !resolved.action) {
+        throw AppError.validation('All progress steps are already complete');
+      }
+
+      let stepId: string | null = resolved.action.progress_step_id;
+      if (input.progress_step_id) {
+        if (resolved.action.kind !== 'progress_step' || input.progress_step_id !== resolved.action.progress_step_id) {
+          throw AppError.validation('The suggested step changed; reload the task and try again');
+        }
+      } else {
+        if (!input.confirm_micro_start || resolved.action.kind !== 'micro_start') {
+          throw AppError.validation('Confirm the suggested micro-start before saving it');
+        }
+      }
+
+      // A resume is only a resume when the task is not already running on this
+      // step. The state transition cannot tell IN_PROGRESS from IN_PROGRESS,
+      // so the execution history is the guard: PAUSED (or no history at all,
+      // for a task started outside assist) allows the resume, while a
+      // STARTED/RESUMED for the same step means another request already
+      // resumed it.
+      if (row.status === 'IN_PROGRESS') {
+        const latest = await tx.task_execution_events.findFirst({
+          where: { task_id: id },
+          orderBy: { occurred_at: 'desc' },
+        });
+        const note = stepId ? `progress_step:${stepId}` : null;
+        if (latest && (latest.kind === 'STARTED' || latest.kind === 'RESUMED') && (latest.note ?? null) === note) {
+          throw AppError.conflict('This task is already running on this step; reload it and try again');
+        }
+      }
+
+      // Guarded transition first: it is the race the transaction wins or loses.
+      // `completed_at` clears exactly like applyTaskUpdate does for a
+      // non-COMPLETED status transition; ranking/readiness do not depend on
+      // status and stay untouched.
+      const transitioned = await tx.tasks.updateMany({
+        where: { id, user_id: userId, deleted_at: null, status: row.status },
+        data: { status: 'IN_PROGRESS', completed_at: null },
+      });
+      if (transitioned.count === 0) {
+        throw AppError.conflict('The task was just started by another action; reload it and try again');
+      }
+
+      if (!stepId) {
+        const last = await tx.task_progress_steps.findFirst({
+          where: { task_id: id },
+          orderBy: { step_number: 'desc' },
+        });
+        const created = await tx.task_progress_steps.create({
+          data: {
+            task_id: id,
+            step_number: (last?.step_number ?? 0) + 1,
+            title: resolved.action.title,
+          },
+        });
+        stepId = created.id;
+      }
+
+      await tx.task_execution_events.create({
+        data: {
+          task_id: id,
+          user_id: userId,
+          kind: row.status === 'IN_PROGRESS' ? 'RESUMED' : 'STARTED',
+          note: stepId ? `progress_step:${stepId}` : null,
+        },
+      });
+      return {
+        started_step_id: stepId,
+        emitted: {
+          task_id: id,
+          title: row.title,
+          previous_status: row.status,
+        } as const,
+      };
+    }).catch((error) => {
+      // A unique violation here means a concurrent start created the same
+      // micro-start step (both transactions read the same last step number).
+      // Surface it as the same 409 the guarded transition produces instead of
+      // a raw Prisma 500.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw AppError.conflict('The task was just started by another action; reload it and try again');
+      }
+      throw error;
+    });
+
+    if (emitted.previous_status !== 'IN_PROGRESS') {
+      this.bus.emit({
+        type: 'task.started',
+        userId,
+        payload: { task_id: emitted.task_id, title: emitted.title, previous_status: emitted.previous_status, status: 'IN_PROGRESS' },
+        timestamp: new Date(),
+      });
+    }
+    return { task: await this.get(userId, id), started_step_id };
   }
 }

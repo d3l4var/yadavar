@@ -188,6 +188,7 @@ const fa = {
     doneBtn: 'انجام شد',
     readyBtn: 'آماده کن',
     easyStart: 'شروع آسان:',
+    assistMicroStart: 'ماده یا فایل مرتبط را باز کن و اولین اقدام مشخص را پیدا کن.',
     assistSuggestionHint: 'این یک پیشنهاد کوچک است، نه گامی که قبلاً برای این وظیفه ثبت شده باشد.',
     assistStartAction: 'شروع این گام',
     assistResumeAction: 'ادامه از این گام',

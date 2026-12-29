@@ -33,6 +33,25 @@ describe('CalendarService', () => {
 
   afterEach(() => resetPrismaMock(prisma));
 
+  describe('createCalendar timezone validation', () => {
+    it('rejects an invalid IANA timezone before writing a calendar', async () => {
+      await expect(service.createCalendar(USER, { name: 'Invalid zone', timezone: 'Mars/Olympus' }))
+        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.calendars.create).not.toHaveBeenCalled();
+    });
+
+    it('uses a valid explicit timezone when creating a calendar', async () => {
+      prisma.users.findUnique.mockResolvedValue({ timezone: 'Asia/Tehran' } as never);
+      prisma.calendars.create.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' } as never);
+
+      await service.createCalendar(USER, { name: 'Work', timezone: 'Europe/Berlin' });
+
+      expect(prisma.calendars.create).toHaveBeenCalledWith({
+        data: { user_id: USER, name: 'Work', timezone: 'Europe/Berlin', default_view: 'week' },
+      });
+    });
+  });
+
   describe('createEntry', () => {
     it('creates every entry_type the schema allows', async () => {
       prisma.calendars.findFirst.mockResolvedValue({ id: CAL, user_id: USER });

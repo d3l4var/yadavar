@@ -252,55 +252,54 @@ describe('Yadavar API (e2e)', () => {
 
       try {
         await prisma.calendar_entries.create({
-        data: {
-          calendar_id: selectedCalendar.id,
-          entry_type: 'FIXED_COMMITMENT',
-          title: 'DST multi-day block',
-          start_at: new Date('2026-03-28T22:00:00.000Z'),
-          end_at: new Date('2026-03-30T22:00:00.000Z'),
-          all_day: false,
-        },
-      });
-      const goal = await prisma.calendar_entries.create({
-        data: {
-          calendar_id: selectedCalendar.id,
-          entry_type: 'PROTECTED_TIME',
-          title: 'Berlin all-day goal',
-          start_at: new Date('2026-03-28T23:00:00.000Z'),
-          end_at: new Date('2026-03-29T22:00:00.000Z'),
-          all_day: true,
-        },
-      });
-      await prisma.calendar_entries.create({
-        data: {
-          calendar_id: otherCalendar.id,
-          entry_type: 'FIXED_COMMITMENT',
-          title: 'Other calendar entry',
-          start_at: new Date('2026-03-29T09:00:00.000Z'),
-          end_at: new Date('2026-03-29T10:00:00.000Z'),
-          all_day: false,
-        },
-      });
+          data: {
+            calendar_id: selectedCalendar.id,
+            entry_type: 'FIXED_COMMITMENT',
+            title: 'DST multi-day block',
+            start_at: new Date('2026-03-28T22:00:00.000Z'),
+            end_at: new Date('2026-03-30T22:00:00.000Z'),
+            all_day: false,
+          },
+        });
+        const goal = await prisma.calendar_entries.create({
+          data: {
+            calendar_id: selectedCalendar.id,
+            entry_type: 'PROTECTED_TIME',
+            title: 'Berlin all-day goal',
+            start_at: new Date('2026-03-28T23:00:00.000Z'),
+            end_at: new Date('2026-03-29T22:00:00.000Z'),
+            all_day: true,
+          },
+        });
+        await prisma.calendar_entries.create({
+          data: {
+            calendar_id: otherCalendar.id,
+            entry_type: 'FIXED_COMMITMENT',
+            title: 'Other calendar entry',
+            start_at: new Date('2026-03-29T09:00:00.000Z'),
+            end_at: new Date('2026-03-29T10:00:00.000Z'),
+            all_day: false,
+          },
+        });
 
-      const query = `view=month&anchor=2026-03-29&calendar_id=${selectedCalendar.id}`;
-      const summary = await request(http).get(`/api/v1/calendar/summary?${query}`).set(auth()).expect(200);
-      const goals = await request(http).get(`/api/v1/calendar/goals?${query}`).set(auth()).expect(200);
-      const buckets = new Map(summary.body.data.buckets.map((bucket: any) => [bucket.key, bucket]));
+        const query = `view=month&anchor=2026-03-29&calendar_id=${selectedCalendar.id}`;
+        const summary = await request(http).get(`/api/v1/calendar/summary?${query}`).set(auth()).expect(200);
+        const goals = await request(http).get(`/api/v1/calendar/goals?${query}`).set(auth()).expect(200);
+        const buckets = new Map(summary.body.data.buckets.map((bucket: any) => [bucket.key, bucket]));
 
-      expect(summary.body.data.timezone).toBe('Europe/Berlin');
-      expect(summary.body.data.range).toEqual({
-        start: '2026-02-28T23:00:00.000Z',
-        end: '2026-03-31T22:00:00.000Z',
-      });
-      expect(summary.body.data.totals.entry_count).toBe(2);
-      expect(buckets.get('2026-03-28').busy_minutes).toBe(60);
-      expect(buckets.get('2026-03-29').busy_minutes).toBe(1380);
-      expect(buckets.get('2026-03-30').busy_minutes).toBe(1440);
-      expect(buckets.get('2026-03-29').entry_count).toBe(2);
-      expect(goals.body.data.range).toEqual(summary.body.data.range);
-      expect(goals.body.data.timezone).toBe('Europe/Berlin');
-      expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);
-
+        expect(summary.body.data.timezone).toBe('Europe/Berlin');
+        expect(summary.body.data.range).toEqual({
+          start: '2026-02-28T23:00:00.000Z',
+          end: '2026-03-31T22:00:00.000Z',
+        });
+        expect(summary.body.data.totals.entry_count).toBe(2);
+        expect(buckets.get('2026-03-28').busy_minutes).toBe(60);
+        expect(buckets.get('2026-03-29').busy_minutes).toBe(1380);
+        expect(buckets.get('2026-03-30').busy_minutes).toBe(1440);
+        expect(buckets.get('2026-03-29').entry_count).toBe(2);
+        expect(goals.body.data.range).toEqual(summary.body.data.range);
+        expect(goals.body.data.timezone).toBe('Europe/Berlin');
+        expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);
       } finally {
         await prisma.calendar_entries.deleteMany({ where: { calendar_id: { in: [selectedCalendar.id, otherCalendar.id] } } });
         await prisma.calendars.deleteMany({ where: { id: { in: [selectedCalendar.id, otherCalendar.id] } } });

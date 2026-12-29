@@ -72,26 +72,42 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | A3.3 — SPLIT | کامل — کار راکدِ تقسیم‌نشده به plan چندمرحله‌ای قابل تأیید تبدیل می‌شود |
 | P3.4 صفحهٔ ثبت اپ OAuth | پیاده‌سازی و تست شده — ثبت، نمایش یک‌بارهٔ کلید، حذف با ابطال فوری |
 | P3.3 ویجت ثبت سریع (وب/iOS/تلگرام) | پیاده‌سازی و تست شده — `POST /capture/quick` با توکن سرویس + اسکریپت جاسازی + راهنما |
-| همگام‌سازی دوطرفهٔ Google | برنامه‌ریزی‌شده — پیاده‌سازی نشده |
-| اتصال Provider خارجی و اجرای واقعی BYOK | پیاده‌سازی نشده؛ عمداً خارج از دامنهٔ این مرحله |
+| همگام‌سازی دوطرفهٔ Google | برنامه‌ریزی‌شده — پیاده‌سازی نشده؛ خارج از دامنهٔ v0.36 (تصمیم #123 W13: نامزد فاز بعد) |
+| اتصال Provider خارجی و اجرای واقعی BYOK | پیاده‌سازی و تست شده — `GET/PUT/DELETE /ai/provider` + `GET /ai/provider/models`؛ کلید با AES-GCM ذخیره می‌شود (migration 0023)؛ provider استقرار پیش‌فرض می‌ماند |
 | اپلیکیشن موبایل React Native | وجود ندارد؛ کلاینت اجرایی وب است |
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
 خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۳۴۹ unit، ۲۰۶ e2e روی
-PostgreSQL/Redis واقعی، ۱۶۱ Playwright، smoke با ۱۰۸ بررسی و ۱۵۴ پروب HTTP
-(۵۴ edge + ۵۰ recovery + ۵۰ AX).
+PostgreSQL/Redis واقعی، ۱۶۱ Playwright، smoke با ۱۰۸ بررسی و ۱۷۷ پروب HTTP
+(۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test).
 
 **دروازه‌های انتشار (Release Gate):**
 
 | گیت | وضعیت |
 |---|---|
-| G1 — امنیت و یکپارچگی داده | self-review تازه (`12_IMPLEMENTATION/SECURITY_REVIEW_2026-12-21.md`): وابستگی‌های production فرانت‌اند صفر و بک‌اند ۴ high (زنجیرهٔ prisma 6، نیازمند ارتقای major)؛ ۸ warning لینت پاک شد؛ **بازبینی مستقل بیرونی هنوز انجام نشده** |
+| G1 — امنیت و یکپارچگی داده | self-review (`12_IMPLEMENTATION/SECURITY_REVIEW_2026-12-21.md`) + گذر HTTP pen-test (`scripts/probe-pentest.mjs`، ۲۳/۲۳) + ISA: `npm audit --omit=dev` صفر (Prisma 7 + overrides)؛ **بازبینی مستقل بیرونی هنوز انجام نشده** |
 | G2 — Autonomy قابل اعتماد | سبز (هیچ تغییر دارای تداخل بدون تأیید اعمال نمی‌شود) |
 | G3 — پوشش پذیرش | سبز (UJ02، UJ03، UJ05 در Playwright) |
 | G4 — قابلیت بازگشت | سبز — تمرین واقعی پشتیبان‌گیری/بازیابی (`scripts/backup-drill.sh`) و اجرای دوبارهٔ `deploy/install.sh` |
 
 **آمادگی انتشار:** پروژه برای توسعه و ارزیابی فنی فعال است. پیش از Production
-باید بازبینی امنیتی مستقل (G1) و آزمون سازگاری ICS با Google/Apple انجام شود.
+باید بازبینی امنیتی مستقل (G1) انجام شود؛ سازگاری ICS با parser واقعی (ical.js) در
+تست‌ها پوشش دارد (#147) و تطبیق با Google/Apple واقعی بخشی از همان G1 است.
+
+### قابلیت‌های پیاده‌شده و خاموش در این استقرار (تصمیم دامنه — #123 W18)
+
+این قابلیت‌ها کد، تست و مسیر API دارند ولی در استقرار فعلی ردیفی ندارند (جدول‌های
+صفرردیف در `scripts/data-census.mjs`). وضعیت: «آماده، نیازمند فعال‌سازی/تنظیم» — نه
+حذف و نه ادعای استفاده:
+
+| قابلیت | جدول‌های صفرردیف | شاهد کارکرد | وضعیت |
+|---|---|---|---|
+| OAuth 2.0 (Authorization Code) | `oauth_clients`، `oauth_tokens` | `probe-live-integrations` ۱۵/۱۵ | آماده؛ نیازمند ثبت اپ توسط کاربر |
+| وب‌هوک خروجی | `webhook_subscriptions`، `webhook_deliveries` | e2e وب‌هوک + SSRF guard | آماده؛ نیازمند اشتراک |
+| Discovery (منابع بیرونی) | `discovery_ingestion_logs` | ۱۲ منبع تعریف‌شده، `probe-p31` | آماده؛ نیازمند تنظیم منابع |
+| پروژه‌ها و وابستگی‌ها | `projects`، `task_dependencies` | مدل و API | آماده؛ استفادهٔ محصولی ندارد |
+| زمان‌بندی و تکرار | `schedules`، `recurring_task_instances` | `recurrence_patterns` ۱۱۲ ردیف فعال | تکرار فعال است؛ `schedules` بلااستفاده |
+| سلامت provider | `ai_provider_health` | `probe-llm-health` | آماده؛ جدولش هنوز نوشته نمی‌شود |
 
 ## معماری و فناوری
 

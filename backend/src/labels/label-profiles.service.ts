@@ -352,10 +352,22 @@ export class LabelProfilesService {
       });
     }
 
-    const profile = await this.prisma.label_profiles.update({
-      where: { label_id: label.id },
+    // Compare-and-swap on the exact snapshot read above. If another request
+    // changed the profile after our read, do not overwrite its fields with a
+    // stale merged object; ask the client to reload and retry against fresh data.
+    const transition = await this.prisma.label_profiles.updateMany({
+      where: {
+        label_id: label.id,
+        template_key: key,
+        preferences: { equals: current.preferences as Prisma.InputJsonValue },
+      },
       data: { preferences: parsed.data as Prisma.InputJsonValue, schema_version: 1 },
     });
+    if (transition.count !== 1) {
+      throw new AppError('CONFLICT_STATUS', 'Label profile changed; reload before saving again', 409);
+    }
+    const profile = await this.prisma.label_profiles.findUnique({ where: { label_id: label.id } });
+    if (!profile || profile.template_key !== key) throw AppError.notFound('Label profile', labelId);
     return { label_id: label.id, template_key: key, schema_version: profile.schema_version, preferences: profile.preferences, updated_at: profile.updated_at };
   }
 }

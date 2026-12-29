@@ -2,7 +2,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { CryptoModule } from './common/crypto/crypto.module';
@@ -20,6 +20,7 @@ import { RelationsModule } from './relations/relations.module';
 import { PlanningModule } from './planning/planning.module';
 import { scaled } from './common/http/throttle';
 import { RedisThrottlerStorage } from './common/http/redis-throttler.storage';
+import { RetryAfterThrottlerGuard } from './common/http/retry-after-throttler.guard';
 import { RedisService } from './common/redis/redis.service';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CaptureModule } from './capture/capture.module';
@@ -103,7 +104,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: RetryAfterThrottlerGuard },
   ],
 })
 export class AppModule implements NestModule {

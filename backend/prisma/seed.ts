@@ -48,8 +48,15 @@ async function main() {
     update: {
       password_hash,
       status: 'ACTIVE',
-      // The demo account always boots in Persian with automatic theming.
-      preferences: { language: 'fa', theme_mode: 'auto', season_mode: 'auto', notifications_enabled: true },
+      // The demo account always boots in Persian with automatic theming, and it
+      // is a showcase account, not a new user: skip the v0.37 onboarding card.
+      preferences: {
+        language: 'fa',
+        theme_mode: 'auto',
+        season_mode: 'auto',
+        notifications_enabled: true,
+        onboarding: { done: true, problem: 'skipped' },
+      },
     },
     create: {
       email: DEMO_EMAIL,
@@ -57,7 +64,14 @@ async function main() {
       display_name: 'کاربر نمونه',
       timezone: 'Asia/Tehran',
       locale: 'fa',
-      preferences: { language: 'fa', theme_mode: 'auto', season_mode: 'auto', default_view: 'today', notifications_enabled: true },
+      preferences: {
+        language: 'fa',
+        theme_mode: 'auto',
+        season_mode: 'auto',
+        default_view: 'today',
+        notifications_enabled: true,
+        onboarding: { done: true, problem: 'skipped' },
+      },
     },
   });
 

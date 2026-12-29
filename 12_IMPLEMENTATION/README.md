@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۵۰ unit (۹۱ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۱ Playwright (۴۲ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۵۰ unit (۹۱ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۳ Playwright (۴۳ فایل) + smoke با ۱۰۸ بررسی + ۱۷۷ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۳۵۰/۱۳۵۰ (۹۱ suite) |
 | `npm run test:e2e` | ۲۰۶/۲۰۶ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۱/۱۶۱ (۴۲ فایل) |
+| `npx playwright test` | ۱۶۳/۱۶۳ (۴۳ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -577,6 +577,21 @@ typecheck OK · unit 323/323 · e2e 37/37 · smoke OK
 54 لبه · 44 رتبه‌بندی · 50 بازسازی · 27 AI · concurrency OK
 i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 · drill OK
 ```
+
+---
+
+## v0.37 — onboarding مسئله‌محور + بازسازی روز در شروع (C+D)
+
+کاربر تازه در صفحهٔ امروز کارت «از کجا شروع کنیم؟» را می‌بیند: سه گره (شروع نکردن /
+گم‌شدن زمان / کار عقب‌افتاده) و گزینهٔ رد کردن. هر انتخاب ابزار متناظر را باز می‌کند
+(Quick Capture با رویداد `yadavar:open-capture`، تقویم، فهرست کارها) و در
+`users.preferences.onboarding` ذخیره می‌شود (`PATCH /users/me` موجود؛ بدون مایگریشن).
+حساب دمو در seed با `onboarding.done = true` علامت می‌خورد.
+
+- کد: `frontend/src/components/OnboardingCard.tsx`، `Today.tsx` (رندر)، `Layout.tsx` (شنیدن رویداد)
+- i18n: کلیدهای `onboarding.*` در `fa/en/ar`
+- تست: `frontend/e2e/onboarding.spec.ts` (۲ تست: ذخیرهٔ انتخاب + باز شدن Quick Capture)
+- مرجع: #161، #145 (C+D)، `01_RESEARCH/Competitor_Analysis_Report.md` §۶ و §۹
 
 ---
 

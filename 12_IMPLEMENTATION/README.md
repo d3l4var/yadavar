@@ -8,10 +8,10 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۳ مسیر؛ ۲۰۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۷۷ unit (۹۴ suite) + ۲۱۱ e2e (PostgreSQL/Redis واقعی) + ۱۶۹ Playwright (۴۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۷۷ unit (۹۴ suite) + ۲۱۱ e2e (PostgreSQL/Redis واقعی) + ۱۷۰ Playwright (۴۷ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۳۷۷/۱۳۷۷ (۹۴ suite) |
 | `npm run test:e2e` | ۲۱۱/۲۱۱ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۹/۱۶۹ (۴۶ فایل) |
+| `npx playwright test` | ۱۷۰/۱۷۰ (۴۷ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -396,7 +396,7 @@ i18n 637 کلید × ۳ زبان · openapi ۹۱ مسیر مستند · Playwrig
 | C — الگوی رفتاری | تاریخچه فقط یک عدد کلی بود | `GET /planning/patterns` توزیع تکمیل در ۸ سطل سه‌ساعته و ۷ روز، در منطقهٔ زمانی کاربر، و میانهٔ تأخیر شروع را برمی‌گرداند |
 
 قاعده‌ای که در هر سه برش رعایت شد: **بدون دادهٔ کافی، عدد ساخته نمی‌شود.**
-`state: not_enough_history` صریح است و ضریب ۱ برمی‌گردد.
+`state: not_enough_history` صریح است و ضریب ۱ برمی‌گرداند.
 
 ### رابط کاربری
 
@@ -490,7 +490,7 @@ consent → canProcess() → خواندن متن از notes_ai_processable → p
 | `GET/DELETE /notes/:id/analysis` | خواندن و پاک‌سازی کامل (حق فراموشی) |
 
 دلیل‌های رد: `NO_CONSENT`، `NOTE_PRIVATE`، `NOTE_OPT_OUT`، `NOTE_ARCHIVED`.
-یادداشت کاربر دیگر ۴۰۴ است، نه پاسخ سیاستی — پاسخ نباید وجود شناسه را لو بدهد.
+یادداشت کاربر دیگر ۴۰۴ است، نه پاسخ سیتی — پاسخ نباید وجود شناسه را لو بدهد.
 
 **provider پیش‌فرض محلی و قطعی است** (`local-extractive`): خلاصهٔ استخراجی از
 جمله‌های خودِ متن، برچسب از موضوع‌های موجود، پیشنهاد اقدام از جمله‌های امری. هیچ
@@ -688,11 +688,9 @@ heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. �
 
 هیچ ادعای قابلیت جدیدی در این بخش نیست؛ ردیف‌ها فقط برنامه‌اند.
 
-## ۱۲. تجمیع تقویم در منطقهٔ زمانی تقویم
+## ۱۲. شروع و بازیابی اقدام (F08)
 
-- `calendars.timezone` مرجع اصلی bucketها و مرزهای بازهٔ ماه/فصل/سال است؛ منطقهٔ زمانی نامعتبر به‌ترتیب با `users.timezone` و سپس `Asia/Tehran` جایگزین می‌شود. پاسخ API مقدار مؤثر و منبع fallback را برمی‌گرداند.
-- درخواست‌های `/calendar/summary` و `/calendar/goals` از یک resolver مشترک استفاده می‌کنند و با `calendar_id` روی یک تقویم مشخص محدود می‌شوند. در نبود شناسه، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
-- `anchor` به‌صورت تاریخ تقویمی `YYYY-MM-DD` در منطقهٔ زمانی تقویم تفسیر می‌شود؛ timestampهای ISO نیز به تاریخ محلی همان تقویم تبدیل می‌شوند.
-- مرز روز بعد جداگانه از IANA timezone حل می‌شود؛ روزهای ۲۳/۲۵ ساعتهٔ DST با افزودن ثابت ۲۴ ساعت محاسبه نمی‌شوند. بازه‌ها نیمه‌باز `[start, end)` هستند.
-- زمان رویدادهای زمان‌دار همچنان instant و ISO timestamp باقی می‌ماند؛ فقط bucket روز محلی آن‌ها تغییر می‌کند. بازه‌های all-day و Goal با مرز نیمه‌شب تقویم باقی می‌مانند و busy minutes تولید نمی‌کنند.
-- تست‌های واحد برای Europe/Berlin، America/Los_Angeles، Asia/Tehran، DST بهاره/پاییزه، سال جلالی و fallback timezone اضافه شده‌اند؛ API e2e هم scope تقویم و برابری بازهٔ summary/goals را با رویداد چندروزه و هدف all-day بررسی می‌کند.
+- `GET /tasks/:id/start-assist` و `GET /tasks/:id/continue-assist` از یک resolver برای نخستین گام تکمیل‌نشده استفاده می‌کنند.
+- اقدام واقعی از نوع `existing_step` است؛ micro-start عمومی با `suggested_micro_start` مشخص می‌شود و فقط پس از انتخاب صریح کاربر ذخیره می‌شود.
+- `POST /tasks/:id/assist/start` وضعیت وظیفه را شروع/ادامه می‌دهد و شناسه گام انتخاب‌شده را در execution history ثبت می‌کند؛ «فعلاً نه» فقط کارت را در همان بازشدن صفحه پنهان می‌کند.
+- اگر همه گام‌ها کامل باشند، API وضعیت `all_complete` می‌دهد و گام ساختگی تازه‌ای پیشنهاد نمی‌کند.

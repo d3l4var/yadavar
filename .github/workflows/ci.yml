@@ -71,7 +71,7 @@ jobs:
         run: node ../scripts/check-openapi-coverage.mjs
 
       - name: Unit tests
-        run: npm test -- --ci --json --outputFile=jest-unit.json
+        run: npm test -- --ci --coverage --json --outputFile=jest-unit.json
 
       - name: E2E tests (real PostgreSQL + Redis)
         run: npm run test:e2e -- --json --outputFile=jest-e2e.json

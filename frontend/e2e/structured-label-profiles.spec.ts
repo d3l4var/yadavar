@@ -112,6 +112,6 @@ test.describe('structured label profiles', () => {
     await expect(disclosure).toBeVisible();
     await disclosure.click();
     await expect(editor.getByRole('button', { name: /ذخیره تغییرات|Save changes/i })).toBeVisible();
-    await expect(editor.getByLabel('مقطع تحصیلی')).toBeVisible();
+    await expect(editor.getByLabel('سطح تحصیلات')).toBeVisible();
   });
 });

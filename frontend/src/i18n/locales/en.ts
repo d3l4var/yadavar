@@ -1161,6 +1161,30 @@ const en = {
     overdueHint: 'Task list',
     skip: 'Not now, I will look around',
   },
+  weekly: {
+    title: 'Week in review',
+    period: '{{from}} to {{to}}',
+    read: 'Read aloud',
+    stop: 'Stop',
+    unavailable: 'The weekly summary is unavailable',
+    unavailableHint: 'Try again in a moment.',
+    chip: {
+      completed: 'Done',
+      created: 'New',
+      overdue: 'Overdue',
+      checkins: 'Check-ins',
+      entries: 'Calendar blocks',
+      energy: 'Energy',
+    },
+    energyLevel: { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High' },
+    narrative: {
+      completed: '{{count}} task(s) finished this week.',
+      bestDay: 'Your best day was {{date}} ({{count}} tasks).',
+      checkins: '{{count}} check-in(s) recorded.',
+      overdue: '{{count}} overdue task(s) are waiting; you do not have to do them all today.',
+      quiet: 'Nothing recorded this week; showing up is enough.',
+    },
+  },
 };
 
 export default en;

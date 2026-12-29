@@ -868,6 +868,57 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+  describe('weekly summary (v0.38)', () => {
+    it('summarises the last seven days and keeps the narrative rule-based', async () => {
+      const me = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: me.body.data.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+
+      const done = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار هفته' }).expect(201);
+      await request(http).post(`/api/v1/tasks/${done.body.data.id}/complete`).set(auth()).send({}).expect(201);
+      await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار عقب‌افتاده هفته', due_date: '2026-01-01T10:00:00.000Z' })
+        .expect(201);
+
+      const res = await request(http).get(`/api/v1/planning/weekly-summary?end=${today}`).set(auth()).expect(200);
+      const data = res.body.data;
+      expect(data.period.to).toBe(today);
+      expect(data.days).toHaveLength(7);
+      expect(data.days[6].date).toBe(today);
+      expect(data.stats.completed).toBeGreaterThanOrEqual(1);
+      expect(data.stats.overdue_open).toBeGreaterThanOrEqual(1);
+      expect(data.stats.created).toBeGreaterThanOrEqual(2);
+      expect(data.stats.best_day.date).toBe(today);
+      expect(data.stats.best_day.completed).toBeGreaterThanOrEqual(1);
+
+      const keys = data.narrative.map((line: any) => line.message_key);
+      expect(keys).toContain('weekly.narrative.completed');
+      expect(keys).toContain('weekly.narrative.overdue');
+      const completedLine = data.narrative.find((line: any) => line.message_key === 'weekly.narrative.completed');
+      expect(completedLine.params.count).toBe(data.stats.completed);
+    });
+
+    it('returns the quiet narrative for an account with no activity and rejects a bad end date', async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `e2e-weekly-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Weekly12345!' })
+        .expect(201);
+      const otherAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+      const res = await request(http).get('/api/v1/planning/weekly-summary').set(otherAuth).expect(200);
+      expect(res.body.data.stats.completed).toBe(0);
+      expect(res.body.data.narrative).toEqual([{ message_key: 'weekly.narrative.quiet', params: {} }]);
+
+      const bad = await request(http).get('/api/v1/planning/weekly-summary?end=2026-02-31').set(auth()).expect(400);
+      expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
   describe('PS1 model registry (AI gate + resolution + ledger)', () => {
     it('reports the model the registry would pick, not a hardcoded name', async () => {
       const res = await request(http).get('/api/v1/ai/settings').set(auth()).expect(200);

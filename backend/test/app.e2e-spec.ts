@@ -285,7 +285,9 @@ describe('Yadavar API (e2e)', () => {
         const query = `view=month&anchor=2026-03-29&calendar_id=${selectedCalendar.id}`;
         const summary = await request(http).get(`/api/v1/calendar/summary?${query}`).set(auth()).expect(200);
         const goals = await request(http).get(`/api/v1/calendar/goals?${query}`).set(auth()).expect(200);
-        const buckets = new Map(summary.body.data.buckets.map((bucket: any) => [bucket.key, bucket]));
+        const buckets = new Map<string, { busy_minutes: number; entry_count: number }>(
+          summary.body.data.buckets.map((bucket: { key: string; busy_minutes: number; entry_count: number }) => [bucket.key, bucket] as const),
+        );
 
         expect(summary.body.data.timezone).toBe('Europe/Berlin');
         expect(summary.body.data.range).toEqual({

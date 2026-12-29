@@ -20,8 +20,8 @@ export interface SummaryBucket {
  * instants are UTC midnights, which in Tehran read «03:30–03:30». It says
  * «تمام روز» instead of printing a time nobody has.
  */
-export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string) =>
-  range.all_day ? allDayLabel : timeRange(range.start, range.end);
+export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string, timeZone?: string) =>
+  range.all_day ? allDayLabel : timeRange(range.start, range.end, timeZone);
 
 /**
  * Consistent time display in every view: "10:00–11:00".
@@ -104,6 +104,10 @@ export function MonthView({
   // colour as a ring — the same language as the week grid's all-day ring, so
   // the commitment reads through both horizons without learning new shapes.
   const rings = goalDayColors(goals);
+  const todayParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: summary.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const todayKey = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`;
 
   return (
     <div className="space-y-3">
@@ -119,7 +123,7 @@ export function MonthView({
           ))}
           {buckets.map((bucket) => {
             const intensity = bucket.busy_minutes / max;
-            const today = bucket.key === new Date().toISOString().slice(0, 10);
+            const today = bucket.key === todayKey;
             const ring = rings.get(bucket.key);
             return (
               <button
@@ -161,7 +165,7 @@ export function MonthView({
                   <span className="w-full space-y-0.5 text-[10px] leading-tight text-ink-500">
                     {(bucket.ranges ?? []).slice(0, 2).map((range) => (
                       <span key={range.start} className="block truncate" dir="ltr">
-                        {rangeText(range, t('calendarViews.allDay'))}
+                        {rangeText(range, t('calendarViews.allDay'), summary.timezone)}
                       </span>
                     ))}
                     {bucket.entry_count > 2 && <span className="block text-ink-400">+{bucket.entry_count - 2}</span>}

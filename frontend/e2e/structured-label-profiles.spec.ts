@@ -17,6 +17,7 @@ test.describe('structured label profiles', () => {
   const stamp = Date.now();
   let session: Session;
   let learningLabelId = '';
+  let exerciseLabelId = '';
 
   test.beforeAll(async ({ request }) => {
     test.setTimeout(180_000);
@@ -39,6 +40,7 @@ test.describe('structured label profiles', () => {
       const payload = (await response.json()).data;
       expect(payload.label.template_key).toBe(key);
       if (key === 'learning') learningLabelId = payload.label.id;
+      if (key === 'exercise') exerciseLabelId = payload.label.id;
     }
   });
 
@@ -115,4 +117,28 @@ test.describe('structured label profiles', () => {
     await expect(editor.getByRole('button', { name: /ذخیره تغییرات|Save changes/i })).toBeVisible();
     await expect(editor.getByLabel('سطح تحصیلات')).toBeVisible();
   });
+  test('unsaved profile edits never carry across selected labels', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/labels');
+
+    const learningCard = page.getByTestId(`label-card-${learningLabelId}`);
+    await expect(learningCard).toBeVisible();
+    await learningCard.click();
+
+    const learningEditor = page.getByTestId('structured-label-profile');
+    await expect(learningEditor).toBeVisible();
+    await learningEditor.locator('summary').click();
+    await learningEditor.getByLabel('سطح تحصیلات').fill('draft-only');
+
+    const exerciseCard = page.getByTestId(`label-card-${exerciseLabelId}`);
+    await expect(exerciseCard).toBeVisible();
+    await exerciseCard.click();
+
+    const exerciseEditor = page.getByTestId('structured-label-profile');
+    await expect(exerciseEditor).toBeVisible();
+    await exerciseEditor.locator('summary').click();
+    await expect(exerciseEditor.getByLabel('سطح تجربه')).toBeVisible();
+    await expect(exerciseEditor.getByRole('button', { name: /ذخیره تغییرات|Save changes/i })).toBeDisabled();
+  });
+
 });

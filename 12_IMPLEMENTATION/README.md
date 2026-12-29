@@ -10,8 +10,8 @@
 |---|---|
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۳۴ unit (۹۵ suite) + ۲۲۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| تست | ۱۴۳۴ unit (۹۵ suite) + ۲۲۹ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -108,7 +108,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 # داخل کانتینر
 cd /srv/yadavar/backend
 npm run build && npx jest            # ۱۴۳۴ unit (۹۵ suite)
-npm run test:e2e                     # ۲۲۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run test:e2e                     # ۲۲۹ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -135,12 +135,12 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
 | `npm test` | ۱۴۳۴/۱۴۳۴ (۹۵ suite) |
-| `npm run test:e2e` | ۲۲۳/۲۲۳ (۵ suite) |
+| `npm run test:e2e` | ۲۲۹/۲۲۹ (۶ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۷۴/۱۷۴ (۴۸ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
-| `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
+| `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۳۰ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
@@ -756,3 +756,32 @@ Continue Assist است؛ وضعیتی که بدون رویداد عوض شود،
 را نام می‌برد؛ ویرایش فیلد نباید بتواند وظیفه را شروع، تکمیل یا زمان‌بندی کند.
 `BLOCKED`/`STUCK`/`CANCELED`/`ARCHIVED` مسیر اختصاصی ندارند، پس PATCH می‌تواند آن‌ها را
 بگذارد — ولی از همان گذار چرخهٔ عمر می‌روند و رویدادشان ثبت می‌شود.
+
+## اتمیک‌سازی زمان‌بندی (Schedule / Unschedule) — issue #178
+
+`POST /tasks/:id/schedule` و `DELETE /tasks/:id/schedule` دو موجودیت را با هم
+دست‌کاری می‌کنند — وظیفه و بلوک تقویم — و پیوند میانشان (`tasks.scheduled_slot_id`
+↔ `calendar_entries.source_entity_id`). پیش از این، نوشتن‌ها چند فراخوانی جدا
+بودند: شکست بین ساخت بلوک و نوشتن back-pointer یک بلوک یتیم می‌گذاشت، و شکست بین
+حذف بلوک و پاک‌کردن slot یک `scheduled_slot_id` یتیم.
+
+- **یک تراکنش، یک قفل.** هر دو مسیر ابتدا ردیف وظیفه را `SELECT … FOR UPDATE`
+  می‌قفل می‌کنند و سپس همهٔ نوشتن‌ها — بلوک، back-pointer، حذف بلوک قبلی، slot و
+  گذار وضعیت — روی همان client تراکنش انجام می‌شوند. `CalendarService` برای این کار
+  هستهٔ تراکنشی خود را جدا کرده است: `createEntryWithClient`،
+  `updateEntryWithClient`، `deleteEntryWithClient` (متدهای عمومی همان‌ها را با
+  `this.prisma` صدا می‌زنند و خروجی را hydrate می‌کنند).
+- **قید یگانگی پیوند.** مایگریشن `0029_task_schedule_link_unique` یک ایندکس یکتای
+  جزئی می‌سازد: `uk_calendar_entries_source_entity` روی
+  `(source_entity_type, source_entity_id)` برای ردیف‌های زنده
+  (`deleted_at IS NULL`)؛ بلوک حذف‌نرم‌شده با بلوک زنده رقابت نمی‌کند. همان مایگریشن
+  slotهای یتیم را پاک می‌کند (اندازه‌گیری پیش از نوشتن: ۰ پیوند تکراری، ۰ بلوک یتیم،
+  ۱ وظیفه با slot اشاره‌گر به بلوک حذف‌شده — همان یکی پاک شد).
+- **گزارش دادهٔ قدیمی.** `scripts/audit-schedule-links.mjs` (خواندنی) چهار شمارنده
+  را گزارش می‌کند: `orphan_block`، `orphan_slot`، `duplicate`، `foreign_block`؛ با
+  `--check` در صورت وجود هر مورد خروجی ۱ می‌دهد.
+
+تست‌ها: `backend/test/task-schedule-atomicity.e2e-spec.ts` روی PostgreSQL واقعی —
+تزریق خرابی در نوشتن back-pointer و در آخرین نوشتن unschedule (rollback کامل، بدون
+بلوک یا slot یتیم)، مسابقهٔ دو schedule (یک بلوک زنده)، مسابقهٔ schedule/unschedule
+(وضعیت سازگار)، و رد شدن بلوک دوم با `P2002` از ایندکس یکتا.

@@ -76,6 +76,14 @@
     "collectCoverageFrom": [
       "**/*.(t|j)s"
     ],
+    "coverageThreshold": {
+      "global": {
+        "statements": 55,
+        "branches": 40,
+        "functions": 48,
+        "lines": 55
+      }
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   },

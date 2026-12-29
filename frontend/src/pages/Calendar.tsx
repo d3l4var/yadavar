@@ -42,6 +42,7 @@ import {
   fmtMonthYear,
   fmtTime,
   fmtWeekday,
+  localDateKey,
   sameDay,
   startOfDay,
   startOfWeek,
@@ -62,10 +63,6 @@ type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
  * user chose for the plan. Without a label, the entry type's own colour is used,
  * so an all-day block is never invisible.
  */
-/** YYYY-MM-DD from the *local* parts: `toISOString()` shifts the day in Tehran. */
-const dayKey = (date: Date): string =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-
 /**
  * A block with no label wears one of the five neutral colours, never a bright
  * one: colour means "a label chose this", so an unlabelled block must look
@@ -145,20 +142,20 @@ export default function CalendarPage() {
   // in order, not Gregorian buckets labelled with Persian month names.
   const calendarSystem = intlLocale().startsWith('fa') ? 'persian' : 'gregory';
   const summary = useQuery({
-    queryKey: ['calendar-summary', view, anchor.toISOString().slice(0, 10), calendarSystem],
+    queryKey: ['calendar-summary', view, localDateKey(anchor), calendarSystem],
     queryFn: () =>
       get<CalendarSummary>(
-        `/calendar/summary?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
+        `/calendar/summary?view=${view}&anchor=${localDateKey(anchor)}&calendar=${calendarSystem}`,
       ),
     enabled: isAggregate,
   });
   // هدف — what the period is *for*. The same anchor/calendar system as the
   // summary, so the goal section answers the grid's question, not another one.
   const goals = useQuery({
-    queryKey: ['calendar-goals', view, anchor.toISOString().slice(0, 10), calendarSystem],
+    queryKey: ['calendar-goals', view, localDateKey(anchor), calendarSystem],
     queryFn: () =>
       get<{ view: string; label: string; goals: CalendarGoal[] }>(
-        `/calendar/goals?view=${view}&anchor=${anchor.toISOString().slice(0, 10)}&calendar=${calendarSystem}`,
+        `/calendar/goals?view=${view}&anchor=${localDateKey(anchor)}&calendar=${calendarSystem}`,
       ),
     enabled: isAggregate,
   });
@@ -480,7 +477,7 @@ export default function CalendarPage() {
                     : undefined
                 }
                 aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
-                data-testid={`cal-week-day-${dayKey(day)}`}
+                data-testid={`cal-week-day-${localDateKey(day)}`}
                 data-all-day-color={allDay ?? undefined}
               >
                 <button
@@ -520,7 +517,7 @@ export default function CalendarPage() {
                       : undefined
                   }
                   aria-label={t('calendar.openDay', { date: fmtDate(day.toISOString()), defaultValue: 'نمایش روز {{date}}' })}
-                  data-testid={`cal-open-day-${dayKey(day)}`}
+                  data-testid={`cal-open-day-${localDateKey(day)}`}
                   data-today={isToday ? 'true' : undefined}
                 >
                   <span className="text-xs font-medium">{fmtWeekday(day)}</span>

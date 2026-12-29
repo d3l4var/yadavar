@@ -65,9 +65,9 @@ const SHORT_MONTH = (key: string) => {
  * that instant, so a Persian-year bucket reads «فروردین» instead of being parsed
  * as a Gregorian year/month pair.
  */
-const monthName = (bucket: SummaryBucket, style: 'long' | 'short') =>
+const monthName = (bucket: SummaryBucket, style: 'long' | 'short', timeZone = 'UTC') =>
   bucket.starts_at
-    ? new Intl.DateTimeFormat(intlLocale(), { month: style, timeZone: 'UTC' }).format(new Date(bucket.starts_at))
+    ? new Intl.DateTimeFormat(intlLocale(), { month: style, timeZone }).format(new Date(bucket.starts_at))
     : style === 'long'
       ? MONTH_LABEL(bucket.key)
       : SHORT_MONTH(bucket.key);
@@ -229,7 +229,7 @@ export function SeasonView({
               className="card p-4 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.16})` }}
             >
-              <p className="text-sm font-medium text-ink-800">{monthName(bucket, 'long')}</p>
+              <p className="text-sm font-medium text-ink-800">{monthName(bucket, 'long', summary.timezone)}</p>
               <p className="mt-1 text-xs text-ink-500">
                 {bucket.entry_count} · {durationLabel(bucket.busy_minutes)}
               </p>
@@ -293,11 +293,11 @@ export function YearView({
             <button
               key={bucket.key}
               type="button"
-              onClick={() => onPickMonth(`${bucket.key}-01`)}
+              onClick={() => onPickMonth(bucket.starts_at ?? `${bucket.key}-01`)}
               className="rounded-xl border border-ink-200 p-3 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.3})` }}
             >
-              <p className="text-xs font-medium text-ink-700">{monthName(bucket, 'short')}</p>
+              <p className="text-xs font-medium text-ink-700">{monthName(bucket, 'short', summary.timezone)}</p>
               <p className="mt-1 text-lg font-semibold text-ink-900">{bucket.entry_count}</p>
               <p className="text-[10px] text-ink-500">{durationLabel(bucket.busy_minutes)}</p>
               {bucket.ranges?.[0] && (

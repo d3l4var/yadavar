@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۶۷ unit (۹۳ suite) + ۲۱۰ e2e (PostgreSQL/Redis واقعی) + ۱۷۰ Playwright (۴۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۸۳ unit (۹۳ suite) + ۲۱۵ e2e (PostgreSQL/Redis واقعی) + ۱۷۳ Playwright (۴۷ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۶۷ unit (۹۳ suite)
-npm run test:e2e                     # ۲۱۰ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۳۸۳ unit (۹۳ suite)
+npm run test:e2e                     # ۲۱۵ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۶۷/۱۳۶۷ (۹۳ suite) |
-| `npm run test:e2e` | ۲۱۰/۲۱۰ (۳ suite) |
+| `npm test` | ۱۳۸۳/۱۳۸۳ (۹۳ suite) |
+| `npm run test:e2e` | ۲۱۵/۲۱۵ (۴ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۷۰/۱۷۰ (۴۶ فایل) |
+| `npx playwright test` | ۱۷۳/۱۷۳ (۴۷ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -396,7 +396,7 @@ i18n 637 کلید × ۳ زبان · openapi ۹۱ مسیر مستند · Playwrig
 | C — الگوی رفتاری | تاریخچه فقط یک عدد کلی بود | `GET /planning/patterns` توزیع تکمیل در ۸ سطل سه‌ساعته و ۷ روز، در منطقهٔ زمانی کاربر، و میانهٔ تأخیر شروع را برمی‌گرداند |
 
 قاعده‌ای که در هر سه برش رعایت شد: **بدون دادهٔ کافی، عدد ساخته نمی‌شود.**
-`state: not_enough_history` صریح است و ضریب ۱ برمی‌گردد.
+`state: not_enough_history` صریح است و ضریب ۱ برمی‌گرداند.
 
 ### رابط کاربری
 
@@ -687,3 +687,12 @@ heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. �
 | WC-02…WC-05 | مدل کمپین/تأیید ناشر در خواب‌آور، اتصال مصرف‌کننده در یادآور، بستهٔ آزمون چرخهٔ کمپین، اثبات E2E با کوهورت آزمایشی | KEY-EXEC-001 §1.4 | شرطی — پس از WC-01 |
 
 هیچ ادعای قابلیت جدیدی در این بخش نیست؛ ردیف‌ها فقط برنامه‌اند.
+
+## شروع و بازیابی اقدام (F08)
+
+- `GET /tasks/:id/start-assist` و `GET /tasks/:id/continue-assist` از یک resolver برای نخستین گام تکمیل‌نشده استفاده می‌کنند.
+- اقدام واقعی از نوع `existing_step` است؛ micro-start عمومی با `suggested_micro_start` مشخص می‌شود و فقط پس از انتخاب صریح کاربر ذخیره می‌شود.
+- `POST /tasks/:id/assist/start` وضعیت وظیفه را شروع/ادامه می‌دهد و شناسه گام انتخاب‌شده را در execution history ثبت می‌کند؛ «فعلاً نه» فقط کارت را در همان بازشدن صفحه پنهان می‌کند.
+- اگر همه گام‌ها کامل باشند، API وضعیت `all_complete` می‌دهد و گام ساختگی تازه‌ای پیشنهاد نمی‌کند.
+- سه نوشتنِ شروع کمکی (ساخت گام micro-start، گذار وضعیت، ثبت رویداد اجرا) در یک تراکنش PostgreSQL انجام می‌شود: شکست هرکدام همه را برمی‌گرداند و دو شروع هم‌زمان هرگز دو micro-step یا دو رویداد `STARTED` نمی‌سازد — بازندهٔ مسابقه پاسخ ۴۰۹ می‌گیرد. رویداد دامنهٔ `task.started` فقط پس از commit منتشر می‌شود.
+- مسیر ادامه (RESUMED) هم گارد دارد: تراکنش ابتدا ردیف وظیفه را قفل می‌کند و اگر آخرین رویداد اجرا همان گام در حال اجرا را نشان دهد، درخواست دوم ۴۰۹ می‌گیرد؛ رویداد `PAUSED` (یا نبود سابقه) مسیر ادامه را باز می‌کند.

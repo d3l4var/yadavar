@@ -29,6 +29,11 @@ export class AppError extends Error {
     return new AppError('VALIDATION_ERROR', message, 400, details);
   }
 
+  /** A lost race: another request already did what this one was about to do. */
+  static conflict(message: string, details?: Record<string, unknown>) {
+    return new AppError('CONFLICT', message, 409, details);
+  }
+
   static conflictTime(message: string, details?: Record<string, unknown>) {
     return new AppError('CONFLICT_TIME', message, 409, details);
   }

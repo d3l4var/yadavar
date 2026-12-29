@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { TasksService } from './tasks.service';
 import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
 
@@ -11,6 +12,7 @@ describe('TasksService', () => {
   let labels: { labelsFor: jest.Mock; assignMany: jest.Mock; replaceMany: jest.Mock };
   let calendar: { createEntry: jest.Mock; getEntry: jest.Mock; resolveBlockFor: jest.Mock; updateEntry: jest.Mock; deleteEntry: jest.Mock };
   let ranking: { nextActions: jest.Mock };
+  let bus: { emit: jest.Mock };
 
   const USER = '11111111-1111-1111-1111-111111111111';
   const TASK = '22222222-2222-2222-2222-222222222222';
@@ -24,7 +26,8 @@ describe('TasksService', () => {
     };
     calendar = { createEntry: jest.fn(), getEntry: jest.fn(), resolveBlockFor: jest.fn().mockResolvedValue(null), updateEntry: jest.fn(), deleteEntry: jest.fn() };
     ranking = { nextActions: jest.fn().mockResolvedValue({ next_actions: [], blocked: [] }) };
-    service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never, { emit: jest.fn() } as never);
+    bus = { emit: jest.fn() };
+    service = new TasksService(prisma as never, labels as never, calendar as never, ranking as never, bus as never);
   });
 
   afterEach(() => resetPrismaMock(prisma));
@@ -362,4 +365,261 @@ describe('TasksService', () => {
       );
     });
   });
+
+  describe('start and continue assist (F08)', () => {
+    const STEP_ONE = '33333333-3333-4333-8333-333333333331';
+    const STEP_TWO = '33333333-3333-4333-8333-333333333332';
+    const step = (id: string, title: string, is_completed: boolean) => ({
+      id, task_id: TASK, step_number: id === STEP_TWO ? 2 : 1, title, is_completed,
+      completed_at: is_completed ? new Date() : null,
+    });
+
+    const loadTask = (progress_steps: ReturnType<typeof step>[], status = 'READY') => {
+      prisma.tasks.findFirst.mockResolvedValue({
+        id: TASK, title: 'گزارش', status, estimated_duration_minutes: 30,
+        actual_duration_minutes: 0, progress_steps,
+        task_progress_steps: progress_steps,
+      });
+      prisma.tasks.findMany.mockResolvedValue([]);
+    };
+
+    it('skips completed first steps and proposes the first incomplete real step', async () => {
+      loadTask([step(STEP_ONE, 'جمع‌آوری منابع', true), step(STEP_TWO, 'نوشتن پیش‌نویس', false)]);
+      const result = await service.startAssist(USER, TASK);
+      expect(result.state).toBe('ready');
+      expect(result.action).toMatchObject({
+        kind: 'progress_step', source: 'existing_step', progress_step_id: STEP_TWO,
+        title: 'نوشتن پیش‌نویس', requires_confirmation: false,
+      });
+    });
+
+    it('labels a no-step fallback as a suggested micro-start requiring confirmation', async () => {
+      loadTask([]);
+      const result = await service.startAssist(USER, TASK);
+      expect(result.action).toMatchObject({
+        kind: 'micro_start', source: 'suggested_micro_start', requires_confirmation: true,
+      });
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+    });
+
+    it('returns an explicit all-complete state instead of inventing another step', async () => {
+      loadTask([step(STEP_ONE, 'تمام شد', true)]);
+      const result = await service.continueAssist(USER, TASK);
+      expect(result.state).toBe('all_complete');
+      expect(result.next_action).toBeNull();
+    });
+
+    it('resumes the previously selected incomplete step after interruption', async () => {
+      loadTask([step(STEP_ONE, 'گام قبلی', true), step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
+      });
+      const result = await service.continueAssist(USER, TASK);
+      expect(result.last_completed_step).toBe('گام قبلی');
+      expect(result.next_action).toMatchObject({ progress_step_id: STEP_TWO, title: 'گام جاری' });
+    });
+
+    it('starts from an explicitly selected existing step and records the step in execution history', async () => {
+      const steps = [step(STEP_TWO, 'گام دوم', false)];
+      prisma.tasks.findFirst
+        // 1st: the transaction's row read; 2nd: this.get() re-read after commit.
+        .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps, estimated_duration_minutes: 30 })
+        .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'IN_PROGRESS', progress_steps: steps, task_progress_steps: steps });
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.tasks.findMany.mockResolvedValue([]);
+      const result = await service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO });
+      expect(result.started_step_id).toBe(STEP_TWO);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, user_id: USER, kind: 'STARTED', note: `progress_step:${STEP_TWO}` }),
+      }));
+    });
+
+    it('does not persist or start a generated micro-start unless the user confirms it', async () => {
+      loadTask([]);
+      await expect(service.startFromAssist(USER, TASK, {} as never)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+
+      for (const status of ['BLOCKED', 'COMPLETED', 'CANCELED', 'ARCHIVED']) {
+        prisma.tasks.findFirst.mockReset();
+        loadTask([], status);
+        await expect(service.startFromAssist(USER, TASK, { confirm_micro_start: true }))
+          .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      }
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('creates the micro-start step, transitions the status and records the event in one transaction', async () => {
+      loadTask([]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue(null);
+      prisma.task_progress_steps.create.mockResolvedValue({ id: STEP_ONE });
+      prisma.tasks.findFirst.mockResolvedValueOnce({
+        id: TASK, title: 'گزارش', status: 'READY', estimated_duration_minutes: 30,
+        actual_duration_minutes: 0, progress_steps: [], task_progress_steps: [],
+      });
+      prisma.tasks.findFirst.mockResolvedValue({
+        id: TASK, title: 'گزارش', status: 'IN_PROGRESS', estimated_duration_minutes: 30,
+        actual_duration_minutes: 0, progress_steps: [{ id: STEP_ONE, title: 'Open the relevant material and identify the first concrete action.', is_completed: false }],
+        task_progress_steps: [],
+      });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      const result = await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
+
+      expect(result.started_step_id).toBe(STEP_ONE);
+      // One transaction wraps all three writes.
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      // Guarded transition → step creation → execution event, in that order.
+      const transitionOrder = prisma.tasks.updateMany.mock.invocationCallOrder[0];
+      const stepOrder = prisma.task_progress_steps.create.mock.invocationCallOrder[0];
+      const eventOrder = prisma.task_execution_events.create.mock.invocationCallOrder[0];
+      expect(transitionOrder).toBeLessThan(stepOrder);
+      expect(stepOrder).toBeLessThan(eventOrder);
+      expect(prisma.tasks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: TASK, user_id: USER, status: 'READY' }),
+        data: expect.objectContaining({ status: 'IN_PROGRESS' }),
+      }));
+      // A real transition publishes the domain event once, after commit.
+      expect(bus.emit).toHaveBeenCalledTimes(1);
+      expect(bus.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'task.started',
+        payload: expect.objectContaining({ task_id: TASK, previous_status: 'READY', status: 'IN_PROGRESS' }),
+      }));
+    });
+
+    it('loses the guarded transition race cleanly: conflict, no step, no event', async () => {
+      loadTask([]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.startFromAssist(USER, TASK, { confirm_micro_start: true }))
+        .rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('maps a duplicate micro-start step (P2002) to a conflict instead of a raw 500', async () => {
+      loadTask([]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue(null);
+      prisma.task_progress_steps.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed on task_progress_steps', { code: 'P2002', clientVersion: 'test' }),
+      );
+
+      await expect(service.startFromAssist(USER, TASK, { confirm_micro_start: true }))
+        .rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when a write inside the transaction fails', async () => {
+      loadTask([]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue(null);
+      prisma.task_progress_steps.create.mockResolvedValue({ id: STEP_ONE });
+      prisma.task_execution_events.create.mockRejectedValueOnce(new Error('injected: event insert failed'));
+
+      await expect(service.startFromAssist(USER, TASK, { confirm_micro_start: true }))
+        .rejects.toThrow('injected');
+      // The step creation and status transition were attempted, but the event
+      // failed — with all three writes in one transaction the caller sees the
+      // whole thing roll back (the real-PostgreSQL e2e proves the rows are
+      // gone), and no subscriber is told a start happened.
+      expect(prisma.task_progress_steps.create).toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('resumes an in-progress task as RESUMED without re-firing task.started', async () => {
+      loadTask([], 'IN_PROGRESS');
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue({ id: STEP_ONE, step_number: 1 });
+      prisma.task_progress_steps.create.mockResolvedValue({ id: STEP_ONE });
+      prisma.tasks.findFirst.mockResolvedValue({
+        id: TASK, title: 'گزارش', status: 'IN_PROGRESS', estimated_duration_minutes: 30,
+        actual_duration_minutes: 0, progress_steps: [], task_progress_steps: [],
+      });
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      const result = await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
+
+      expect(result.started_step_id).toBe(STEP_ONE);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ kind: 'RESUMED' }),
+      }));
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second resume on the same step instead of recording a duplicate RESUMED event', async () => {
+      loadTask([step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        kind: 'RESUMED', note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
+      });
+
+      await expect(service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO }))
+        .rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('resumes after a pause: a PAUSED latest event is not a running step', async () => {
+      loadTask([step(STEP_TWO, 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        kind: 'PAUSED', note: `progress_step:${STEP_TWO}`, occurred_at: new Date(),
+      });
+
+      const result = await service.startFromAssist(USER, TASK, { progress_step_id: STEP_TWO });
+
+      expect(result.started_step_id).toBe(STEP_TWO);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ kind: 'RESUMED', note: `progress_step:${STEP_TWO}` }),
+      }));
+    });
+
+    it('takes a row lock on the task before reading it, so two resumes serialize', async () => {
+      loadTask([], 'READY');
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task_progress_steps.findFirst.mockResolvedValue(null);
+      prisma.task_progress_steps.create.mockResolvedValue({ id: STEP_ONE });
+
+      await service.startFromAssist(USER, TASK, { confirm_micro_start: true });
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('update — transaction boundary and event ordering', () => {
+    it('runs the field patch and label replacement in one transaction and emits after commit', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'INBOX' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'COMPLETED', completed_at: new Date() });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
+      prisma.tasks.findMany.mockResolvedValue([]);
+      const labelId = '44444444-4444-4444-8444-444444444444';
+
+      await service.update(USER, TASK, { status: 'COMPLETED', label_ids: [labelId] });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      // The label replacement ran against the transaction, not the plain client.
+      expect(labels.replaceMany).toHaveBeenCalledWith(USER, [labelId], 'TASK', TASK, prisma);
+      expect(bus.emit).toHaveBeenCalledTimes(1);
+      expect(bus.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'task.completed',
+        payload: expect.objectContaining({ task_id: TASK, previous_status: 'INBOX', status: 'COMPLETED' }),
+      }));
+    });
+
+    it('emits no event and keeps no writes observable when the label replacement fails', async () => {
+      prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status: 'INBOX' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
+      labels.replaceMany.mockRejectedValue(new Error('labels exploded'));
+
+      await expect(service.update(USER, TASK, { status: 'COMPLETED', label_ids: [] })).rejects.toThrow('labels exploded');
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+  });
+
 });

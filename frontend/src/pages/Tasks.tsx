@@ -50,6 +50,7 @@ import type {
   BreakdownResult,
   Calendar,
   CalendarEntry,
+  AssistAction,
   ContinueAssist,
   EnergyLevel,
   NextActionsResponse,
@@ -110,6 +111,7 @@ export default function Tasks() {
   // A task is scheduled one of two ways: a due date, or a block with a start and
   // an end. One control switches between them; the server keeps the two apart.
   const [scheduleMode, setScheduleMode] = useState<'due' | 'window'>('due');
+  const [dismissedAssistFor, setDismissedAssistFor] = useState<string | null>(null);
   const [scheduleForm, setScheduleForm] = useState({ calendar_id: '', start_at: '', end_at: '' });
   const [newTask, setNewTask] = useState({
     title: '',
@@ -181,6 +183,7 @@ export default function Tasks() {
   }, [searchParams]);
 
   const openTask = (id: string) => {
+    setDismissedAssistFor(null);
     setSelectedId(id);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -240,6 +243,19 @@ export default function Tasks() {
 
   const start = useMutation({
     mutationFn: (id: string) => post<Task>(`/tasks/${id}/start`, {}),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.startedToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const startFromAssist = useMutation({
+    mutationFn: ({ taskId, action }: { taskId: string; action: AssistAction }) =>
+      post<{ task: Task; started_step_id: string | null }>(`/tasks/${taskId}/assist/start`,
+        action.kind === 'progress_step'
+          ? { progress_step_id: action.progress_step_id }
+          : { confirm_micro_start: true }),
     onSuccess: () => {
       void invalidate();
       notify(t('tasks.startedToast'), 'success');
@@ -906,23 +922,65 @@ export default function Tasks() {
               </div>
             )}
 
-            {(startAssist.data || continueAssist.data) && (
-              <div className="rounded-xl bg-primary-50 p-3 text-xs leading-6 text-primary-900">
+            {(startAssist.data || continueAssist.data) && dismissedAssistFor !== task.id && (
+              <div className="rounded-xl bg-primary-50 p-3 text-xs leading-6 text-primary-900" data-testid="task-assist-card">
                 {startAssist.data && (
                   <>
                     <p className="font-medium">{t('tasks.easyStart')}</p>
-                    <p>{startAssist.data.first_step}</p>
-                    <p className="text-primary-700">
-                      {startAssist.data.smaller_version} · {minutesLabel(startAssist.data.estimated_first_step_minutes)}
-                    </p>
+                    {startAssist.data.state === 'all_complete' ? (
+                      <p>{t('tasks.assistAllComplete')}</p>
+                    ) : startAssist.data.action ? (
+                      <>
+                        <p>{startAssist.data.action.kind === 'micro_start' ? t('tasks.assistMicroStart') : startAssist.data.action.title}</p>
+                        {startAssist.data.action.requires_confirmation && (
+                          <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
+                        )}
+                        <p className="text-primary-700">{minutesLabel(startAssist.data.action.estimated_minutes)}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button
+                            className="btn-primary px-3 py-1.5 text-xs"
+                            onClick={() => startFromAssist.mutate({ taskId: task.id, action: startAssist.data!.action! })}
+                            disabled={startFromAssist.isPending}
+                            type="button"
+                          >
+                            {t('tasks.assistStartAction')}
+                          </button>
+                          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDismissedAssistFor(task.id)} type="button">
+                            {t('tasks.assistNotNow')}
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 )}
                 {continueAssist.data && (
                   <>
                     <p className="font-medium">{t('tasks.whereWereYou')}</p>
                     <p>{t('tasks.lastStep', { step: continueAssist.data.last_completed_step ?? '—' })}</p>
-                    <p>{t('tasks.nextStep', { step: continueAssist.data.next_step })}</p>
-                    <p className="text-primary-700">{t('tasks.remaining', { value: minutesLabel(continueAssist.data.estimated_remaining_minutes) })}</p>
+                    {continueAssist.data.state === 'all_complete' ? (
+                      <p>{t('tasks.assistAllComplete')}</p>
+                    ) : continueAssist.data.next_action ? (
+                      <>
+                        <p>{t('tasks.nextStep', { step: continueAssist.data.next_action.kind === 'micro_start' ? t('tasks.assistMicroStart') : continueAssist.data.next_action.title })}</p>
+                        {continueAssist.data.next_action.requires_confirmation && (
+                          <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
+                        )}
+                        <p className="text-primary-700">{t('tasks.remaining', { value: minutesLabel(continueAssist.data.estimated_remaining_minutes) })}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button
+                            className="btn-primary px-3 py-1.5 text-xs"
+                            onClick={() => startFromAssist.mutate({ taskId: task.id, action: continueAssist.data!.next_action! })}
+                            disabled={startFromAssist.isPending}
+                            type="button"
+                          >
+                            {t('tasks.assistResumeAction')}
+                          </button>
+                          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDismissedAssistFor(task.id)} type="button">
+                            {t('tasks.assistNotNow')}
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 )}
               </div>

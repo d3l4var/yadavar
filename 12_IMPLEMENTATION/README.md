@@ -8,7 +8,7 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۳ مسیر؛ ۲۰۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
 | تست | ۱۳۷۰ unit (۹۳ suite) + ۲۱۲ e2e (PostgreSQL/Redis واقعی) + ۱۷۲ Playwright (۴۷ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |

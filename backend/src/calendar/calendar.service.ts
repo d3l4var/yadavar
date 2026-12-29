@@ -149,8 +149,18 @@ export class CalendarService {
   ) {}
 
   // ---------- Calendars ----------
-  listCalendars(userId: string) {
-    return this.prisma.calendars.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
+  async listCalendars(userId: string) {
+    const [calendars, user] = await Promise.all([
+      this.prisma.calendars.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } }),
+      this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } }),
+    ]);
+    const fallbackTimezone = isValidTimeZone(user?.timezone) ? user.timezone : 'Asia/Tehran';
+    // The client must use the same effective zone that aggregate endpoints use,
+    // even if an old/imported calendar contains an invalid timezone identifier.
+    return calendars.map((calendar) => ({
+      ...calendar,
+      timezone: isValidTimeZone(calendar.timezone) ? calendar.timezone : fallbackTimezone,
+    }));
   }
 
   async createCalendar(userId: string, dto: { name: string; timezone?: string; default_view?: string }) {

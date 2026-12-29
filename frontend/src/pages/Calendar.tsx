@@ -177,7 +177,7 @@ export default function CalendarPage() {
   const aggregateQuery = qs({ view, anchor: anchorDateKey, calendar: calendarSystem, calendar_id: aggregateCalendarId });
   const summary = useQuery({
     queryKey: ['calendar-summary', view, anchorDateKey, calendarSystem, aggregateCalendarId],
-    queryFn: () => get<CalendarSummary>(`/calendar/summary?${aggregateQuery}`),
+    queryFn: () => get<CalendarSummary>(`/calendar/summary${aggregateQuery}`),
     enabled: isAggregate && !!aggregateCalendarId,
   });
   // Goal and grid use one calendar id, timezone and date-only anchor.
@@ -185,7 +185,7 @@ export default function CalendarPage() {
     queryKey: ['calendar-goals', view, anchorDateKey, calendarSystem, aggregateCalendarId],
     queryFn: () =>
       get<{ view: string; label: string; calendar_id: string | null; timezone: string; goals: CalendarGoal[] }>(
-        `/calendar/goals?${aggregateQuery}`,
+        `/calendar/goals${aggregateQuery}`,
       ),
     enabled: isAggregate && !!aggregateCalendarId,
   });
@@ -446,6 +446,7 @@ export default function CalendarPage() {
               <select
                 className="input max-w-[220px] py-1 text-xs"
                 aria-label={t('common.calendar')}
+                data-testid="aggregate-calendar-select"
                 value={aggregateCalendarId ?? ''}
                 onChange={(event) => setSelectedAggregateCalendarId(event.target.value)}
               >
@@ -677,6 +678,7 @@ export default function CalendarPage() {
             <Field label={t('common.calendar')}>
               <select
                 className="input"
+                data-testid="entry-calendar-select"
                 value={form.calendar_id}
                 onChange={(event) => setForm({ ...form, calendar_id: event.target.value })}
               >

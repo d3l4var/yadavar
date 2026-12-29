@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Target } from 'lucide-react';
-import { allDayUtcToDates, addCalendarDays, dateInCalendarZone } from '../../lib/calendar-date';
+import { allDayUtcToDates, addCalendarDays } from '../../lib/calendar-date';
 import { labelColor } from '../../lib/color';
 /**
  * One goal record, as the goals endpoint returns it: an all-day entry — the

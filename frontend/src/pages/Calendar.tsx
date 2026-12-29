@@ -55,6 +55,7 @@ import type { CalendarGoal } from '../components/goals/GoalSection';
 
 type ViewMode = 'week' | 'day' | 'month' | 'season' | 'year';
 
+/** Ask-order: هفته، روز، ماه، فصل، سال — each view owns one icon. */
 /**
  * The border colour a day earns from its all-day entries.
  *

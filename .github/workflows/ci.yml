@@ -73,6 +73,11 @@ jobs:
       - name: Unit tests
         run: npm test -- --ci --coverage --json --outputFile=jest-unit.json
 
+      # Date answers are local dates, so the suite must not assume the runner's
+      # clock zone is UTC (#180). A second run in a non-UTC zone proves it.
+      - name: Unit tests under a non-UTC timezone
+        run: TZ=Asia/Hong_Kong npm test -- --ci
+
       - name: E2E tests (real PostgreSQL + Redis)
         run: npm run test:e2e -- --json --outputFile=jest-e2e.json
 

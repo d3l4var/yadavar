@@ -52,7 +52,7 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | P3.1 Discovery و یکپارچگی | پیاده‌سازی شده؛ SSRF، رتبه‌بندی، صفحه‌بندی و دوام Audit رفع شده‌اند |
 | AI محلی | Provider محلی و پردازش استخراجی با رضایت کاربر |
 | رجیستری مدل و Model Revision (PS1) | در main؛ Resolver نسخهٔ Revision پشت پرچم `AI_REGISTRY_V2_ENABLED` (پیش‌فرض خاموش) |
-| رابط کاربری: کشوی مطالعهٔ بلوک/رویداد، رنگ لیبل، پنج رنگ خنثی، حالت انتخاب گروهی، مدیریت موقعیت مکانی، سال شمسی | پیاده‌سازی و تست شده (۱۶۹ تست Playwright) |
+| رابط کاربری: کشوی مطالعهٔ بلوک/رویداد، رنگ لیبل، پنج رنگ خنثی، حالت انتخاب گروهی، مدیریت موقعیت مکانی، سال شمسی | پیاده‌سازی و تست شده (۱۷۰ تست Playwright) |
 | P3.2 وب‌هوک خروجی | پیاده‌سازی و تست شده — امضای HMAC-SHA256، کلید رمزنگاری‌شده، گارد SSRF، تلاش دوبارهٔ مستند، بخش تنظیمات |
 | P3.3 شفافیت و کنترل هر ماژول | پیاده‌سازی و تست شده — کلید جدا برای هر ماژول، گیت سمت سرور، داشبورد حریم خصوصی |
 | P3.4 OAuth 2.0 (Authorization Code) | پیاده‌سازی و تست شده — ثبت اپ، تأیید، تبادل کد، rotation، اجرای scope روی API |
@@ -77,8 +77,8 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | اپلیکیشن موبایل React Native | وجود ندارد؛ کلاینت اجرایی وب است |
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
-خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۳۶۵ unit، ۲۱۰ e2e روی
-PostgreSQL/Redis واقعی، ۱۶۹ Playwright، smoke با ۱۰۸ بررسی و ۱۹۰ پروب HTTP
+خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۳۶۷ unit، ۲۱۰ e2e روی
+PostgreSQL/Redis واقعی، ۱۷۰ Playwright، smoke با ۱۰۸ بررسی و ۱۹۰ پروب HTTP
 (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector).
 
 **دروازه‌های انتشار (Release Gate):**
@@ -192,14 +192,14 @@ npm run dev
 # Backend — از پوشه backend
 npm run typecheck
 npm run lint          # ESLint نوع‌آگاه؛ باید بدون خروجی باشد
-npm test              # ۱۳۶۵ تست واحد
+npm test              # ۱۳۶۷ تست واحد
 npm run test:e2e      # ۲۱۰ تست یکپارچه روی PostgreSQL و Redis واقعی
 npm run build
 
 # Frontend — از پوشه frontend
 npm run typecheck
 npm run build
-npx playwright test   # ۱۶۹ سفر کاربری + گیت سلامت UI در ۳۷۵px
+npx playwright test   # ۱۷۰ سفر کاربری + گیت سلامت UI در ۳۷۵px
 ~~~
 
 برای Gateهای تکمیلی، اسکریپت‌های Smoke، Edge Case، هم‌زمانی و OpenAPI را مطابق [راهنمای پیاده‌سازی](./12_IMPLEMENTATION/README.md) اجرا کنید.

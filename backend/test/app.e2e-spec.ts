@@ -250,7 +250,8 @@ describe('Yadavar API (e2e)', () => {
         data: { user_id: userId, name: `Los Angeles ${Date.now()}`, timezone: 'America/Los_Angeles' },
       });
 
-      await prisma.calendar_entries.create({
+      try {
+        await prisma.calendar_entries.create({
         data: {
           calendar_id: selectedCalendar.id,
           entry_type: 'FIXED_COMMITMENT',
@@ -262,7 +263,7 @@ describe('Yadavar API (e2e)', () => {
       });
       const goal = await prisma.calendar_entries.create({
         data: {
-          calendar_id: calendarId,
+          calendar_id: selectedCalendar.id,
           entry_type: 'PROTECTED_TIME',
           title: 'Berlin all-day goal',
           start_at: new Date('2026-03-28T23:00:00.000Z'),
@@ -300,8 +301,10 @@ describe('Yadavar API (e2e)', () => {
       expect(goals.body.data.timezone).toBe('Europe/Berlin');
       expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);
 
-      await prisma.calendar_entries.deleteMany({ where: { calendar_id: { in: [selectedCalendar.id, otherCalendar.id] } } });
-      await prisma.calendars.deleteMany({ where: { id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+      } finally {
+        await prisma.calendar_entries.deleteMany({ where: { calendar_id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+        await prisma.calendars.deleteMany({ where: { id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+      }
     });
 
     it('answers a place search with a shape the picker can render', async () => {

@@ -14,9 +14,29 @@ import {
 } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { ConfigService } from '@nestjs/config';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { databaseUrl } from '../src/common/prisma/database-url';
+import { CryptoService } from '../src/common/crypto/crypto.service';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+
+/** Same lookup order as the API: process env first, then backend/.env. */
+function envValue(key: string): string | undefined {
+  if (process.env[key] !== undefined) return process.env[key];
+  const envFile = join(process.cwd(), '.env');
+  if (!existsSync(envFile)) return undefined;
+  const line = readFileSync(envFile, 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith(`${key}=`));
+  return line ? line.slice(key.length + 1).trim().replace(/^["']|["']$/g, '') : undefined;
+}
+
+// The seed writes rows directly (no NotesService), so it must encrypt the
+// PRIVATE note itself — otherwise a freshly seeded database holds one private
+// note in plaintext and the "encrypted at rest" guarantee is false for it.
+const crypto = new CryptoService({ get: (key: string) => envValue(key) } as unknown as ConfigService);
 
 const DEMO_EMAIL = process.env.SEED_EMAIL ?? 'demo@yadavar.app';
 const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? 'Demo12345!';
@@ -246,7 +266,7 @@ async function main() {
       data: {
         user_id: user.id,
         title: 'یادداشت خصوصی',
-        content: 'این یادداشت خصوصی است و نباید در جست‌وجوی متنی ظاهر شود.',
+        content: crypto.encrypt('این یادداشت خصوصی است و نباید در جست‌وجوی متنی ظاهر شود.'),
         template_type: 'TEXT',
         privacy_level: 'PRIVATE',
         ai_analysis_enabled: false,

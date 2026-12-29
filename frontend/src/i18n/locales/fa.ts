@@ -478,6 +478,8 @@ const fa = {
     profileTitle: 'ترجیحات این زمینه',
     profileHint: 'همه موارد اختیاری‌اند. این اطلاعات فقط برای سازمان‌دهی همین زمینه ذخیره می‌شوند.',
     profileSaved: 'ترجیحات ذخیره شد.',
+    multiHint: 'می‌توانی بیش از یک مورد انتخاب کنی.',
+    profileUnsupported: 'نسخه یا نوع این قالب پشتیبانی نمی‌شود. برای جلوگیری از تغییر ناخواسته، ویرایش غیرفعال است.',
     listHint: 'موارد را با ویرگول از هم جدا کن.',
     profileFields: { education_level: 'سطح تحصیلات', field: 'حوزه یادگیری', languages: 'زبان‌ها', interests: 'علاقه‌مندی‌ها', study_formats: 'روش‌های یادگیری', appointment_reminder_style: 'سبک یادآوری قرار', preferred_contact_method: 'روش تماس ترجیحی', preferred_activities: 'فعالیت‌های ترجیحی', experience_level: 'سطح تجربه', equipment: 'تجهیزات', training_formats: 'روش تمرین', cuisines: 'سبک‌های آشپزی', flavor_preferences: 'ترجیحات طعمی', cooking_skill: 'مهارت آشپزی', kitchen_equipment: 'وسایل آشپزخانه', budget_band: 'بازه هزینه' },
     profileOptions: { study_formats: { reading: 'مطالعه', video: 'ویدئو', audio: 'صوت', practice: 'تمرین', group: 'گروهی' }, appointment_reminder_style: { gentle: 'ملایم', standard: 'معمولی', advance: 'از قبل' }, preferred_contact_method: { phone: 'تلفن', message: 'پیام', email: 'ایمیل' }, experience_level: { beginner: 'مبتدی', intermediate: 'متوسط', advanced: 'پیشرفته' }, training_formats: { solo: 'انفرادی', coach: 'مربی', group: 'گروهی', class: 'کلاس', outdoor: 'فضای باز' }, cooking_skill: { beginner: 'مبتدی', intermediate: 'متوسط', advanced: 'پیشرفته' }, budget_band: { low: 'کم', medium: 'متوسط', high: 'زیاد' } },

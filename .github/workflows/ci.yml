@@ -267,6 +267,9 @@ jobs:
       - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs
 
+      - name: Multi-day label probes (spread, overlap, label edit)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-multiday-labels.mjs
+
       # #57 item 5 — the HTTP penetration pass: rate limit + Retry-After, token
       # tampering, oversized body/upload, traversal filename, cross-user delete,
       # security headers, CORS, error envelopes. Runs last: its burst spends the

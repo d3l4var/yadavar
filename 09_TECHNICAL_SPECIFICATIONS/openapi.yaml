@@ -6990,6 +6990,7 @@ components:
                 - FORBIDDEN
                 - NOT_FOUND
                 - VALIDATION_ERROR
+                - CONFLICT
                 - CONFLICT_TIME
                 - CONFLICT_STATUS
                 - PRIVACY_VIOLATION

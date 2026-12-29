@@ -140,10 +140,14 @@ export default function Tasks() {
     queryFn: () => get<Task>(`/tasks/${selectedId}`),
     enabled: !!selectedId,
   });
+  const ASSIST_INELIGIBLE = ['IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELED', 'ARCHIVED'];
   const startAssist = useQuery({
     queryKey: ['start-assist', selectedId],
     queryFn: () => get<StartAssist>(`/tasks/${selectedId}/start-assist`),
-    enabled: !!selectedId && detail.data?.status !== 'IN_PROGRESS' && detail.data?.status !== 'COMPLETED',
+    // A task that is BLOCKED, CANCELED or ARCHIVED cannot be started (the API
+    // answers 400), so the card must not offer the action. Waiting for the
+    // detail also stops the query from firing before the status is known.
+    enabled: !!selectedId && !!detail.data && !ASSIST_INELIGIBLE.includes(detail.data.status),
   });
   const continueAssist = useQuery({
     queryKey: ['continue-assist', selectedId],

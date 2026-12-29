@@ -188,6 +188,7 @@ const en = {
     doneBtn: 'Done',
     readyBtn: 'Mark ready',
     easyStart: 'Easy start:',
+    assistMicroStart: 'Open the relevant material and identify the first concrete action.',
     assistSuggestionHint: 'This is a suggested micro-start, not a step already recorded for this task.',
     assistStartAction: 'Start this step',
     assistResumeAction: 'Resume this step',

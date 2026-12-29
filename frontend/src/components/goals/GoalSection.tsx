@@ -50,6 +50,10 @@ export const goalDayColors = (goals: CalendarGoal[], timeZone = 'UTC'): Map<stri
 export function GoalCard({ goal, timeZone = 'UTC' }: { goal: CalendarGoal; timeZone?: string }) {
   const { t } = useTranslation();
   const color = goalColor(goal);
+  const { startDate, endDate } = allDayUtcToDates(goal.start_at, goal.end_at, timeZone);
+  const formatDateKey = (key: string) => new Intl.DateTimeFormat(undefined, {
+    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
+  }).format(new Date(`${key}T00:00:00Z`));
   const percent =
     goal.tasks && goal.tasks.total > 0 ? Math.round((goal.tasks.completed / goal.tasks.total) * 100) : null;
   return (

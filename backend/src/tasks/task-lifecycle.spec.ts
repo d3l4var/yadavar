@@ -82,9 +82,10 @@ describe('executionEventFor — the mapping', () => {
 });
 
 describe('assertPatchableStatus', () => {
-  it('allows reopening (INBOX, READY) and refuses every lifecycle status', () => {
+  it('allows reopening and the route-less states, and refuses the ones with a route', () => {
     for (const status of PATCHABLE_STATUSES) expect(() => assertPatchableStatus(status)).not.toThrow();
-    for (const status of ['IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'STUCK', 'CANCELED', 'ARCHIVED', 'SCHEDULED'] as TaskStatus[]) {
+    expect(PATCHABLE_STATUSES).toEqual(['INBOX', 'READY', 'BLOCKED', 'STUCK', 'CANCELED', 'ARCHIVED']);
+    for (const status of ['IN_PROGRESS', 'COMPLETED', 'SCHEDULED'] as TaskStatus[]) {
       expect(() => assertPatchableStatus(status)).toThrow(AppError);
     }
   });

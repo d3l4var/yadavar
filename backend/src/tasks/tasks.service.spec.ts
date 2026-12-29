@@ -645,16 +645,30 @@ describe('TasksService', () => {
       }));
     });
 
-    it('refuses a lifecycle status on the general PATCH and names the owning route', async () => {
-      for (const status of ['IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELED', 'ARCHIVED'] as const) {
+    it('refuses a status that has its own route on the general PATCH', async () => {
+      for (const status of ['IN_PROGRESS', 'COMPLETED', 'SCHEDULED'] as const) {
         await expect(service.update(USER, TASK, { status }))
           .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
       }
-      await expect(service.update(USER, TASK, { status: 'SCHEDULED' }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
-      // Refused before any transaction or write: a field edit cannot move the lifecycle.
+      // Refused before any transaction or write: a field edit cannot start, finish or schedule a task.
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(prisma.tasks.update).not.toHaveBeenCalled();
+    });
+
+    it('records BLOCKED when PATCH blocks a task (a state with no dedicated route)', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'READY' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'BLOCKED' });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'کار', ...data }));
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.update(USER, TASK, { status: 'BLOCKED' });
+
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'BLOCKED' }),
+      }));
     });
 
     it('emits no event and keeps no writes observable when the label replacement fails', async () => {

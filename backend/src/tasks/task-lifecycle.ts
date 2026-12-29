@@ -41,22 +41,20 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type ExecutionKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
 /**
- * Statuses only a dedicated lifecycle route may set: `POST /tasks/:id/start`,
- * `POST /tasks/:id/complete`, `POST /tasks/:id/assist/start`, `POST /tasks/bulk`
- * or `POST /tasks/:id/schedule`. The general `PATCH /tasks/:id` refuses them —
- * a status with execution meaning must not be reachable by a field edit.
+ * Statuses only a dedicated lifecycle route may set: `POST /tasks/:id/start`
+ * (and `/assist/start`), `POST /tasks/:id/complete` and `POST /tasks/:id/schedule`.
+ * The general `PATCH /tasks/:id` refuses them — a status that starts, finishes or
+ * schedules a task has a route with its own guards and must not be reachable by
+ * a field edit.
  */
-export const LIFECYCLE_ONLY_STATUSES: readonly TaskStatus[] = [
-  'IN_PROGRESS',
-  'COMPLETED',
-  'BLOCKED',
-  'STUCK',
-  'CANCELED',
-  'ARCHIVED',
-];
+export const LIFECYCLE_ONLY_STATUSES: readonly TaskStatus[] = ['IN_PROGRESS', 'COMPLETED', 'SCHEDULED'];
 
-/** Statuses `PATCH /tasks/:id` may set: reopening a task. SCHEDULED belongs to `schedule()`. */
-export const PATCHABLE_STATUSES: readonly TaskStatus[] = ['INBOX', 'READY'];
+/**
+ * Statuses `PATCH /tasks/:id` may set: reopening (INBOX, READY) and the states
+ * that have no dedicated route (BLOCKED, STUCK, CANCELED, ARCHIVED). They still
+ * go through the lifecycle transition, so the execution event is recorded.
+ */
+export const PATCHABLE_STATUSES: readonly TaskStatus[] = ['INBOX', 'READY', 'BLOCKED', 'STUCK', 'CANCELED', 'ARCHIVED'];
 
 export function executionEventFor(from: TaskStatus, to: TaskStatus, opts: { resume?: boolean } = {}): ExecutionKind | null {
   if (from === to) return opts.resume && to === 'IN_PROGRESS' ? 'RESUMED' : null;
@@ -176,13 +174,13 @@ export async function transitionLifecycle(
   return { affected: transitions.length, transitions };
 }
 
-/** Refuse a lifecycle status on the general PATCH, naming the route that owns it. */
+/** Refuse a status that has its own route on the general PATCH, naming that route. */
 export function assertPatchableStatus(status: TaskStatus): void {
   if (PATCHABLE_STATUSES.includes(status)) return;
-  if (LIFECYCLE_ONLY_STATUSES.includes(status)) {
-    throw AppError.validation(
-      `"${status}" is a lifecycle transition; use POST /tasks/:id/start, POST /tasks/:id/complete, POST /tasks/:id/assist/start or POST /tasks/bulk`,
-    );
+  if (status === 'SCHEDULED') {
+    throw AppError.validation('"SCHEDULED" is set by POST /tasks/:id/schedule, not by PATCH');
   }
-  throw AppError.validation(`"${status}" cannot be set by PATCH; use POST /tasks/:id/schedule or the lifecycle routes`);
+  throw AppError.validation(
+    `"${status}" is a lifecycle transition; use POST /tasks/:id/start, POST /tasks/:id/complete or POST /tasks/:id/assist/start`,
+  );
 }

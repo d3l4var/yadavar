@@ -663,12 +663,14 @@ paths:
       summary: ویرایش وظیفه
       description: |
         status و scheduled_slot_id مستقل‌اند؛ تغییر یکی دیگری را تغییر نمی‌دهد.
-        `status` در این مسیر فقط `INBOX` یا `READY` است (بازگشایی وظیفه)؛ خروج از
-        `IN_PROGRESS` رویداد `PAUSED` ثبت می‌کند. وضعیت‌های چرخهٔ عمر
-        (`IN_PROGRESS`، `COMPLETED`، `BLOCKED`، `STUCK`، `CANCELED`، `ARCHIVED`) و
-        `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند و باید از مسیر اختصاصی خود
-        بروند: `POST /tasks/{id}/start`، `POST /tasks/{id}/complete`،
-        `POST /tasks/{id}/assist/start`، `POST /tasks/bulk` یا `POST /tasks/{id}/schedule`.
+        `status` در این مسیر می‌تواند `INBOX`/`READY` (بازگشایی) و وضعیت‌های بدون مسیر
+        اختصاصی (`BLOCKED`، `STUCK`، `CANCELED`، `ARCHIVED`) باشد؛ همه از گذار چرخهٔ
+        عمر می‌روند، پس رویداد اجرای متناظر ثبت می‌شود (خروج از `IN_PROGRESS` →
+        `PAUSED`، → `BLOCKED`/`STUCK` → `BLOCKED`، → `CANCELED` → `ABANDONED`).
+        `IN_PROGRESS`، `COMPLETED` و `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند و
+        باید از مسیر اختصاصی خود بروند: `POST /tasks/{id}/start`،
+        `POST /tasks/{id}/complete`، `POST /tasks/{id}/assist/start` یا
+        `POST /tasks/{id}/schedule`.
       operationId: updateTask
       requestBody:
         required: true
@@ -7714,9 +7716,10 @@ components:
           type: string
         status:
           description: |
-            فقط `INBOX` یا `READY` (بازگشایی). وضعیت‌های چرخهٔ عمر و `SCHEDULED` با
-            ۴۰۰ `VALIDATION_ERROR` رد می‌شوند؛ مسیر اختصاصی هرکدام در توضیح
-            `PATCH /tasks/{id}` آمده است.
+            `INBOX`/`READY` (بازگشایی) و `BLOCKED`/`STUCK`/`CANCELED`/`ARCHIVED` مجازند و
+            از گذار چرخهٔ عمر با رویداد اجرا می‌گذرند. `IN_PROGRESS`، `COMPLETED` و
+            `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند؛ مسیر اختصاصی هرکدام در
+            توضیح `PATCH /tasks/{id}` آمده است.
           allOf:
             - $ref: '#/components/schemas/TaskStatus'
         user_priority:

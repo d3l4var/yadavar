@@ -115,7 +115,7 @@ describe('Task lifecycle transitions (e2e)', () => {
     const id = await createTask('محدودیت PATCH');
     await request(http).post(`/api/v1/tasks/${id}/start`).set(auth()).expect(201);
 
-    for (const status of ['IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELED', 'ARCHIVED', 'SCHEDULED']) {
+    for (const status of ['IN_PROGRESS', 'COMPLETED', 'SCHEDULED']) {
       const refused = await request(http).patch(`/api/v1/tasks/${id}`).set(auth()).send({ status }).expect(400);
       expect(refused.body.error.code).toBe('VALIDATION_ERROR');
     }
@@ -125,8 +125,11 @@ describe('Task lifecycle transitions (e2e)', () => {
     // READY is allowed: reopening a running task is a pause in the history.
     const reopened = await request(http).patch(`/api/v1/tasks/${id}`).set(auth()).send({ status: 'READY' }).expect(200);
     expect(reopened.body.data.status).toBe('READY');
+    // BLOCKED has no dedicated route, so PATCH may set it — and it is recorded.
+    const blocked = await request(http).patch(`/api/v1/tasks/${id}`).set(auth()).send({ status: 'BLOCKED' }).expect(200);
+    expect(blocked.body.data.status).toBe('BLOCKED');
     const kinds = (await eventsFor(id)).map((event) => event.kind).sort();
-    expect(kinds).toEqual(['PAUSED', 'STARTED']);
+    expect(kinds).toEqual(['BLOCKED', 'PAUSED', 'STARTED']);
   });
 
   it('bulk status counts real changes only, records one event each, and is idempotent', async () => {

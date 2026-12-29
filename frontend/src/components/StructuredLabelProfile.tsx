@@ -10,9 +10,9 @@ type Profile = { label_id: string; template_key: TemplateKey; schema_version: nu
 type Props = { labelId: string; templateKey?: string };
 
 const definitions: Record<TemplateKey, { fields: Array<{ key: string; kind: 'text' | 'list' | 'choice' | 'multi'; options?: string[] }> }> = {
-  learning: { fields: [{ key: 'education_level', kind: 'text' }, { key: 'field', kind: 'text' }, { key: 'languages', kind: 'list' }, { key: 'interests', kind: 'list' }, { key: 'study_formats', kind: 'choice', options: ['reading', 'video', 'audio', 'practice', 'group'] }] },
+  learning: { fields: [{ key: 'education_level', kind: 'text' }, { key: 'field', kind: 'text' }, { key: 'languages', kind: 'list' }, { key: 'interests', kind: 'list' }, { key: 'study_formats', kind: 'multi', options: ['reading', 'video', 'audio', 'practice', 'group'] }] },
   healthcare: { fields: [{ key: 'appointment_reminder_style', kind: 'choice', options: ['gentle', 'standard', 'advance'] }, { key: 'preferred_contact_method', kind: 'choice', options: ['phone', 'message', 'email'] }] },
-  exercise: { fields: [{ key: 'preferred_activities', kind: 'list' }, { key: 'experience_level', kind: 'choice', options: ['beginner', 'intermediate', 'advanced'] }, { key: 'equipment', kind: 'list' }, { key: 'training_formats', kind: 'choice', options: ['solo', 'coach', 'group', 'class', 'outdoor'] }] },
+  exercise: { fields: [{ key: 'preferred_activities', kind: 'list' }, { key: 'experience_level', kind: 'choice', options: ['beginner', 'intermediate', 'advanced'] }, { key: 'equipment', kind: 'list' }, { key: 'training_formats', kind: 'multi', options: ['solo', 'coach', 'group', 'class', 'outdoor'] }] },
   food: { fields: [{ key: 'cuisines', kind: 'list' }, { key: 'flavor_preferences', kind: 'list' }, { key: 'cooking_skill', kind: 'choice', options: ['beginner', 'intermediate', 'advanced'] }, { key: 'kitchen_equipment', kind: 'list' }, { key: 'budget_band', kind: 'choice', options: ['low', 'medium', 'high'] }] },
 };
 

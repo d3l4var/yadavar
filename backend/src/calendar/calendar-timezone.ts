@@ -39,7 +39,7 @@ export function dateKey(year: number, month: number, day: number): string {
 }
 
 export function parseDateKey(value: string): { year: number; month: number; day: number } {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) throw new RangeError('Expected a YYYY-MM-DD calendar date');
   const [, ys, ms, ds] = match;
   const year = Number(ys), month = Number(ms), day = Number(ds);
@@ -111,7 +111,7 @@ export function resolveAggregatePeriod(
   persianCalendar = false,
 ): AggregatePeriod {
   let anchorDate: string;
-  if (anchorInput && /^\\d{4}-\\d{2}-\\d{2}$/.test(anchorInput)) {
+  if (anchorInput && /^\d{4}-\d{2}-\d{2}$/.test(anchorInput)) {
     parseDateKey(anchorInput);
     anchorDate = anchorInput;
   } else {

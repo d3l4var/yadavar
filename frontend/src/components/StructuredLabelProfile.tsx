@@ -9,7 +9,7 @@ type Template = { key: TemplateKey; name: string; family: string; color: string;
 type Profile = { label_id: string; template_key: TemplateKey; schema_version: number; preferences: Record<string, unknown> };
 type Props = { labelId: string; templateKey?: string };
 
-const definitions: Record<TemplateKey, { fields: Array<{ key: string; kind: 'text' | 'list' | 'choice'; options?: string[] }> }> = {
+const definitions: Record<TemplateKey, { fields: Array<{ key: string; kind: 'text' | 'list' | 'choice' | 'multi'; options?: string[] }> }> = {
   learning: { fields: [{ key: 'education_level', kind: 'text' }, { key: 'field', kind: 'text' }, { key: 'languages', kind: 'list' }, { key: 'interests', kind: 'list' }, { key: 'study_formats', kind: 'choice', options: ['reading', 'video', 'audio', 'practice', 'group'] }] },
   healthcare: { fields: [{ key: 'appointment_reminder_style', kind: 'choice', options: ['gentle', 'standard', 'advance'] }, { key: 'preferred_contact_method', kind: 'choice', options: ['phone', 'message', 'email'] }] },
   exercise: { fields: [{ key: 'preferred_activities', kind: 'list' }, { key: 'experience_level', kind: 'choice', options: ['beginner', 'intermediate', 'advanced'] }, { key: 'equipment', kind: 'list' }, { key: 'training_formats', kind: 'choice', options: ['solo', 'coach', 'group', 'class', 'outdoor'] }] },
@@ -55,6 +55,7 @@ export default function StructuredLabelProfile({ labelId, templateKey }: Props) 
   if (!validKey) return null;
   if (profile.isLoading) return <p className="text-xs text-ink-500">{t('common.loading')}</p>;
   if (profile.isError) return <p className="text-xs text-red-600" role="alert">{errorMessage(profile.error)}</p>;
+  if (profile.data?.template_key !== validKey || profile.data?.schema_version !== 1) return <p className="text-xs text-red-600" role="alert">{t('labels.profileUnsupported')}</p>;
   const fields = definitions[validKey].fields;
   const labelFor = (key: string) => t(`labels.profileFields.${key}`);
   const optionsFor = (key: string, value: string) => t(`labels.profileOptions.${key}.${value}`);
@@ -64,8 +65,16 @@ export default function StructuredLabelProfile({ labelId, templateKey }: Props) 
       <p className="mt-1 text-xs leading-5 text-ink-500">{t('labels.profileHint')}</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {fields.map((field) => <Field key={field.key} label={labelFor(field.key)} hint={field.kind === 'list' ? t('labels.listHint') : undefined}>
-        {field.kind === 'choice' ? <select className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value || undefined }))}>
+      {fields.map((field) => <Field key={field.key} label={labelFor(field.key)} hint={field.kind === 'list' ? t('labels.listHint') : field.kind === 'multi' ? t('labels.multiHint') : undefined}>
+        {field.kind === 'multi' ? <div className="flex flex-wrap gap-2">
+          {(field.options ?? []).map((option) => {
+            const selected = Array.isArray(values[field.key]) ? values[field.key] as string[] : [];
+            return <label key={option} className="flex items-center gap-1.5 rounded-lg border border-ink-100 px-2 py-1.5 text-xs">
+              <input type="checkbox" checked={selected.includes(option)} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.checked ? [...selected, option] : selected.filter((item) => item !== option) }))} />
+              {optionsFor(field.key, option)}
+            </label>;
+          })}
+        </div> : field.kind === 'choice' ? <select className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value || undefined }))}>
           <option value="">{t('common.optional')}</option>
           {(field.options ?? []).map((option) => <option key={option} value={option}>{optionsFor(field.key, option)}</option>)}
         </select> : <input className="input" value={field.kind === 'list' ? (Array.isArray(values[field.key]) ? (values[field.key] as string[]).join(', ') : '') : String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: field.kind === 'list' ? e.target.value.split(',').map((x) => x.trim()).filter(Boolean) : (e.target.value.trim() ? e.target.value : undefined) }))} />}

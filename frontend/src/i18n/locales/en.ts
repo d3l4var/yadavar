@@ -478,6 +478,8 @@ const en = {
     profileTitle: 'Preferences for this context',
     profileHint: 'Every field is optional. These preferences are stored only for organizing this context.',
     profileSaved: 'Preferences saved.',
+    multiHint: 'You can select more than one item.',
+    profileUnsupported: 'This template type or version is not supported. Editing is disabled to prevent unintended changes.',
     listHint: 'Separate items with commas.',
     profileFields: { education_level: 'Education level', field: 'Learning field', languages: 'Languages', interests: 'Interests', study_formats: 'Study formats', appointment_reminder_style: 'Appointment reminder style', preferred_contact_method: 'Preferred contact method', preferred_activities: 'Preferred activities', experience_level: 'Experience level', equipment: 'Equipment', training_formats: 'Training formats', cuisines: 'Cuisines', flavor_preferences: 'Flavor preferences', cooking_skill: 'Cooking skill', kitchen_equipment: 'Kitchen equipment', budget_band: 'Budget band' },
     profileOptions: { study_formats: { reading: 'Reading', video: 'Video', audio: 'Audio', practice: 'Practice', group: 'Group' }, appointment_reminder_style: { gentle: 'Gentle', standard: 'Standard', advance: 'In advance' }, preferred_contact_method: { phone: 'Phone', message: 'Message', email: 'Email' }, experience_level: { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' }, training_formats: { solo: 'Solo', coach: 'With a coach', group: 'Group', class: 'Class', outdoor: 'Outdoor' }, cooking_skill: { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' }, budget_band: { low: 'Low', medium: 'Medium', high: 'High' } },

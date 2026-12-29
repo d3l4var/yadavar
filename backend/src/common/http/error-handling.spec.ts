@@ -80,6 +80,28 @@ describe('AllExceptionsFilter', () => {
     expect(body.error.code).toBe('AUTONOMY_VIOLATION');
     expect(body.error.details).toEqual({ entry_id: 'x' });
   });
+
+  it('does not send a second response when the 10s cap already answered (headersSent)', () => {
+    let called = false;
+    const res = {
+      headersSent: true,
+      status: () => {
+        called = true;
+        return { json: () => { called = true; } };
+      },
+    };
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => res,
+        getRequest: () => ({ method: 'POST', url: '/api/v1/agent/ask' }),
+      }),
+    } as unknown as ExecutionContext;
+
+    // A late handler result after the 503 TIMEOUT must not throw ERR_HTTP_HEADERS_SENT
+    // (the log used to show a 500 INTERNAL_ERROR for a request the client saw as 503).
+    expect(() => new AllExceptionsFilter().catch(new Error('late handler'), host as never)).not.toThrow();
+    expect(called).toBe(false);
+  });
 });
 
 describe('UuidParamsInterceptor', () => {

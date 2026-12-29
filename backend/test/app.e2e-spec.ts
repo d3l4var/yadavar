@@ -868,6 +868,123 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+  describe('weekly summary (v0.38)', () => {
+    it('summarises the last seven days and keeps the narrative rule-based', async () => {
+      const me = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: me.body.data.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+
+      const done = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار هفته' }).expect(201);
+      await request(http).post(`/api/v1/tasks/${done.body.data.id}/complete`).set(auth()).send({}).expect(201);
+      await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار عقب‌افتاده هفته', due_date: '2026-01-01T10:00:00.000Z' })
+        .expect(201);
+
+      const res = await request(http).get(`/api/v1/planning/weekly-summary?end=${today}`).set(auth()).expect(200);
+      const data = res.body.data;
+      expect(data.period.to).toBe(today);
+      expect(data.days).toHaveLength(7);
+      expect(data.days[6].date).toBe(today);
+      expect(data.stats.completed).toBeGreaterThanOrEqual(1);
+      expect(data.stats.overdue_open).toBeGreaterThanOrEqual(1);
+      expect(data.stats.created).toBeGreaterThanOrEqual(2);
+      expect(data.stats.best_day.date).toBe(today);
+      expect(data.stats.best_day.completed).toBeGreaterThanOrEqual(1);
+
+      const keys = data.narrative.map((line: any) => line.message_key);
+      expect(keys).toContain('weekly.narrative.completed');
+      expect(keys).toContain('weekly.narrative.overdue');
+      const completedLine = data.narrative.find((line: any) => line.message_key === 'weekly.narrative.completed');
+      expect(completedLine.params.count).toBe(data.stats.completed);
+    });
+
+    it('returns the quiet narrative for an account with no activity and rejects a bad end date', async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `e2e-weekly-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Weekly12345!' })
+        .expect(201);
+      const otherAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+      const res = await request(http).get('/api/v1/planning/weekly-summary').set(otherAuth).expect(200);
+      expect(res.body.data.stats.completed).toBe(0);
+      expect(res.body.data.narrative).toEqual([{ message_key: 'weekly.narrative.quiet', params: {} }]);
+
+      const bad = await request(http).get('/api/v1/planning/weekly-summary?end=2026-02-31').set(auth()).expect(400);
+      expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
+  describe('focus rooms (v0.40)', () => {
+    const room = `e2e-focus-${Date.now()}`;
+    let secondAuth: Record<string, string>;
+
+    beforeAll(async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({
+          email: `e2e-focus-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`,
+          password: 'FocusRoom12345!',
+          display_name: 'همراه دوم',
+        })
+        .expect(201);
+      secondAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+    });
+
+    it('joins, sees the other participant, and leaves', async () => {
+      const a = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 25 }).expect(201);
+      expect(a.body.data.room).toBe(room);
+      expect(a.body.data.participants).toHaveLength(1);
+      expect(a.body.data.participants[0].state).toBe('focusing');
+      expect(a.body.data.participants[0].minutes).toBe(25);
+      // ADR-BD-001: the room never carries the user id.
+      expect(a.body.data.participant_id).not.toBe(userId);
+      expect(JSON.stringify(a.body.data)).not.toContain(userId);
+
+      const b = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/join`)
+        .set(secondAuth)
+        .send({ state: 'break', minutes: 50 })
+        .expect(201);
+      expect(b.body.data.participants).toHaveLength(2);
+
+      const seen = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(seen.body.data.participants).toHaveLength(2);
+      expect(seen.body.data.participants.map((p: any) => p.name)).toContain('همراه دوم');
+
+      const heartbeat = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/heartbeat`)
+        .set(auth())
+        .send({ minutes: 25 })
+        .expect(201);
+      expect(heartbeat.body.data.participants).toHaveLength(2);
+      expect(
+        heartbeat.body.data.participants.find((p: any) => p.participant_id === a.body.data.participant_id).joined_at,
+      ).toBe(a.body.data.participants[0].joined_at);
+
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(secondAuth).send({}).expect(201);
+      const after = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(after.body.data.participants).toHaveLength(1);
+      expect(after.body.data.participants[0].participant_id).toBe(a.body.data.participant_id);
+    });
+
+    it('hides the room from non-members and rejects a bad code or length', async () => {
+      await request(http).get(`/api/v1/focus/rooms/${room}`).set(secondAuth).expect(404);
+      const badCode = await request(http).post('/api/v1/focus/rooms/AB/join').set(auth()).send({}).expect(400);
+      expect(badCode.body.error.code).toBe('VALIDATION_ERROR');
+      const badMinutes = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 30 }).expect(400);
+      expect(badMinutes.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    afterAll(async () => {
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(auth()).send({});
+    });
+  });
+
   describe('PS1 model registry (AI gate + resolution + ledger)', () => {
     it('reports the model the registry would pick, not a hardcoded name', async () => {
       const res = await request(http).get('/api/v1/ai/settings').set(auth()).expect(200);

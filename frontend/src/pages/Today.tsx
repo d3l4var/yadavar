@@ -1,9 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import CheckinCard from '../components/CheckinCard';
+import OnboardingCard from '../components/OnboardingCard';
 import NextActionCard from '../components/NextActionCard';
 import BlockedList from '../components/BlockedList';
 import DisruptionCard from '../components/DisruptionCard';
+import FocusRoomCard from '../components/FocusRoomCard';
 import InsightCard from '../components/InsightCard';
 import { SuggestionList } from '../components/discovery/SuggestionList';
 import { useTranslation } from 'react-i18next';
@@ -110,9 +112,11 @@ export default function Today() {
       </div>
 
       <div className="mb-5 space-y-4">
+        <OnboardingCard />
         <CheckinCard />
         <DisruptionCard />
         <InsightCard />
+        <FocusRoomCard />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 [&>section]:min-w-0">

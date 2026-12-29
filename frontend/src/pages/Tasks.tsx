@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
 import { RelationsPanel } from '../components/RelationsPanel';
 import { DailyReviewPanel } from '../components/review/DailyReviewPanel';
+import WeeklySummaryCard from '../components/review/WeeklySummaryCard';
 import {
   CalendarCheck,
   Check,
@@ -517,7 +518,8 @@ export default function Tasks() {
       </div>
 
       {reviewOpen && (
-        <div className="mb-4">
+        <div className="mb-4 space-y-4">
+          <WeeklySummaryCard />
           <DailyReviewPanel />
         </div>
       )}

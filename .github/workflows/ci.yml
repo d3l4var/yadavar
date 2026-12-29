@@ -71,7 +71,7 @@ jobs:
         run: node ../scripts/check-openapi-coverage.mjs
 
       - name: Unit tests
-        run: npm test -- --ci --json --outputFile=jest-unit.json
+        run: npm test -- --ci --coverage --json --outputFile=jest-unit.json
 
       - name: E2E tests (real PostgreSQL + Redis)
         run: npm run test:e2e -- --json --outputFile=jest-e2e.json
@@ -266,6 +266,15 @@ jobs:
 
       - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs
+
+      - name: Multi-day label probes (spread, overlap, label edit)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-multiday-labels.mjs
+
+      # v0.39 (#165) — the documented external connector flow: service token ->
+      # capture/quick -> owner reads the item -> scope/revoke refusals -> widget ->
+      # webhook loopback refused by the SSRF guard.
+      - name: Assistant connector probes (service token, capture, widget, webhook guard)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-assistant-connector.mjs
 
       # #57 item 5 — the HTTP penetration pass: rate limit + Retry-After, token
       # tampering, oversized body/upload, traversal filename, cross-user delete,

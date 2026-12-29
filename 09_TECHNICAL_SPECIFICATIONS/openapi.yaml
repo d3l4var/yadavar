@@ -6166,6 +6166,149 @@ paths:
                 $ref: '#/components/schemas/DailyReview'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}/join:
+    post:
+      tags: [Focus]
+      summary: پیوستن به اتاق تمرکز (v0.40، ADR-BD-001) — فقط حضور، بدون محتوای حساب
+      operationId: focusJoin
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum: [focusing, break]
+                minutes:
+                  type: integer
+                  enum: [25, 50]
+      responses:
+        '201':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: اتاق پر است (حداکثر ۱۲ نفر)
+  /focus/rooms/{code}/heartbeat:
+    post:
+      tags: [Focus]
+      summary: تازه‌سازی حضور (TTL ۱۲۰ ثانیه) — همان پاسخ join
+      operationId: focusHeartbeat
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum: [focusing, break]
+                minutes:
+                  type: integer
+                  enum: [25, 50]
+      responses:
+        '201':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}/leave:
+    post:
+      tags: [Focus]
+      summary: خروج از اتاق تمرکز (حذف فوری حضور)
+      operationId: focusLeave
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      responses:
+        '201':
+          description: خارج شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      left:
+                        type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}:
+    get:
+      tags: [Focus]
+      summary: وضعیت اتاق تمرکز — فقط برای عضو حاضر (غیرعضو ۴۰۴)
+      operationId: focusRoom
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      responses:
+        '200':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /planning/weekly-summary:
+    get:
+      tags: [Planning]
+      summary: خلاصهٔ هفتگی (v0.38) — هفت روز اخیر، حقایق + روایت قاعده‌محور بدون لحن سرزنش
+      operationId: weeklySummary
+      parameters:
+        - name: end
+          in: query
+          description: آخرین روز پنجره (پیش‌فرض امروز به منطقهٔ زمانی کاربر)
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: خلاصهٔ هفت روز
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeeklySummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /planning/daily-review/decisions:
     post:
       tags: [Planning]
@@ -8743,6 +8886,107 @@ components:
         note:
           type: string
           nullable: true
+    FocusRoom:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            room:
+              type: string
+            participant_id:
+              type: string
+            participants:
+              type: array
+              items:
+                type: object
+                properties:
+                  participant_id:
+                    type: string
+                  name:
+                    type: string
+                    nullable: true
+                  state:
+                    type: string
+                    enum: [focusing, break]
+                  minutes:
+                    type: integer
+                    enum: [25, 50]
+                  joined_at:
+                    type: string
+                    format: date-time
+                  ends_at:
+                    type: string
+                    format: date-time
+    WeeklySummary:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            period:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                timezone:
+                  type: string
+            stats:
+              type: object
+              properties:
+                completed:
+                  type: integer
+                created:
+                  type: integer
+                overdue_open:
+                  type: integer
+                checkins:
+                  type: integer
+                avg_energy:
+                  type: string
+                  nullable: true
+                  enum: [LOW, MEDIUM, HIGH]
+                calendar_entries:
+                  type: integer
+                best_day:
+                  type: object
+                  nullable: true
+                  properties:
+                    date:
+                      type: string
+                      format: date
+                    completed:
+                      type: integer
+            days:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  completed:
+                    type: integer
+                  checkins:
+                    type: integer
+            narrative:
+              type: array
+              items:
+                type: object
+                properties:
+                  message_key:
+                    type: string
+                  params:
+                    type: object
+                    additionalProperties: true
     DailyReview:
       type: object
       properties:

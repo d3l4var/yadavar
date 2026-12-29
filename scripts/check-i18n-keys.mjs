@@ -164,6 +164,7 @@ const DYNAMIC_PREFIXES = [
   'timeOfDay.',
   'trigger.',
   'weather.',
+  'weekly.energyLevel.',
 ];
 
 const walkFrontend = (dir, out = []) => {

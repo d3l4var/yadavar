@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۵۰ unit (۹۱ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۳ Playwright (۴۳ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۶۳ unit (۹۳ suite) + ۲۱۰ e2e (PostgreSQL/Redis واقعی) + ۱۶۷ Playwright (۴۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۵۰ unit (۹۱ suite)
-npm run test:e2e                     # ۲۰۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۳۶۳ unit (۹۳ suite)
+npm run test:e2e                     # ۲۱۰ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,15 +134,17 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۵۰/۱۳۵۰ (۹۱ suite) |
-| `npm run test:e2e` | ۲۰۶/۲۰۶ (۳ suite) |
+| `npm test` | ۱۳۶۳/۱۳۶۳ (۹۳ suite) |
+| `npm run test:e2e` | ۲۱۰/۲۱۰ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۳/۱۶۳ (۴۳ فایل) |
+| `npx playwright test` | ۱۶۷/۱۶۷ (۴۵ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
+| `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
+| `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |
@@ -576,6 +578,72 @@ typecheck OK · unit 323/323 · e2e 37/37 · smoke OK
 54 لبه · 44 رتبه‌بندی · 50 بازسازی · 27 AI · concurrency OK
 i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 · drill OK
 ```
+
+---
+
+## v0.37 — onboarding مسئله‌محور + بازسازی روز در شروع (C+D)
+
+کاربر تازه در صفحهٔ امروز کارت «از کجا شروع کنیم؟» را می‌بیند: سه گره (شروع نکردن /
+گم‌شدن زمان / کار عقب‌افتاده) و گزینهٔ رد کردن. هر انتخاب ابزار متناظر را باز می‌کند
+(Quick Capture با رویداد `yadavar:open-capture`، تقویم، فهرست کارها) و در
+`users.preferences.onboarding` ذخیره می‌شود (`PATCH /users/me` موجود؛ بدون مایگریشن).
+حساب دمو در seed با `onboarding.done = true` علامت می‌خورد.
+
+- کد: `frontend/src/components/OnboardingCard.tsx`، `Today.tsx` (رندر)، `Layout.tsx` (شنیدن رویداد)
+- i18n: کلیدهای `onboarding.*` در `fa/en/ar`
+- تست: `frontend/e2e/onboarding.spec.ts` (۲ تست: ذخیرهٔ انتخاب + باز شدن Quick Capture)
+- مرجع: #161، #145 (C+D)، `01_RESEARCH/Competitor_Analysis_Report.md` §۶ و §۹
+
+---
+
+## v0.38 — خلاصهٔ هفتگی + خواندن صوتی (B)
+
+`GET /planning/weekly-summary?end=YYYY-MM-DD` هفت روز تقویمی منتهی به `end` (پیش‌فرض امروز
+به منطقهٔ زمانی کاربر) را خلاصه می‌کند: `stats` (تمام‌شده، تازه، عقب‌افتاده، چک‌این، انرژی
+میانگین، بلوک تقویم، پرکارترین روز)، `days` (۷ ردیف روزانه) و `narrative` قاعده‌محور با
+`message_key` + `params` (کلیدهای `weekly.narrative.*` در fa/en/ar). بدون LLM، بدون
+مایگریشن. کارت `WeeklySummaryCard` در بخش مرور صفحهٔ وظایف کنار `DailyReviewPanel`؛ دکمهٔ
+«بخوان» متن خطوط را با `window.speechSynthesis` مرورگر می‌خواند (بدون provider بیرونی؛ اگر
+مرورگر پشتیبانی نکند دکمه نمایش داده نمی‌شود).
+
+- کد: `backend/src/planning/weekly-summary.ts` (تابع خالص + `averageEnergy`)، `planning.service.ts` (`weeklySummary`)، `planning.controller.ts`، `frontend/src/components/review/WeeklySummaryCard.tsx`، `Tasks.tsx`
+- OpenAPI: `/planning/weekly-summary` + schema `WeeklySummary`
+- تست: unit `weekly-summary.spec.ts` (۶) · e2e (۲) · Playwright `weekly-summary.spec.ts` (۲)
+- مرجع: #163، #145 (B)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
+
+---
+
+## v0.39 — ادغام با دستیار عمومی (E)
+
+قطعات اتصال از قبل بودند (Service Token، `POST /capture/quick`، ویجت، وب‌هوک با امضای HMAC)
+ولی مصرف‌کننده و راهنمای عملی نداشتند. سه‌گانهٔ تحویل:
+
+- **راهنمای اتصال:** `12_IMPLEMENTATION/ASSISTANT_INTEGRATION.md` — ساخت توکن `capture.write`،
+  `POST /capture/quick` (تک‌خطی → کار، چندخطی/بلند → یادداشت روزانه)، ویجت
+  `widget/capture.js`، اشتراک وب‌هوک + تأیید امضای `X-Yadavar-Signature` با نمونهٔ Node،
+  سقف‌ها و نکات امنیتی.
+- **کانکتور نمونه:** `scripts/sample-assistant-connector.mjs` (بدون وابستگی؛ `--mint` یا
+  `YADAVAR_TOKEN`، `--type task|note`).
+- **probe سرتاسری:** `scripts/probe-assistant-connector.mjs` (۱۳ بررسی، در CI جاب agent) —
+  توکن → capture → خواندن با JWT مالک → رد توکن بدون scope (`INSUFFICIENT_SCOPE`) → رد توکن
+  باطل‌شده (۴۰۱) → ویجت → رد مقصد loopback توسط SSRF guard.
+
+مرجع: #165، #145 (E)، `01_RESEARCH/Competitor_Analysis_Report.md` §۸ و §۹.
+
+---
+
+## v0.40 — حضور هم‌تمرکز (بدی‌دابلینگ سبک) + ADR-BD-001 (A)
+
+اتاق‌های تمرکز با **حضور زودگذر** (بدون ویدیو/صدا/چت): کاربر با کد اتاق می‌پیوندد (۲۵ یا ۵۰
+دقیقه) و فقط نام نمایشی/حالت/زمان همراهان را می‌بیند. حضور در Redis با TTL ۱۲۰ ثانیه و
+heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. شناسهٔ همراه `sha256(user:room)[:12]` است
+و `user_id` هرگز در پاسخ نیست. غیرعضو اتاق را ۴۰۴ می‌بیند؛ سقف ۱۲ نفر؛ کد
+`[a-z0-9-]{3,32}`. مدل حریم خصوصی در `04_ARCHITECTURE/ADR-BD-001_Body_Doubling_Presence_v1.0.md`.
+
+- کد: `backend/src/focus/` (service/controller/module)، `frontend/src/components/FocusRoomCard.tsx` (کارت Today)
+- OpenAPI: `/focus/rooms/{code}` (join/heartbeat/leave/get) + schema `FocusRoom`
+- تست: unit `focus.service.spec.ts` (۷) · e2e (۲) · Playwright `focus-room.spec.ts` (۲)
+- مرجع: #167، #145 (A)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
 
 ---
 

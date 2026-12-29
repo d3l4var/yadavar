@@ -14,7 +14,9 @@
 #   5. asserts the data survived and the new schema is there.
 #
 # Usage:  bash scripts/migration-drill.sh
-# Requires psql and a DATABASE_URL whose server allows CREATE DATABASE.
+# Requires psql and a DATABASE_URL. Creating the scratch database needs CREATEDB:
+# in the container run this as root (the ops role's /etc/yadavar/ops.env is
+# root-only); CI's postgres user is superuser, so the fallback path works there.
 
 set -euo pipefail
 
@@ -29,14 +31,31 @@ SCRATCH_DB="yadavar_migration_drill_$$"
 SCRATCH_URL="${SERVER_URL}/${SCRATCH_DB}"
 
 TMPDIR="$(mktemp -d)"
+
+# Creating/dropping a database needs CREATEDB, which the app role no longer has
+# (#59). Use the ops role when it is configured (container: /etc/yadavar/ops.env),
+# otherwise the DATABASE_URL role (CI's postgres user is superuser). The scratch
+# database is owned by the app role so migrate.sh can create tables in it.
+admin_psql() {
+  if [ -r /etc/yadavar/ops.env ] && [ -f "${ROOT}/scripts/db-creds.sh" ]; then
+    ( set -a; . "${ROOT}/scripts/db-creds.sh" ops; psql -h 127.0.0.1 -U "${PGUSER}" -d postgres -q "$@" )
+  else
+    psql "${SERVER_URL}/postgres" -q "$@"
+  fi
+}
+
 cleanup() {
-  psql "${SERVER_URL}/postgres" -q -c "DROP DATABASE IF EXISTS \"${SCRATCH_DB}\" WITH (FORCE);" >/dev/null 2>&1 || true
+  admin_psql -c "DROP DATABASE IF EXISTS \"${SCRATCH_DB}\" WITH (FORCE);" >/dev/null 2>&1 || true
   rm -rf "${TMPDIR}"
 }
 trap cleanup EXIT
 
 echo "==> scratch database ${SCRATCH_DB}"
-psql "${SERVER_URL}/postgres" -q -c "CREATE DATABASE \"${SCRATCH_DB}\";"
+if [ -r /etc/yadavar/ops.env ] && [ -f "${ROOT}/scripts/db-creds.sh" ]; then
+  admin_psql -c "CREATE DATABASE \"${SCRATCH_DB}\" OWNER yadavar;"
+else
+  admin_psql -c "CREATE DATABASE \"${SCRATCH_DB}\";"
+fi
 
 mapfile -t ALL < <(find "${MIGRATIONS}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
 if [ "${#ALL[@]}" -lt 2 ]; then

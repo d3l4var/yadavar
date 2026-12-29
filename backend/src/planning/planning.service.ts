@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
 import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './autonomy';
 import { detectDisruptions, freeWindows } from './disruption';
+import { averageEnergy, buildWeeklyNarrative, type WeeklyStats } from './weekly-summary';
 import { applyEstimate, estimateModel } from './estimates';
 import { activeMethod, shapePlan } from './methods';
 import { buildPatterns } from './patterns';
@@ -790,6 +791,88 @@ export class PlanningService {
         completed.length > 0
           ? `امروز ${completed.length} کار انجام شد. فردا ${tomorrowEntries.length} تعهد ثابت داری.`
           : 'امروز چیزی ثبت نشده؛ فردا با یک قدم کوچک شروع کنیم.',
+    };
+  }
+
+  /**
+   * v0.38 (B) — seven-day summary: facts and a non-punitive narrative, no LLM.
+   * Window = the 7 local calendar days ending on `end` (default: today).
+   */
+  async weeklySummary(userId: string, end?: string) {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    const endKey = end ?? (await this.todayKey(userId));
+    if (!this.isDateKey(endKey)) throw AppError.validation('end must be a valid YYYY-MM-DD calendar date', { end });
+
+    const endDate = new Date(`${endKey}T00:00:00Z`);
+    const days: string[] = [];
+    for (let i = 6; i >= 0; i--) days.push(new Date(endDate.getTime() - i * 86_400_000).toISOString().slice(0, 10));
+    const fromKey = days[0];
+    const { start } = this.dayBounds(fromKey, timeZone);
+    const { end: endBound } = this.dayBounds(endKey, timeZone);
+
+    const localDate = (at: Date) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+
+    const [completedTasks, created, overdue, checkins, entries] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, deleted_at: null, completed_at: { gte: start, lte: endBound } },
+        select: { completed_at: true },
+      }),
+      this.prisma.tasks.count({ where: { user_id: userId, deleted_at: null, created_at: { gte: start, lte: endBound } } }),
+      this.prisma.tasks.count({
+        where: {
+          user_id: userId,
+          deleted_at: null,
+          due_date: { lte: endBound },
+          status: { notIn: ['COMPLETED', 'CANCELED', 'ARCHIVED'] },
+        },
+      }),
+      this.prisma.daily_checkins.findMany({
+        where: {
+          user_id: userId,
+          local_date: { gte: new Date(`${fromKey}T00:00:00Z`), lte: new Date(`${endKey}T00:00:00Z`) },
+        },
+        select: { local_date: true, energy: true },
+      }),
+      this.prisma.calendar_entries.count({
+        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: start, lte: endBound } },
+      }),
+    ]);
+
+    const completedByDay = new Map<string, number>(days.map((day) => [day, 0]));
+    for (const task of completedTasks) {
+      if (!task.completed_at) continue;
+      const key = localDate(task.completed_at);
+      if (completedByDay.has(key)) completedByDay.set(key, (completedByDay.get(key) ?? 0) + 1);
+    }
+    const checkinsByDay = new Map<string, number>(days.map((day) => [day, 0]));
+    for (const checkin of checkins) {
+      const key = checkin.local_date.toISOString().slice(0, 10);
+      if (checkinsByDay.has(key)) checkinsByDay.set(key, (checkinsByDay.get(key) ?? 0) + 1);
+    }
+
+    let bestDay: { date: string; completed: number } | null = null;
+    for (const day of days) {
+      const count = completedByDay.get(day) ?? 0;
+      if (count > 0 && (!bestDay || count > bestDay.completed)) bestDay = { date: day, completed: count };
+    }
+
+    const stats: WeeklyStats = {
+      completed: completedTasks.length,
+      created,
+      overdue_open: overdue,
+      checkins: checkins.length,
+      avg_energy: averageEnergy(checkins.map((checkin) => checkin.energy)),
+      calendar_entries: entries,
+      best_day: bestDay,
+    };
+
+    return {
+      period: { from: fromKey, to: endKey, timezone: timeZone },
+      stats,
+      days: days.map((date) => ({ date, completed: completedByDay.get(date) ?? 0, checkins: checkinsByDay.get(date) ?? 0 })),
+      narrative: buildWeeklyNarrative(stats),
     };
   }
 

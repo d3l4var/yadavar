@@ -1185,6 +1185,25 @@ const ar = {
       quiet: 'لم يُسجَّل شيء هذا الأسبوع؛ عودتك وحدها تكفي.',
     },
   },
+  focus: {
+    title: 'غرفة التركيز',
+    subtitle: 'ابدأ بحضور شخص آخر: أدخل رمز الغرفة وابقَ ٢٥ أو ٥٠ دقيقة مع المرافقين.',
+    codePlaceholder: 'رمز الغرفة (مثل study-room)',
+    minutesLabel: 'مدة الجلسة',
+    minutes25: '٢٥ دقيقة',
+    minutes50: '٥٠ دقيقة',
+    join: 'انضمام',
+    leave: 'مغادرة الغرفة',
+    room: 'غرفة {{room}}',
+    participants: '{{count}} شخص',
+    remaining: 'بقي {{minutes}} دقيقة',
+    joined: 'انضممت إلى الغرفة',
+    left: 'غادرت الغرفة',
+    stateFocusing: 'في التركيز',
+    stateBreak: 'استراحة',
+    anonymous: 'مرافق',
+    you: 'أنت',
+  },
 };
 
 export default ar;

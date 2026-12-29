@@ -1185,6 +1185,25 @@ const en = {
       quiet: 'Nothing recorded this week; showing up is enough.',
     },
   },
+  focus: {
+    title: 'Focus room',
+    subtitle: 'Start with someone present: enter a room code and stay 25 or 50 minutes with others.',
+    codePlaceholder: 'Room code (e.g. study-room)',
+    minutesLabel: 'Session length',
+    minutes25: '25 minutes',
+    minutes50: '50 minutes',
+    join: 'Join',
+    leave: 'Leave room',
+    room: 'Room {{room}}',
+    participants: '{{count}} person(s)',
+    remaining: '{{minutes}} min left',
+    joined: 'You joined the room',
+    left: 'You left the room',
+    stateFocusing: 'Focusing',
+    stateBreak: 'Break',
+    anonymous: 'Companion',
+    you: 'you',
+  },
 };
 
 export default en;

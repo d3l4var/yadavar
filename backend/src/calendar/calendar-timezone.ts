@@ -56,7 +56,7 @@ export function addDateDays(value: string, amount: number): string {
   return dateKey(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
 }
 
-/** Resolve local midnight by correcting the UTC guess against IANA wall-clock parts. */
+/** Resolve the first instant belonging to a local date, including zones that skip midnight. */
 export function zonedStartOfDay(value: string, timeZone: string): Date {
   const target = parseDateKey(value);
   const wall = Date.UTC(target.year, target.month - 1, target.day);
@@ -65,14 +65,31 @@ export function zonedStartOfDay(value: string, timeZone: string): Date {
     const actual = partsAt(new Date(candidate), timeZone);
     const represented = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
     const next = candidate + (wall - represented);
-    if (next === candidate) return new Date(candidate);
+    if (next === candidate && actual.year === target.year && actual.month === target.month && actual.day === target.day) {
+      return new Date(candidate);
+    }
     candidate = next;
   }
-  const actual = partsAt(new Date(candidate), timeZone);
-  if (actual.year === target.year && actual.month === target.month && actual.day === target.day && actual.hour === 0 && actual.minute === 0) {
-    return new Date(candidate);
+
+  // A forward offset transition can make 00:00 nonexistent (for example
+  // America/Sao_Paulo on 2018-11-04). Find the first instant whose local
+  // date is the requested date instead of treating that valid date as invalid.
+  let low = wall - 36 * 60 * 60 * 1000;
+  let high = wall + 36 * 60 * 60 * 1000;
+  const key = value;
+  if (dateKeyAt(new Date(low), timeZone) >= key || dateKeyAt(new Date(high), timeZone) < key) {
+    throw new RangeError(`Could not resolve local date ${value} in ${timeZone}`);
   }
-  throw new RangeError(`Could not resolve local midnight for ${value} in ${timeZone}`);
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (dateKeyAt(new Date(mid), timeZone) >= key) high = mid;
+    else low = mid;
+  }
+  const first = new Date(high);
+  if (dateKeyAt(first, timeZone) !== key) {
+    throw new RangeError(`Local date ${value} does not exist in ${timeZone}`);
+  }
+  return first;
 }
 
 function monthKey(value: string): string { return value.slice(0, 7); }

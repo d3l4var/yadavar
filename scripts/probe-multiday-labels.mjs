@@ -60,8 +60,12 @@ async function main() {
   const labelB = (await call('POST', '/labels', { name: `probe-b-${Date.now()}`, family: 'CONTEXT' })).json.data;
 
   // ---------- 1. multi-day block ----------
+  // Anchor the block on the 10th of next month: a block built from "tomorrow"
+  // crosses a month boundary in the last days of a month, and the month-view
+  // summary clips it to two buckets — failing a probe that is about multi-day
+  // spreading, not about month edges.
   const start = new Date();
-  start.setDate(start.getDate() + 1);
+  start.setMonth(start.getMonth() + 1, 10);
   start.setHours(9, 0, 0, 0);
   const end = new Date(start);
   end.setDate(end.getDate() + 3); // spans start..start+3 → 3 full days + boundary

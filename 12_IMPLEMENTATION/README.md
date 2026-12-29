@@ -142,6 +142,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
+| `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |

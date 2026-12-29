@@ -24,7 +24,7 @@ describe('LabelProfilesService', () => {
       labels: { findFirst: jest.fn().mockResolvedValue(label) },
       label_profiles: {
         findUnique: jest.fn().mockResolvedValue(profile),
-        update: jest.fn().mockImplementation(async ({ data }: any) => ({ ...profile, ...data })),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       label_profile_consents: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -265,9 +265,22 @@ describe('LabelProfilesService', () => {
   it('merges partial preferences and validates against the template schema', async () => {
     const { service, prisma } = harness();
     await service.updateProfile(USER, LABEL, { education_level: 'university', languages: ['fa', 'en'] });
-    expect(prisma.label_profiles.update).toHaveBeenCalledWith(expect.objectContaining({
+    expect(prisma.label_profiles.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        label_id: LABEL,
+        template_key: 'learning',
+        preferences: { equals: {} },
+      }),
       data: expect.objectContaining({ preferences: { education_level: 'university', languages: ['fa', 'en'] } }),
     }));
+  });
+
+  it('rejects a stale partial update instead of overwriting a concurrent profile edit', async () => {
+    const { service, prisma } = harness();
+    prisma.label_profiles.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.updateProfile(USER, LABEL, { field: 'physics' }))
+      .rejects.toMatchObject({ status: 409, code: 'CONFLICT_STATUS' });
+    expect(prisma.label_profiles.findUnique).toHaveBeenCalledTimes(1);
   });
 
   it('clears an optional preference when the client explicitly sends null', async () => {
@@ -277,7 +290,8 @@ describe('LabelProfilesService', () => {
       preferences: { education_level: 'university', field: 'physics' },
     });
     await service.updateProfile(USER, LABEL, { field: null });
-    expect(prisma.label_profiles.update).toHaveBeenCalledWith(expect.objectContaining({
+    expect(prisma.label_profiles.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ preferences: { equals: { education_level: 'university', field: 'physics' } } }),
       data: expect.objectContaining({ preferences: { education_level: 'university' } }),
     }));
   });

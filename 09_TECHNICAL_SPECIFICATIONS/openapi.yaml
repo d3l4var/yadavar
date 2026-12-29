@@ -8187,6 +8187,15 @@ components:
               format: uuid
             delay_minutes:
               type: integer
+              minimum: 1
+            energy_level:
+              type: string
+              enum: [LOW, MEDIUM, HIGH]
+            days_ahead:
+              type: integer
+              minimum: 1
+              maximum: 31
+              description: Rolling planning horizon in days; month scope sends 30.
     ChangeSet:
       type: object
       properties:

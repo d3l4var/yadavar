@@ -455,7 +455,8 @@ export default function CalendarPage() {
               summary={summary.data}
               goals={goals.data?.goals ?? []}
               onPickDay={(iso) => {
-                setAnchor(new Date(iso));
+                setAnchor(dateFromKeyLocal(iso));
+                setAggregateAnchorKey(iso);
                 setView('day');
               }}
             />
@@ -464,7 +465,8 @@ export default function CalendarPage() {
               summary={summary.data}
               goals={goals.data?.goals ?? []}
               onPickMonth={(iso) => {
-                setAnchor(new Date(iso));
+                setAnchor(dateFromKeyLocal(iso));
+                setAggregateAnchorKey(iso);
                 setView('month');
               }}
             />

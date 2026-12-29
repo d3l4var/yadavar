@@ -132,10 +132,14 @@ const dateFromKeyLocal = (key: string): Date => {
   return new Date(year, month - 1, day, 12, 0, 0, 0);
 };
 
-const shiftMonthKey = (key: string, amount: number): string => {
-  const [year, month] = key.split('-').map(Number);
-  const next = new Date(Date.UTC(year, month - 1 + amount, 1));
-  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-01`;
+const shiftMonthKey = (key: string, amount: number, preserveDay = false): string => {
+  const [year, month, day] = key.split('-').map(Number);
+  const first = new Date(Date.UTC(year, month - 1 + amount, 1));
+  const targetYear = first.getUTCFullYear();
+  const targetMonth = first.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const targetDay = preserveDay ? Math.min(day, lastDay) : 1;
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
 };
 
 export default function CalendarPage() {
@@ -254,7 +258,7 @@ export default function CalendarPage() {
   const shift = (direction: number) => {
     if (isAggregate) {
       const months = view === 'month' ? direction : view === 'season' ? direction * 3 : direction * 12;
-      const nextKey = shiftMonthKey(anchorDateKey, months);
+      const nextKey = shiftMonthKey(anchorDateKey, months, view === 'year');
       setAggregateAnchorKey(nextKey);
       setAnchor(dateFromKeyLocal(nextKey));
       return;

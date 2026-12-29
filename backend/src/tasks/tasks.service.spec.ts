@@ -362,4 +362,79 @@ describe('TasksService', () => {
       );
     });
   });
+
+  describe('start and continue assist (F08)', () => {
+    const step = (id: string, title: string, is_completed: boolean) => ({
+      id, task_id: TASK, step_number: Number(id), title, is_completed,
+      completed_at: is_completed ? new Date() : null,
+    });
+
+    const loadTask = (progress_steps: ReturnType<typeof step>[], status = 'READY') => {
+      prisma.tasks.findFirst.mockResolvedValue({
+        id: TASK, title: 'گزارش', status, estimated_duration_minutes: 30,
+        actual_duration_minutes: 0, progress_steps,
+        task_progress_steps: progress_steps,
+      });
+      prisma.tasks.findMany.mockResolvedValue([]);
+    };
+
+    it('skips completed first steps and proposes the first incomplete real step', async () => {
+      loadTask([step('1', 'جمع‌آوری منابع', true), step('2', 'نوشتن پیش‌نویس', false)]);
+      const result = await service.startAssist(USER, TASK);
+      expect(result.state).toBe('ready');
+      expect(result.action).toMatchObject({
+        kind: 'progress_step', source: 'existing_step', progress_step_id: '2',
+        title: 'نوشتن پیش‌نویس', requires_confirmation: false,
+      });
+    });
+
+    it('labels a no-step fallback as a suggested micro-start requiring confirmation', async () => {
+      loadTask([]);
+      const result = await service.startAssist(USER, TASK);
+      expect(result.action).toMatchObject({
+        kind: 'micro_start', source: 'suggested_micro_start', requires_confirmation: true,
+      });
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+    });
+
+    it('returns an explicit all-complete state instead of inventing another step', async () => {
+      loadTask([step('1', 'تمام شد', true)]);
+      const result = await service.continueAssist(USER, TASK);
+      expect(result.state).toBe('all_complete');
+      expect(result.next_action).toBeNull();
+    });
+
+    it('resumes the previously selected incomplete step after interruption', async () => {
+      loadTask([step('1', 'گام قبلی', true), step('2', 'گام جاری', false)], 'IN_PROGRESS');
+      prisma.task_execution_events.findFirst.mockResolvedValue({
+        note: 'progress_step:2', occurred_at: new Date(),
+      });
+      const result = await service.continueAssist(USER, TASK);
+      expect(result.last_completed_step).toBe('گام قبلی');
+      expect(result.next_action).toMatchObject({ progress_step_id: '2', title: 'گام جاری' });
+    });
+
+    it('starts from an explicitly selected existing step and records the step in execution history', async () => {
+      const steps = [step('2', 'گام دوم', false)];
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps, estimated_duration_minutes: 30 })
+        .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'READY', progress_steps: steps, task_progress_steps: steps })
+        .mockResolvedValueOnce({ id: TASK, title: 'گزارش', status: 'IN_PROGRESS', progress_steps: steps, task_progress_steps: steps });
+      prisma.tasks.update.mockImplementation(async ({ data }: any) => ({ id: TASK, title: 'گزارش', ...data }));
+      prisma.tasks.findMany.mockResolvedValue([]);
+      const result = await service.startFromAssist(USER, TASK, { progress_step_id: '2' });
+      expect(result.started_step_id).toBe('2');
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, user_id: USER, kind: 'STARTED', note: 'progress_step:2' }),
+      }));
+    });
+
+    it('does not persist or start a generated micro-start unless the user confirms it', async () => {
+      loadTask([]);
+      await expect(service.startFromAssist(USER, TASK, {} as never)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.task_progress_steps.create).not.toHaveBeenCalled();
+      expect(prisma.tasks.update).not.toHaveBeenCalled();
+    });
+  });
+
 });

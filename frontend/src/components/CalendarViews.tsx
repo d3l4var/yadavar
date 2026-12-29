@@ -27,17 +27,22 @@ export const rangeText = (range: { start: string; end: string; all_day?: boolean
  * Latin digits on purpose — times are technical data and must read the same in
  * fa/en/ar, matching the week and day grids.
  */
-export const timeRange = (start: string, end: string) => {
-  const fmt = (iso: string) => {
-    const d = new Date(iso);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
+export const timeRange = (start: string, end: string, timeZone?: string) => {
+  const fmt = (iso: string) => new Intl.DateTimeFormat('en-GB', {
+    ...(timeZone ? { timeZone } : {}),
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
   return `${fmt(start)}–${fmt(end)}`;
 };
 
 export interface CalendarSummary {
   view: 'month' | 'season' | 'year';
   label: string;
+  calendar_id: string | null;
+  timezone: string;
+  timezone_source: 'calendar' | 'user' | 'default';
   season: 'spring' | 'summer' | 'autumn' | 'winter';
   hemisphere: 'north' | 'south';
   range: { start: string; end: string };

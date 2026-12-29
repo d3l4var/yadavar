@@ -180,21 +180,39 @@ export class LabelsService {
     return wf;
   }
 
-  /** Attach labels to an entity (used by tasks/notes/events/calendar on create/update). */
-  async assignMany(userId: string, labelIds: string[] | undefined, entityType: labeled_entity, entityId: string) {
+  /**
+   * Attach labels to an entity (used by tasks/notes/events/calendar on
+   * create/update). `client` lets a caller run the assignment inside its own
+   * transaction (the tasks.update core does): without it the writes would land
+   * on a separate connection and could not roll back with the caller's
+   * transaction.
+   */
+  async assignMany(
+    userId: string,
+    labelIds: string[] | undefined,
+    entityType: labeled_entity,
+    entityId: string,
+    client: Prisma.TransactionClient = this.prisma as unknown as Prisma.TransactionClient,
+  ) {
     if (!labelIds?.length) return;
-    const owned = await this.prisma.labels.findMany({ where: { id: { in: labelIds }, user_id: userId } });
+    const owned = await client.labels.findMany({ where: { id: { in: labelIds }, user_id: userId } });
     if (owned.length !== labelIds.length) throw AppError.validation('One or more labels do not exist');
-    await this.prisma.label_relations.createMany({
+    await client.label_relations.createMany({
       data: owned.map((l) => ({ label_id: l.id, entity_type: entityType, entity_id: entityId })),
       skipDuplicates: true,
     });
   }
 
-  async replaceMany(userId: string, labelIds: string[] | undefined, entityType: labeled_entity, entityId: string) {
+  async replaceMany(
+    userId: string,
+    labelIds: string[] | undefined,
+    entityType: labeled_entity,
+    entityId: string,
+    client: Prisma.TransactionClient = this.prisma as unknown as Prisma.TransactionClient,
+  ) {
     if (labelIds === undefined) return;
-    await this.prisma.label_relations.deleteMany({ where: { entity_type: entityType, entity_id: entityId } });
-    await this.assignMany(userId, labelIds, entityType, entityId);
+    await client.label_relations.deleteMany({ where: { entity_type: entityType, entity_id: entityId } });
+    await this.assignMany(userId, labelIds, entityType, entityId, client);
   }
 
   /** Batch lookup: entityId -> Label[] for response hydration. */

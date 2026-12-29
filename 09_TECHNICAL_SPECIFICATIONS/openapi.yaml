@@ -1024,7 +1024,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AssistStartRequest'
       responses:
-        '200':
+        '201':
           description: وظیفه شروع شد یا ادامه یافت
           content:
             application/json:

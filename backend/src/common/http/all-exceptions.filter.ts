@@ -122,6 +122,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.warn(`${req?.method} ${req?.url} -> ${status} ${code}: ${message}`);
     }
 
+    // The 10s request cap (main.ts, API4) may already have answered with 503
+    // TIMEOUT. A late handler result must not try to send a second response:
+    // Express throws "Cannot set headers after they are sent to the client" and
+    // the log shows a 500 INTERNAL_ERROR for a request the client saw as 503.
+    if (res.headersSent) return;
+
     res.status(status).json({ success: false, error: { code, message, details: details ?? null } });
   }
 }

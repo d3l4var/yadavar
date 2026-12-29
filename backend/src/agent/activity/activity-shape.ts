@@ -306,7 +306,6 @@ function findPlace(norm: string): PlacePiece | null {
       re.lastIndex = match.index + lead + match[1].length;
       continue;
     }
-    const last = kept[kept.length - 1];
     const end = match.index + lead + match[1].length + firstIndex + kept.join(' ').length;
     return { span: { start: match.index + lead, end }, place: kept.join(' ') };
   }

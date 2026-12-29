@@ -2807,11 +2807,8 @@ describe('Yadavar API (e2e)', () => {
   });
 
   describe('scheduled plans (A5.3/A5.4)', () => {
-    let planCounter = 0;
-
     /** Seed a PENDING two-step plan (one read, one write) for a user, without a provider. */
     const seedPlan = async (owner: string, marker: string): Promise<string> => {
-      planCounter += 1;
       const id = randomUUID();
       const body = {
         steps: [

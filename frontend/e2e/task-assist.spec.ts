@@ -68,8 +68,13 @@ test.describe('task initiation and recovery assist', () => {
     await expect(page.getByTestId('task-assist-card')).toContainText('نوشتن پیش‌نویس');
     await page.getByRole('button', { name: 'شروع این گام' }).click();
 
-    const started = await request.get(`${API}/tasks/${task.id}`, { headers: auth(current.token) });
-    expect((await started.json()).data.status).toBe('IN_PROGRESS');
+    // The click fires the mutation; the assertion polls the resource instead of
+    // racing the request — a single GET right after the click can still read the
+    // status from before the transaction committed.
+    await expect.poll(async () => {
+      const res = await request.get(`${API}/tasks/${task.id}`, { headers: auth(current.token) });
+      return (await res.json()).data.status;
+    }).toBe('IN_PROGRESS');
     const resume = await request.get(`${API}/tasks/${task.id}/continue-assist`, { headers: auth(current.token) });
     expect((await resume.json()).data.next_action.progress_step_id).toBe(secondId);
   });
@@ -91,9 +96,12 @@ test.describe('task initiation and recovery assist', () => {
     await openTask(page, task.id);
     await page.getByRole('button', { name: 'شروع این گام' }).click();
 
+    await expect.poll(async () => {
+      const res = await request.get(`${API}/tasks/${task.id}`, { headers: auth(current.token) });
+      return (await res.json()).data.status;
+    }).toBe('IN_PROGRESS');
     const started = await request.get(`${API}/tasks/${task.id}`, { headers: auth(current.token) });
     const data = (await started.json()).data;
-    expect(data.status).toBe('IN_PROGRESS');
     expect(data.progress_steps).toHaveLength(1);
     expect(data.progress_steps[0].title).toBe('Open the relevant material and identify the first concrete action.');
   });

@@ -37,7 +37,7 @@ Preferred target for the native client:
 - WorkManager for durable background synchronization;
 - Android notification and deep-link APIs.
 
-This is the recommended target architecture, not a claim that the current repository already implements it. The current Technical Stack Selection records React Native/Expo. Before migration, inspect the existing mobile code, API coverage, release state and reusable UI/domain logic. Produce a migration ADR and a vertical-slice proof before replacing or removing any current implementation.
+This is the recommended target architecture, not a claim that the current repository already implements it. React Native/Expo is the previously recorded mobile technology selection, not an existing client in this repository. The implemented client in this repository is the responsive web SPA; no React Native application code is present. The Kotlin/Compose target therefore requires a technical decision ADR comparing implementation choices and a vertical-slice proof. Do not describe this work as migration from an existing React Native client or imply that such a client is currently shipped.
 
 ### Widget principles
 Widgets must be useful at a glance and support safe direct actions:
@@ -83,16 +83,16 @@ The exact offline write matrix must be specified per entity and operation before
 - App launch and calendar scrolling have measurable performance budgets.
 - Screen-reader labels, dynamic font scaling, contrast and keyboard support.
 - E2E coverage for Android widgets/actions, web responsive flows and cross-client synchronization.
-- Data migration and rollback plan before replacing an existing client.
+- If a mobile client is later deployed and subsequently replaced, require a data migration and rollback plan before that replacement.
 
 ## 7. Delivery sequence
 
-1. Audit current React Native/Expo client and backend API coverage.
+1. Audit the current responsive web client, backend API coverage and the recorded React Native/Expo technology decision; confirm that no mobile client exists in this repository.
 2. Define shared client API contract and offline operation matrix.
 3. Build Android native proof: sign-in, today view, task quick capture, one Glance widget and sync.
 4. Build/validate responsive web shell and calendar flows.
 5. Add cross-client conflict and offline E2E tests.
-6. Only then decide the production migration and deprecation plan for the current mobile client.
+6. Only then decide whether to implement the selected mobile stack or adopt the Kotlin/Compose target; there is no in-repository React Native client to migrate or deprecate.
 
 ## 8. Non-goals
 

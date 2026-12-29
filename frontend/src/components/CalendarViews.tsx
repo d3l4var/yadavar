@@ -225,7 +225,7 @@ export function SeasonView({
             <button
               key={bucket.key}
               type="button"
-              onClick={() => onPickMonth(`${bucket.key}-01`)}
+              onClick={() => onPickMonth(bucket.starts_at ?? `${bucket.key}-01`)}
               className="card p-4 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.16})` }}
             >

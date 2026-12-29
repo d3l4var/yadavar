@@ -130,6 +130,11 @@ test.describe('structured label profiles', () => {
     await learningEditor.locator('summary').click();
     await learningEditor.getByLabel('سطح تحصیلات').fill('draft-only');
 
+    // The label detail is a modal; close it before selecting another card.
+    // The modal unmounts the editor, and the next selection must start clean.
+    await page.keyboard.press('Escape');
+    await expect(learningEditor).toHaveCount(0);
+
     const exerciseCard = page.getByTestId(`label-card-${exerciseLabelId}`);
     await expect(exerciseCard).toBeVisible();
     await exerciseCard.click();

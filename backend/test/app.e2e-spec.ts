@@ -295,10 +295,10 @@ describe('Yadavar API (e2e)', () => {
           end: '2026-03-31T22:00:00.000Z',
         });
         expect(summary.body.data.totals.entry_count).toBe(2);
-        expect(buckets.get('2026-03-28').busy_minutes).toBe(60);
-        expect(buckets.get('2026-03-29').busy_minutes).toBe(1380);
-        expect(buckets.get('2026-03-30').busy_minutes).toBe(1440);
-        expect(buckets.get('2026-03-29').entry_count).toBe(2);
+        expect(buckets.get('2026-03-28')?.busy_minutes).toBe(60);
+        expect(buckets.get('2026-03-29')?.busy_minutes).toBe(1380);
+        expect(buckets.get('2026-03-30')?.busy_minutes).toBe(1440);
+        expect(buckets.get('2026-03-29')?.entry_count).toBe(2);
         expect(goals.body.data.range).toEqual(summary.body.data.range);
         expect(goals.body.data.timezone).toBe('Europe/Berlin');
         expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);

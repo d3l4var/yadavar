@@ -43,6 +43,8 @@ import {
   fmtTime,
   fmtWeekday,
   localDateKey,
+  parseLocalDateKey,
+  parseLocalMonthKey,
   sameDay,
   startOfDay,
   startOfWeek,
@@ -416,7 +418,7 @@ export default function CalendarPage() {
               summary={summary.data}
               goals={goals.data?.goals ?? []}
               onPickDay={(iso) => {
-                setAnchor(new Date(iso));
+                setAnchor(parseLocalDateKey(iso));
                 setView('day');
               }}
             />
@@ -425,7 +427,7 @@ export default function CalendarPage() {
               summary={summary.data}
               goals={goals.data?.goals ?? []}
               onPickMonth={(iso) => {
-                setAnchor(new Date(iso));
+                setAnchor(parseLocalMonthKey(iso));
                 setView('month');
               }}
             />

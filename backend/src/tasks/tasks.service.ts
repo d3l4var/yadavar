@@ -81,6 +81,12 @@ export const BreakdownSchema = z.object({
 
 export const ProgressStepCreateSchema = z.object({ title: z.string().trim().min(1).max(500) });
 export const ProgressStepUpdateSchema = z.object({ is_completed: z.boolean() });
+export const AssistStartSchema = z.object({
+  progress_step_id: z.string().uuid().optional(),
+  confirm_micro_start: z.boolean().optional(),
+}).refine((value) => Boolean(value.progress_step_id) !== Boolean(value.confirm_micro_start), {
+  message: 'Choose one suggested progress step or explicitly confirm the micro-start',
+});
 
 /** A task row as `hydrate` receives it: with its progress steps included. */
 type TaskWithSteps = Prisma.tasksGetPayload<{ include: { task_progress_steps: true } }>;
@@ -510,30 +516,128 @@ export class TasksService {
   }
 
   // ---------- Initiation assist (F08) ----------
+  /**
+   * One canonical resolver is shared by start and continue assist. A real
+   * progress step always wins; generated micro-start copy is explicitly marked
+   * as a proposal and is never persisted until the user confirms it.
+   */
+  private resolveAssistAction(task: Awaited<ReturnType<TasksService['get']>>) {
+    const steps = task.progress_steps ?? [];
+    const next = steps.find((step) => !step.is_completed);
+    if (next) {
+      return {
+        state: 'ready' as const,
+        action: {
+          kind: 'progress_step' as const,
+          source: 'existing_step' as const,
+          progress_step_id: next.id,
+          title: next.title,
+          estimated_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+          requires_confirmation: false,
+        },
+      };
+    }
+    if (steps.length > 0) return { state: 'all_complete' as const, action: null };
+    return {
+      state: 'ready' as const,
+      action: {
+        kind: 'micro_start' as const,
+        source: 'suggested_micro_start' as const,
+        progress_step_id: null,
+        title: 'Open the relevant material and identify the first concrete action.',
+        estimated_minutes: 5,
+        requires_confirmation: true,
+      },
+    };
+  }
+
   async startAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
-    const firstStep = task.progress_steps?.[0]?.title;
     return {
       task_id: task.id,
-      first_step: firstStep ?? `فقط شروع کن: ${task.title} را باز کن و ۵ دقیقه روی آن بمان`,
-      smaller_version: `نسخه کوچک‌تر: فقط اولین بخش «${task.title}» را انجام بده`,
-      estimated_first_step_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+      ...this.resolveAssistAction(task),
     };
   }
 
   async continueAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
     const steps = task.progress_steps ?? [];
-    const lastCompleted = [...steps].reverse().find((s) => s.is_completed);
-    const next = steps.find((s) => !s.is_completed);
+    const lastCompleted = [...steps].reverse().find((step) => step.is_completed);
+    const resolved = this.resolveAssistAction(task);
+    const latestStart = await this.prisma.task_execution_events.findFirst({
+      where: { task_id: id, user_id: userId, kind: { in: ['STARTED', 'RESUMED'] } },
+      orderBy: { occurred_at: 'desc' },
+    });
+    const activeStepId = typeof latestStart?.note === 'string' && latestStart.note.startsWith('progress_step:')
+      ? latestStart.note.slice('progress_step:'.length)
+      : null;
+    const activeStep = activeStepId ? steps.find((step) => step.id === activeStepId && !step.is_completed) : null;
     const remaining = task.estimated_duration_minutes
       ? Math.max(5, task.estimated_duration_minutes - (task.actual_duration_minutes ?? 0))
       : null;
     return {
       task_id: task.id,
+      state: resolved.state,
       last_completed_step: lastCompleted?.title ?? null,
-      next_step: next?.title ?? `ادامه بده: ${task.title}`,
+      next_action: activeStep
+        ? {
+            kind: 'progress_step' as const,
+            source: 'existing_step' as const,
+            progress_step_id: activeStep.id,
+            title: activeStep.title,
+            estimated_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+            requires_confirmation: false,
+          }
+        : resolved.action,
       estimated_remaining_minutes: remaining,
     };
+  }
+
+  /**
+   * Explicitly accept an assist suggestion and start/resume the task. The
+   * event note records the selected step id so a later Continue Assist can
+   * return to the same incomplete step after an interruption.
+   */
+  async startFromAssist(userId: string, id: string, input: z.infer<typeof AssistStartSchema>) {
+    const task = await this.get(userId, id);
+    const resolved = this.resolveAssistAction(task);
+    if (resolved.state === 'all_complete' || !resolved.action) {
+      throw AppError.validation('All progress steps are already complete');
+    }
+
+    let stepId = resolved.action.progress_step_id;
+    if (input.progress_step_id) {
+      if (resolved.action.kind !== 'progress_step' || input.progress_step_id !== resolved.action.progress_step_id) {
+        throw AppError.validation('The suggested step changed; reload the task and try again');
+      }
+    } else {
+      if (!input.confirm_micro_start || resolved.action.kind !== 'micro_start') {
+        throw AppError.validation('Confirm the suggested micro-start before saving it');
+      }
+      const last = await this.prisma.task_progress_steps.findFirst({
+        where: { task_id: id },
+        orderBy: { step_number: 'desc' },
+      });
+      const created = await this.prisma.task_progress_steps.create({
+        data: {
+          task_id: id,
+          step_number: (last?.step_number ?? 0) + 1,
+          title: resolved.action.title,
+        },
+      });
+      stepId = created.id;
+    }
+
+    const wasInProgress = task.status === 'IN_PROGRESS';
+    const updated = await this.update(userId, id, { status: 'IN_PROGRESS' });
+    await this.prisma.task_execution_events.create({
+      data: {
+        task_id: id,
+        user_id: userId,
+        kind: wasInProgress ? 'RESUMED' : 'STARTED',
+        note: stepId ? `progress_step:${stepId}` : null,
+      },
+    });
+    return { task: updated, started_step_id: stepId };
   }
 }

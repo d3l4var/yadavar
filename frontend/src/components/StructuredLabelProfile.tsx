@@ -46,6 +46,7 @@ export default function StructuredLabelProfile({ labelId, templateKey }: Props) 
   const validKey = templateKey && Object.prototype.hasOwnProperty.call(definitions, templateKey) ? templateKey as TemplateKey : null;
   const profile = useQuery({ queryKey: ['label-profile', labelId], queryFn: () => get<Profile>(`/labels/${labelId}/profile`), enabled: !!validKey });
   const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [listInput, setListInput] = useState<Record<string, string>>({});
   const values = useMemo(() => ({ ...(profile.data?.preferences ?? {}), ...draft }), [profile.data, draft]);
   const save = useMutation({
     mutationFn: () => put<Profile>(`/labels/${labelId}/profile`, draft),
@@ -60,28 +61,26 @@ export default function StructuredLabelProfile({ labelId, templateKey }: Props) 
   const labelFor = (key: string) => t(`labels.profileFields.${key}`);
   const optionsFor = (key: string, value: string) => t(`labels.profileOptions.${key}.${value}`);
   return <section className="rounded-xl border border-ink-100 p-3" data-testid="structured-label-profile">
-    <div className="mb-3">
-      <h3 className="text-sm font-semibold text-ink-800">{t('labels.profileTitle')}</h3>
-      <p className="mt-1 text-xs leading-5 text-ink-500">{t('labels.profileHint')}</p>
-    </div>
-    <div className="grid gap-3 sm:grid-cols-2">
-      {fields.map((field) => <Field key={field.key} label={labelFor(field.key)} hint={field.kind === 'list' ? t('labels.listHint') : field.kind === 'multi' ? t('labels.multiHint') : undefined}>
-        {field.kind === 'multi' ? <div className="flex flex-wrap gap-2">
-          {(field.options ?? []).map((option) => {
-            const selected = Array.isArray(values[field.key]) ? values[field.key] as string[] : [];
-            return <label key={option} className="flex items-center gap-1.5 rounded-lg border border-ink-100 px-2 py-1.5 text-xs">
-              <input type="checkbox" checked={selected.includes(option)} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.checked ? [...selected, option] : selected.filter((item) => item !== option) }))} />
-              {optionsFor(field.key, option)}
-            </label>;
-          })}
-        </div> : field.kind === 'choice' ? <select className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value || undefined }))}>
-          <option value="">{t('common.optional')}</option>
-          {(field.options ?? []).map((option) => <option key={option} value={option}>{optionsFor(field.key, option)}</option>)}
-        </select> : <input className="input" value={field.kind === 'list' ? (Array.isArray(values[field.key]) ? (values[field.key] as string[]).join(', ') : '') : String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: field.kind === 'list' ? e.target.value.split(',').map((x) => x.trim()).filter(Boolean) : (e.target.value.trim() ? e.target.value : undefined) }))} />}
-      </Field>)}
-    </div>
-    <div className="mt-3 flex justify-end">
-      <button type="button" className="btn-primary" disabled={save.isPending || Object.keys(draft).length === 0} onClick={() => save.mutate()}>{save.isPending ? t('common.loading') : t('common.saveChanges')}</button>
-    </div>
+    <details className="group">
+      <summary className="cursor-pointer list-none text-sm font-semibold text-ink-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500">{t('labels.profileTitle')} <span className="ms-2 text-xs font-normal text-ink-500">{t('labels.profileHint')}</span></summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {fields.map((field) => <Field key={field.key} label={labelFor(field.key)} hint={field.kind === 'list' ? t('labels.listHint') : field.kind === 'multi' ? t('labels.multiHint') : undefined}>
+          {field.kind === 'list' ? <div>
+            <div className="flex gap-2">
+              <input className="input min-w-0 flex-1" value={listInput[field.key] ?? ''} aria-label={labelFor(field.key)} onChange={(e) => setListInput((old) => ({ ...old, [field.key]: e.target.value }))} onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); const value = (listInput[field.key] ?? '').trim(); const current = Array.isArray(values[field.key]) ? values[field.key] as string[] : []; if (value && !current.includes(value)) setDraft((old) => ({ ...old, [field.key]: [...current, value] })); setListInput((old) => ({ ...old, [field.key]: '' })); }
+              }} />
+              <button type="button" className="btn-secondary shrink-0" onClick={() => { const value = (listInput[field.key] ?? '').trim(); const current = Array.isArray(values[field.key]) ? values[field.key] as string[] : []; if (value && !current.includes(value)) setDraft((old) => ({ ...old, [field.key]: [...current, value] })); setListInput((old) => ({ ...old, [field.key]: '' })); }}>{t('labels.addValue')}</button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(Array.isArray(values[field.key]) ? values[field.key] as string[] : []).map((value) => <span key={value} className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-2 py-1 text-xs text-ink-700">{value}<button type="button" className="rounded-full text-ink-500 hover:text-red-600" aria-label={t('labels.removeValueAria', { value })} onClick={() => setDraft((old) => ({ ...old, [field.key]: (Array.isArray(values[field.key]) ? values[field.key] as string[] : []).filter((item) => item !== value) }))}>×</button></span>)}
+            </div>
+          </div> : field.kind === 'multi' ? <div className="flex flex-wrap gap-2">
+            {(field.options ?? []).map((option) => { const selected = Array.isArray(values[field.key]) ? values[field.key] as string[] : []; return <label key={option} className="flex items-center gap-1.5 rounded-lg border border-ink-100 px-2 py-1.5 text-xs"><input type="checkbox" checked={selected.includes(option)} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.checked ? [...selected, option] : selected.filter((item) => item !== option) }))} />{optionsFor(field.key, option)}</label>; })}
+          </div> : field.kind === 'choice' ? <select className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value || undefined }))}><option value="">{t('common.optional')}</option>{(field.options ?? []).map((option) => <option key={option} value={option}>{optionsFor(field.key, option)}</option>)}</select> : <input className="input" value={String(values[field.key] ?? '')} onChange={(e) => setDraft((old) => ({ ...old, [field.key]: e.target.value.trim() ? e.target.value : undefined }))} />}
+        </Field>)}
+      </div>
+      <div className="mt-3 flex justify-end"><button type="button" className="btn-primary" disabled={save.isPending || Object.keys(draft).length === 0} onClick={() => save.mutate()}>{save.isPending ? t('common.loading') : t('common.saveChanges')}</button></div>
+    </details>
   </section>;
 }

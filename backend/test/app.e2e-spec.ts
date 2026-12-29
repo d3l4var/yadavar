@@ -243,14 +243,16 @@ describe('Yadavar API (e2e)', () => {
     });
 
     it('buckets aggregate entries and all-day goals in the selected calendar timezone across DST', async () => {
-      await prisma.calendars.update({ where: { id: calendarId }, data: { timezone: 'Europe/Berlin' } });
+      const selectedCalendar = await prisma.calendars.create({
+        data: { user_id: userId, name: `Berlin ${Date.now()}`, timezone: 'Europe/Berlin' },
+      });
       const otherCalendar = await prisma.calendars.create({
         data: { user_id: userId, name: `Los Angeles ${Date.now()}`, timezone: 'America/Los_Angeles' },
       });
 
       await prisma.calendar_entries.create({
         data: {
-          calendar_id: calendarId,
+          calendar_id: selectedCalendar.id,
           entry_type: 'FIXED_COMMITMENT',
           title: 'DST multi-day block',
           start_at: new Date('2026-03-28T22:00:00.000Z'),
@@ -279,7 +281,7 @@ describe('Yadavar API (e2e)', () => {
         },
       });
 
-      const query = `view=month&anchor=2026-03-29&calendar_id=${calendarId}`;
+      const query = `view=month&anchor=2026-03-29&calendar_id=${selectedCalendar.id}`;
       const summary = await request(http).get(`/api/v1/calendar/summary?${query}`).set(auth()).expect(200);
       const goals = await request(http).get(`/api/v1/calendar/goals?${query}`).set(auth()).expect(200);
       const buckets = new Map(summary.body.data.buckets.map((bucket: any) => [bucket.key, bucket]));
@@ -297,6 +299,9 @@ describe('Yadavar API (e2e)', () => {
       expect(goals.body.data.range).toEqual(summary.body.data.range);
       expect(goals.body.data.timezone).toBe('Europe/Berlin');
       expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);
+
+      await prisma.calendar_entries.deleteMany({ where: { calendar_id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+      await prisma.calendars.deleteMany({ where: { id: { in: [selectedCalendar.id, otherCalendar.id] } } });
     });
 
     it('answers a place search with a shape the picker can render', async () => {

@@ -28,6 +28,12 @@ describe('calendar timezone aggregate periods', () => {
     expect(dateKeyAt(new Date('2026-03-20T20:29:59.999Z'), 'Asia/Tehran')).toBe('2026-03-20');
   });
 
+  it('resolves the first valid local instant when a timezone skips midnight', () => {
+    const start = zonedStartOfDay('2018-11-04', 'America/Sao_Paulo');
+    expect(start.toISOString()).toBe('2018-11-04T03:00:00.000Z');
+    expect(dateKeyAt(start, 'America/Sao_Paulo')).toBe('2018-11-04');
+  });
+
   it('uses 23-hour and 25-hour local days across Berlin DST transitions', () => {
     const spring = zonedStartOfDay('2026-03-29', 'Europe/Berlin').getTime();
     const springNext = zonedStartOfDay(addDateDays('2026-03-29', 1), 'Europe/Berlin').getTime();

@@ -931,7 +931,7 @@ export default function Tasks() {
                       <p>{t('tasks.assistAllComplete')}</p>
                     ) : startAssist.data.action ? (
                       <>
-                        <p>{startAssist.data.action.title}</p>
+                        <p>{startAssist.data.action.kind === 'micro_start' ? t('tasks.assistMicroStart') : startAssist.data.action.title}</p>
                         {startAssist.data.action.requires_confirmation && (
                           <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
                         )}
@@ -961,7 +961,7 @@ export default function Tasks() {
                       <p>{t('tasks.assistAllComplete')}</p>
                     ) : continueAssist.data.next_action ? (
                       <>
-                        <p>{t('tasks.nextStep', { step: continueAssist.data.next_action.title })}</p>
+                        <p>{t('tasks.nextStep', { step: continueAssist.data.next_action.kind === 'micro_start' ? t('tasks.assistMicroStart') : continueAssist.data.next_action.title })}</p>
                         {continueAssist.data.next_action.requires_confirmation && (
                           <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
                         )}

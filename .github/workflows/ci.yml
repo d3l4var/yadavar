@@ -270,6 +270,12 @@ jobs:
       - name: Multi-day label probes (spread, overlap, label edit)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-multiday-labels.mjs
 
+      # v0.39 (#165) — the documented external connector flow: service token ->
+      # capture/quick -> owner reads the item -> scope/revoke refusals -> widget ->
+      # webhook loopback refused by the SSRF guard.
+      - name: Assistant connector probes (service token, capture, widget, webhook guard)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-assistant-connector.mjs
+
       # #57 item 5 — the HTTP penetration pass: rate limit + Retry-After, token
       # tampering, oversized body/upload, traversal filename, cross-user delete,
       # security headers, CORS, error envelopes. Runs last: its burst spends the

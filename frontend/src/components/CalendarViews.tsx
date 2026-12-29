@@ -16,29 +16,33 @@ export interface SummaryBucket {
 }
 
 /**
- * A range that came from an all-day entry has no clock time to show: the stored
- * instants are UTC midnights, which in Tehran read «03:30–03:30». It says
- * «تمام روز» instead of printing a time nobody has.
+ * An all-day range has no clock time to show. It says «تمام روز» instead of
+ * printing the calendar-timezone midnight boundaries as if they were clock times.
  */
-export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string) =>
-  range.all_day ? allDayLabel : timeRange(range.start, range.end);
+export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string, timeZone?: string) =>
+  range.all_day ? allDayLabel : timeRange(range.start, range.end, timeZone);
 
 /**
  * Consistent time display in every view: "10:00–11:00".
  * Latin digits on purpose — times are technical data and must read the same in
  * fa/en/ar, matching the week and day grids.
  */
-export const timeRange = (start: string, end: string) => {
-  const fmt = (iso: string) => {
-    const d = new Date(iso);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
+export const timeRange = (start: string, end: string, timeZone?: string) => {
+  const fmt = (iso: string) => new Intl.DateTimeFormat('en-GB', {
+    ...(timeZone ? { timeZone } : {}),
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
   return `${fmt(start)}–${fmt(end)}`;
 };
 
 export interface CalendarSummary {
   view: 'month' | 'season' | 'year';
   label: string;
+  calendar_id: string | null;
+  timezone: string;
+  timezone_source: 'calendar' | 'user' | 'default';
   season: 'spring' | 'summer' | 'autumn' | 'winter';
   hemisphere: 'north' | 'south';
   range: { start: string; end: string };
@@ -61,9 +65,9 @@ const SHORT_MONTH = (key: string) => {
  * that instant, so a Persian-year bucket reads «فروردین» instead of being parsed
  * as a Gregorian year/month pair.
  */
-const monthName = (bucket: SummaryBucket, style: 'long' | 'short') =>
+const monthName = (bucket: SummaryBucket, style: 'long' | 'short', timeZone = 'UTC') =>
   bucket.starts_at
-    ? new Intl.DateTimeFormat(intlLocale(), { month: style, timeZone: 'UTC' }).format(new Date(bucket.starts_at))
+    ? new Intl.DateTimeFormat(intlLocale(), { month: style, timeZone }).format(new Date(bucket.starts_at))
     : style === 'long'
       ? MONTH_LABEL(bucket.key)
       : SHORT_MONTH(bucket.key);
@@ -103,7 +107,11 @@ export function MonthView({
   // The month view's visual change: a day a goal spans carries that goal's own
   // colour as a ring — the same language as the week grid's all-day ring, so
   // the commitment reads through both horizons without learning new shapes.
-  const rings = goalDayColors(goals);
+  const rings = goalDayColors(goals, summary.timezone);
+  const todayParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: summary.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const todayKey = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`;
 
   return (
     <div className="space-y-3">
@@ -119,9 +127,7 @@ export function MonthView({
           ))}
           {buckets.map((bucket) => {
             const intensity = bucket.busy_minutes / max;
-            // Summary buckets are currently keyed by UTC days on the API. Keep the
-            // marker in that same key space until timezone-aware aggregation lands.
-            const today = bucket.key === new Date().toISOString().slice(0, 10);
+            const today = bucket.key === todayKey;
             const ring = rings.get(bucket.key);
             return (
               <button
@@ -163,7 +169,7 @@ export function MonthView({
                   <span className="w-full space-y-0.5 text-[10px] leading-tight text-ink-500">
                     {(bucket.ranges ?? []).slice(0, 2).map((range) => (
                       <span key={range.start} className="block truncate" dir="ltr">
-                        {rangeText(range, t('calendarViews.allDay'))}
+                        {rangeText(range, t('calendarViews.allDay'), summary.timezone)}
                       </span>
                     ))}
                     {bucket.entry_count > 2 && <span className="block text-ink-400">+{bucket.entry_count - 2}</span>}
@@ -174,7 +180,7 @@ export function MonthView({
           })}
         </div>
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }
@@ -219,18 +225,18 @@ export function SeasonView({
             <button
               key={bucket.key}
               type="button"
-              onClick={() => onPickMonth(`${bucket.key}-01`)}
+              onClick={() => onPickMonth(bucket.starts_at ?? `${bucket.key}-01`)}
               className="card p-4 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.16})` }}
             >
-              <p className="text-sm font-medium text-ink-800">{monthName(bucket, 'long')}</p>
+              <p className="text-sm font-medium text-ink-800">{monthName(bucket, 'long', summary.timezone)}</p>
               <p className="mt-1 text-xs text-ink-500">
                 {bucket.entry_count} · {durationLabel(bucket.busy_minutes)}
               </p>
               <div className="mt-1.5 space-y-0.5 text-[10px] text-ink-500">
                 {(bucket.ranges ?? []).slice(0, 3).map((range) => (
                   <p key={range.start} className="truncate">
-                    <span dir="ltr">{rangeText(range, t('calendarViews.allDay'))}</span> — {range.title}
+                    <span dir="ltr">{rangeText(range, t('calendarViews.allDay'), summary.timezone)}</span> — {range.title}
                   </p>
                 ))}
               </div>
@@ -245,7 +251,7 @@ export function SeasonView({
           );
         })}
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }
@@ -287,23 +293,23 @@ export function YearView({
             <button
               key={bucket.key}
               type="button"
-              onClick={() => onPickMonth(`${bucket.key}-01`)}
+              onClick={() => onPickMonth(bucket.starts_at ?? `${bucket.key}-01`)}
               className="rounded-xl border border-ink-200 p-3 text-end transition hover:border-primary-300"
               style={{ background: `rgb(var(--primary-500) / ${0.04 + intensity * 0.3})` }}
             >
-              <p className="text-xs font-medium text-ink-700">{monthName(bucket, 'short')}</p>
+              <p className="text-xs font-medium text-ink-700">{monthName(bucket, 'short', summary.timezone)}</p>
               <p className="mt-1 text-lg font-semibold text-ink-900">{bucket.entry_count}</p>
               <p className="text-[10px] text-ink-500">{durationLabel(bucket.busy_minutes)}</p>
               {bucket.ranges?.[0] && (
                 <p className="mt-1 truncate text-[10px] text-ink-400" dir="ltr">
-                  {rangeText(bucket.ranges[0], t('calendarViews.allDay'))}
+                  {rangeText(bucket.ranges[0], t('calendarViews.allDay'), summary.timezone)}
                 </p>
               )}
             </button>
           );
         })}
       </div>
-      <GoalSection goals={goals} />
+      <GoalSection goals={goals} timeZone={summary.timezone} />
     </div>
   );
 }

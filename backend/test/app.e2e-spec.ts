@@ -919,6 +919,72 @@ describe('Yadavar API (e2e)', () => {
     });
   });
 
+  describe('focus rooms (v0.40)', () => {
+    const room = `e2e-focus-${Date.now()}`;
+    let secondAuth: Record<string, string>;
+
+    beforeAll(async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({
+          email: `e2e-focus-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`,
+          password: 'FocusRoom12345!',
+          display_name: 'همراه دوم',
+        })
+        .expect(201);
+      secondAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+    });
+
+    it('joins, sees the other participant, and leaves', async () => {
+      const a = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 25 }).expect(201);
+      expect(a.body.data.room).toBe(room);
+      expect(a.body.data.participants).toHaveLength(1);
+      expect(a.body.data.participants[0].state).toBe('focusing');
+      expect(a.body.data.participants[0].minutes).toBe(25);
+      // ADR-BD-001: the room never carries the user id.
+      expect(a.body.data.participant_id).not.toBe(userId);
+      expect(JSON.stringify(a.body.data)).not.toContain(userId);
+
+      const b = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/join`)
+        .set(secondAuth)
+        .send({ state: 'break', minutes: 50 })
+        .expect(201);
+      expect(b.body.data.participants).toHaveLength(2);
+
+      const seen = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(seen.body.data.participants).toHaveLength(2);
+      expect(seen.body.data.participants.map((p: any) => p.name)).toContain('همراه دوم');
+
+      const heartbeat = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/heartbeat`)
+        .set(auth())
+        .send({ minutes: 25 })
+        .expect(201);
+      expect(heartbeat.body.data.participants).toHaveLength(2);
+      expect(
+        heartbeat.body.data.participants.find((p: any) => p.participant_id === a.body.data.participant_id).joined_at,
+      ).toBe(a.body.data.participants[0].joined_at);
+
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(secondAuth).send({}).expect(201);
+      const after = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(after.body.data.participants).toHaveLength(1);
+      expect(after.body.data.participants[0].participant_id).toBe(a.body.data.participant_id);
+    });
+
+    it('hides the room from non-members and rejects a bad code or length', async () => {
+      await request(http).get(`/api/v1/focus/rooms/${room}`).set(secondAuth).expect(404);
+      const badCode = await request(http).post('/api/v1/focus/rooms/AB/join').set(auth()).send({}).expect(400);
+      expect(badCode.body.error.code).toBe('VALIDATION_ERROR');
+      const badMinutes = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 30 }).expect(400);
+      expect(badMinutes.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    afterAll(async () => {
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(auth()).send({});
+    });
+  });
+
   describe('PS1 model registry (AI gate + resolution + ledger)', () => {
     it('reports the model the registry would pick, not a hardcoded name', async () => {
       const res = await request(http).get('/api/v1/ai/settings').set(auth()).expect(200);

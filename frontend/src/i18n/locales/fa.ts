@@ -1185,6 +1185,25 @@ const fa = {
       quiet: 'این هفته چیزی ثبت نشده؛ همین که برگشتی کافی است.',
     },
   },
+  focus: {
+    title: 'اتاق تمرکز',
+    subtitle: 'با حضور دیگری شروع کن: کد اتاق را وارد کن و ۲۵ یا ۵۰ دقیقه با هم‌تمرکزها بمان.',
+    codePlaceholder: 'کد اتاق (مثلاً study-room)',
+    minutesLabel: 'مدت جلسه',
+    minutes25: '۲۵ دقیقه',
+    minutes50: '۵۰ دقیقه',
+    join: 'پیوستن',
+    leave: 'خروج از اتاق',
+    room: 'اتاق {{room}}',
+    participants: '{{count}} نفر',
+    remaining: '{{minutes}} دقیقه باقی‌مانده',
+    joined: 'به اتاق پیوستی',
+    left: 'از اتاق خارج شدی',
+    stateFocusing: 'در حال تمرکز',
+    stateBreak: 'استراحت',
+    anonymous: 'همراه',
+    you: 'تو',
+  },
 };
 
 export default fa;

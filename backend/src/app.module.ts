@@ -40,6 +40,7 @@ import { AgentModule } from './agent/agent.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { SecurityHeadersMiddleware } from './common/http/security-headers.middleware';
 import { DiscoveryModule } from './discovery/discovery.module';
+import { FocusModule } from './focus/focus.module';
 
 @Module({
   imports: [
@@ -98,6 +99,8 @@ import { DiscoveryModule } from './discovery/discovery.module';
     IntegrationsModule,
     CalDavModule,
     AgentModule,
+    // v0.40 (A) — focus rooms (body doubling, presence only; ADR-BD-001).
+    FocusModule,
     // A5 — the internal scheduler tick (called by the container's timer, not nginx).
     SchedulerModule,
   ],

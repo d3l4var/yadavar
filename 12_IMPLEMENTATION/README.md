@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۵۶ unit (۹۲ suite) + ۲۰۸ e2e (PostgreSQL/Redis واقعی) + ۱۶۵ Playwright (۴۴ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۶۳ unit (۹۳ suite) + ۲۱۰ e2e (PostgreSQL/Redis واقعی) + ۱۶۷ Playwright (۴۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۵۶ unit (۹۲ suite)
-npm run test:e2e                     # ۲۰۸ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۳۶۳ unit (۹۳ suite)
+npm run test:e2e                     # ۲۱۰ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۵۶/۱۳۵۶ (۹۲ suite) |
-| `npm run test:e2e` | ۲۰۸/۲۰۸ (۳ suite) |
+| `npm test` | ۱۳۶۳/۱۳۶۳ (۹۳ suite) |
+| `npm run test:e2e` | ۲۱۰/۲۱۰ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۵/۱۶۵ (۴۴ فایل) |
+| `npx playwright test` | ۱۶۷/۱۶۷ (۴۵ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -629,6 +629,21 @@ i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 
   باطل‌شده (۴۰۱) → ویجت → رد مقصد loopback توسط SSRF guard.
 
 مرجع: #165، #145 (E)، `01_RESEARCH/Competitor_Analysis_Report.md` §۸ و §۹.
+
+---
+
+## v0.40 — حضور هم‌تمرکز (بدی‌دابلینگ سبک) + ADR-BD-001 (A)
+
+اتاق‌های تمرکز با **حضور زودگذر** (بدون ویدیو/صدا/چت): کاربر با کد اتاق می‌پیوندد (۲۵ یا ۵۰
+دقیقه) و فقط نام نمایشی/حالت/زمان همراهان را می‌بیند. حضور در Redis با TTL ۱۲۰ ثانیه و
+heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. شناسهٔ همراه `sha256(user:room)[:12]` است
+و `user_id` هرگز در پاسخ نیست. غیرعضو اتاق را ۴۰۴ می‌بیند؛ سقف ۱۲ نفر؛ کد
+`[a-z0-9-]{3,32}`. مدل حریم خصوصی در `04_ARCHITECTURE/ADR-BD-001_Body_Doubling_Presence_v1.0.md`.
+
+- کد: `backend/src/focus/` (service/controller/module)، `frontend/src/components/FocusRoomCard.tsx` (کارت Today)
+- OpenAPI: `/focus/rooms/{code}` (join/heartbeat/leave/get) + schema `FocusRoom`
+- تست: unit `focus.service.spec.ts` (۷) · e2e (۲) · Playwright `focus-room.spec.ts` (۲)
+- مرجع: #167، #145 (A)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
 
 ---
 

@@ -44,6 +44,7 @@ test.describe('structured label profiles', () => {
 
   async function signIn(page: import('@playwright/test').Page) {
     await page.addInitScript((value) => {
+      localStorage.setItem('yadavar.lang', 'fa');
       localStorage.setItem('yadavar-auth', JSON.stringify({ state: value, version: 0 }));
     }, session);
   }

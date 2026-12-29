@@ -60,7 +60,9 @@ test('the month today ring follows the calendar timezone across a timezone bound
   await expect(tehranCell).toBeVisible();
   // The ring belongs to Tehran's today — the day the entry lives on.
   await expect(tehranCell).toHaveClass(/border-primary-500/);
-  await expect(tehranCell).toContainText('جلسهٔ مرز منطقهٔ زمانی');
+  // Compact month cells intentionally show the time range, not the entry title.
+  // This also proves that the range is formatted in the calendar timezone.
+  await expect(tehranCell).toContainText('09:00–10:00');
 
   // The browser's own day must NOT carry the ring: with the old UTC key the
   // marker landed here and Tehran's today went unmarked.

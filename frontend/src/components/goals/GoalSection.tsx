@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Target } from 'lucide-react';
-import { fmtDate } from '../../lib/format';
+import { allDayUtcToDates, addCalendarDays, dateInCalendarZone } from '../../lib/calendar-date';
 import { labelColor } from '../../lib/color';
 /**
  * One goal record, as the goals endpoint returns it: an all-day entry — the
@@ -34,29 +34,21 @@ export const goalColor = (goal: CalendarGoal): string | null =>
  * that ends at midnight counts its last day too (`end - 1ms`, as everywhere
  * else in this calendar).
  */
-export const goalDayColors = (goals: CalendarGoal[]): Map<string, string> => {
-  const DAY = 86_400_000;
-  const utcDayStart = (ms: number) => {
-    const d = new Date(ms);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  };
+export const goalDayColors = (goals: CalendarGoal[], timeZone = 'UTC'): Map<string, string> => {
   const map = new Map<string, string>();
   for (const goal of goals) {
     const color = goalColor(goal);
     if (!color) continue;
-    const startMs = new Date(goal.start_at).getTime();
-    const endMs = new Date(goal.end_at).getTime();
-    const to = endMs > startMs ? endMs - 1 : endMs;
-    for (let cursor = utcDayStart(startMs); cursor <= to; cursor += DAY) {
-      const key = new Date(cursor).toISOString().slice(0, 10);
-      if (!map.has(key)) map.set(key, color);
+    const { startDate, endDate } = allDayUtcToDates(goal.start_at, goal.end_at, timeZone);
+    for (let day = startDate; day <= endDate; day = addCalendarDays(day, 1)) {
+      if (!map.has(day)) map.set(day, color);
     }
   }
   return map;
 };
 
 /** One goal card: what it is, when it runs, how its tasks are going. */
-export function GoalCard({ goal }: { goal: CalendarGoal }) {
+export function GoalCard({ goal, timeZone = 'UTC' }: { goal: CalendarGoal; timeZone?: string }) {
   const { t } = useTranslation();
   const color = goalColor(goal);
   const percent =
@@ -71,7 +63,7 @@ export function GoalCard({ goal }: { goal: CalendarGoal }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-ink-800">{goal.title}</p>
         <p className="text-[10px] text-ink-400" dir="ltr">
-          {fmtDate(goal.start_at)} → {fmtDate(goal.end_at)}
+          {formatDateKey(startDate)} → {formatDateKey(endDate)}
         </p>
       </div>
       {goal.description && <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-ink-500">{goal.description}</p>}
@@ -110,7 +102,7 @@ export function GoalCard({ goal }: { goal: CalendarGoal }) {
  * what it is *for*, not only how busy it is — the grid above counts blocks,
  * this section names the commitments that span it.
  */
-export function GoalSection({ goals, className }: { goals: CalendarGoal[]; className?: string }) {
+export function GoalSection({ goals, className, timeZone = 'UTC' }: { goals: CalendarGoal[]; className?: string; timeZone?: string }) {
   const { t } = useTranslation();
   return (
     <section className={clsx('card p-4', className)} data-testid="goal-section">
@@ -128,7 +120,7 @@ export function GoalSection({ goals, className }: { goals: CalendarGoal[]; class
       ) : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-testid="goal-list">
           {goals.map((goal) => (
-            <GoalCard key={goal.id} goal={goal} />
+            <GoalCard key={goal.id} goal={goal} timeZone={timeZone} />
           ))}
         </div>
       )}

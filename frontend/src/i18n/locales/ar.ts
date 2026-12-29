@@ -1161,6 +1161,30 @@ const ar = {
     overdueHint: 'قائمة المهام',
     skip: 'ليس الآن، سأتصفح بنفسي',
   },
+  weekly: {
+    title: 'خلاصة الأسبوع',
+    period: '{{from}} إلى {{to}}',
+    read: 'اقرأ بصوت عالٍ',
+    stop: 'إيقاف',
+    unavailable: 'خلاصة الأسبوع غير متاحة',
+    unavailableHint: 'حاول مرة أخرى بعد قليل.',
+    chip: {
+      completed: 'منجزة',
+      created: 'جديدة',
+      overdue: 'متأخرة',
+      checkins: 'تسجيلات',
+      entries: 'كتل التقويم',
+      energy: 'الطاقة',
+    },
+    energyLevel: { LOW: 'منخفضة', MEDIUM: 'متوسطة', HIGH: 'عالية' },
+    narrative: {
+      completed: 'أُنجزت {{count}} مهمة هذا الأسبوع.',
+      bestDay: 'كان أفضل يوم لك {{date}} ({{count}} مهام).',
+      checkins: 'سُجّل {{count}} تسجيل.',
+      overdue: '{{count}} مهمة متأخرة بانتظارك؛ لا يلزم إنجازها كلها اليوم.',
+      quiet: 'لم يُسجَّل شيء هذا الأسبوع؛ عودتك وحدها تكفي.',
+    },
+  },
 };
 
 export default ar;

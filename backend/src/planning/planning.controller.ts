@@ -97,6 +97,12 @@ export class PlanningController {
     return this.planning.dailyReview(user.userId, date);
   }
 
+  @Scopes('planning.read')
+  @Get('weekly-summary')
+  weeklySummary(@CurrentUser() user: AuthUser, @Query('end') end?: string) {
+    return this.planning.weeklySummary(user.userId, end);
+  }
+
   @Scopes('planning.write')
   @Post('daily-review/decisions')
   dailyReviewDecisions(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(DailyReviewDecisionsSchema)) body: z.infer<typeof DailyReviewDecisionsSchema>) {

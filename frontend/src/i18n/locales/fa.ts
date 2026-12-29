@@ -1161,6 +1161,30 @@ const fa = {
     overdueHint: 'فهرست کارها',
     skip: 'فعلاً نه، خودم می‌گردم',
   },
+  weekly: {
+    title: 'خلاصهٔ هفته',
+    period: '{{from}} تا {{to}}',
+    read: 'بخوان',
+    stop: 'توقف',
+    unavailable: 'خلاصهٔ هفته در دسترس نیست',
+    unavailableHint: 'کمی بعد دوباره تلاش کن.',
+    chip: {
+      completed: 'تمام‌شده',
+      created: 'تازه',
+      overdue: 'عقب‌افتاده',
+      checkins: 'چک‌این',
+      entries: 'بلوک تقویم',
+      energy: 'انرژی',
+    },
+    energyLevel: { LOW: 'کم', MEDIUM: 'متوسط', HIGH: 'زیاد' },
+    narrative: {
+      completed: 'این هفته {{count}} کار تمام شد.',
+      bestDay: 'پرکارترین روزت {{date}} بود ({{count}} کار).',
+      checkins: '{{count}} چک‌این ثبت شد.',
+      overdue: '{{count}} کار عقب‌افتاده منتظر است؛ لازم نیست همه را همین امروز.',
+      quiet: 'این هفته چیزی ثبت نشده؛ همین که برگشتی کافی است.',
+    },
+  },
 };
 
 export default fa;

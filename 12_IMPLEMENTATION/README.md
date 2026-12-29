@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۵۰ unit (۹۱ suite) + ۲۰۶ e2e (PostgreSQL/Redis واقعی) + ۱۶۳ Playwright (۴۳ فایل) + smoke با ۱۰۸ بررسی + ۱۷۷ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۳۵۶ unit (۹۲ suite) + ۲۰۸ e2e (PostgreSQL/Redis واقعی) + ۱۶۵ Playwright (۴۴ فایل) + smoke با ۱۰۸ بررسی + ۱۷۷ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۵۰ unit (۹۱ suite)
-npm run test:e2e                     # ۲۰۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۳۵۶ unit (۹۲ suite)
+npm run test:e2e                     # ۲۰۸ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۵۰/۱۳۵۰ (۹۱ suite) |
-| `npm run test:e2e` | ۲۰۶/۲۰۶ (۳ suite) |
+| `npm test` | ۱۳۵۶/۱۳۵۶ (۹۲ suite) |
+| `npm run test:e2e` | ۲۰۸/۲۰۸ (۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۶۳/۱۶۳ (۴۳ فایل) |
+| `npx playwright test` | ۱۶۵/۱۶۵ (۴۴ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۲۹ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -592,6 +592,23 @@ i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 
 - i18n: کلیدهای `onboarding.*` در `fa/en/ar`
 - تست: `frontend/e2e/onboarding.spec.ts` (۲ تست: ذخیرهٔ انتخاب + باز شدن Quick Capture)
 - مرجع: #161، #145 (C+D)، `01_RESEARCH/Competitor_Analysis_Report.md` §۶ و §۹
+
+---
+
+## v0.38 — خلاصهٔ هفتگی + خواندن صوتی (B)
+
+`GET /planning/weekly-summary?end=YYYY-MM-DD` هفت روز تقویمی منتهی به `end` (پیش‌فرض امروز
+به منطقهٔ زمانی کاربر) را خلاصه می‌کند: `stats` (تمام‌شده، تازه، عقب‌افتاده، چک‌این، انرژی
+میانگین، بلوک تقویم، پرکارترین روز)، `days` (۷ ردیف روزانه) و `narrative` قاعده‌محور با
+`message_key` + `params` (کلیدهای `weekly.narrative.*` در fa/en/ar). بدون LLM، بدون
+مایگریشن. کارت `WeeklySummaryCard` در بخش مرور صفحهٔ وظایف کنار `DailyReviewPanel`؛ دکمهٔ
+«بخوان» متن خطوط را با `window.speechSynthesis` مرورگر می‌خواند (بدون provider بیرونی؛ اگر
+مرورگر پشتیبانی نکند دکمه نمایش داده نمی‌شود).
+
+- کد: `backend/src/planning/weekly-summary.ts` (تابع خالص + `averageEnergy`)، `planning.service.ts` (`weeklySummary`)، `planning.controller.ts`، `frontend/src/components/review/WeeklySummaryCard.tsx`، `Tasks.tsx`
+- OpenAPI: `/planning/weekly-summary` + schema `WeeklySummary`
+- تست: unit `weekly-summary.spec.ts` (۶) · e2e (۲) · Playwright `weekly-summary.spec.ts` (۲)
+- مرجع: #163، #145 (B)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
 
 ---
 

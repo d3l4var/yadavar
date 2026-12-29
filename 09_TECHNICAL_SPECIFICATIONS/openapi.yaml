@@ -6166,6 +6166,27 @@ paths:
                 $ref: '#/components/schemas/DailyReview'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /planning/weekly-summary:
+    get:
+      tags: [Planning]
+      summary: خلاصهٔ هفتگی (v0.38) — هفت روز اخیر، حقایق + روایت قاعده‌محور بدون لحن سرزنش
+      operationId: weeklySummary
+      parameters:
+        - name: end
+          in: query
+          description: آخرین روز پنجره (پیش‌فرض امروز به منطقهٔ زمانی کاربر)
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: خلاصهٔ هفت روز
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeeklySummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /planning/daily-review/decisions:
     post:
       tags: [Planning]
@@ -8743,6 +8764,73 @@ components:
         note:
           type: string
           nullable: true
+    WeeklySummary:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            period:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                timezone:
+                  type: string
+            stats:
+              type: object
+              properties:
+                completed:
+                  type: integer
+                created:
+                  type: integer
+                overdue_open:
+                  type: integer
+                checkins:
+                  type: integer
+                avg_energy:
+                  type: string
+                  nullable: true
+                  enum: [LOW, MEDIUM, HIGH]
+                calendar_entries:
+                  type: integer
+                best_day:
+                  type: object
+                  nullable: true
+                  properties:
+                    date:
+                      type: string
+                      format: date
+                    completed:
+                      type: integer
+            days:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  completed:
+                    type: integer
+                  checkins:
+                    type: integer
+            narrative:
+              type: array
+              items:
+                type: object
+                properties:
+                  message_key:
+                    type: string
+                  params:
+                    type: object
+                    additionalProperties: true
     DailyReview:
       type: object
       properties:

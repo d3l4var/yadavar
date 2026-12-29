@@ -21,7 +21,7 @@ export const GenerateChangeSetSchema = z.object({
       delayed_entry_id: z.string().uuid().optional(),
       delay_minutes: z.number().int().positive().optional(),
       energy_level: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
-      days_ahead: z.number().int().min(1).max(14).optional(),
+      days_ahead: z.number().int().min(1).max(31).optional(),
     })
     .optional(),
 });

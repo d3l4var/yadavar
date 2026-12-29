@@ -188,6 +188,7 @@ const ar = {
     doneBtn: 'أُنجزت',
     readyBtn: 'اجعلها جاهزة',
     easyStart: 'بداية سهلة:',
+    assistMicroStart: 'افتح المادة ذات الصلة وحدد أول إجراء ملموس.',
     assistSuggestionHint: 'هذه بداية صغيرة مقترحة، وليست خطوة مسجّلة مسبقًا لهذه المهمة.',
     assistStartAction: 'ابدأ هذه الخطوة',
     assistResumeAction: 'استأنف هذه الخطوة',

@@ -337,7 +337,15 @@ export class LabelProfilesService {
     if (!current || current.template_key !== key) throw AppError.notFound('Label profile', labelId);
 
     const schema = profileSchemas[key];
-    const parsed = schema.safeParse({ ...(current.preferences as Record<string, unknown>), ...(input as Record<string, unknown>) });
+    const updates = input && typeof input === 'object' && !Array.isArray(input)
+      ? input as Record<string, unknown>
+      : {};
+    const merged = { ...(current.preferences as Record<string, unknown>), ...updates };
+    // Explicit null clears an optional preference; omitted keys remain unchanged.
+    for (const [field, value] of Object.entries(updates)) {
+      if (value === null) delete merged[field];
+    }
+    const parsed = schema.safeParse(merged);
     if (!parsed.success) {
       throw AppError.validation('Invalid structured label preferences', {
         issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),

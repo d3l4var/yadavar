@@ -79,6 +79,8 @@ export interface Label {
   description: string | null;
   workflow_enabled: boolean;
   is_custom_family?: boolean;
+  /** Present only for labels instantiated from a structured profile template. */
+  template_key?: 'learning' | 'healthcare' | 'exercise' | 'food' | null;
   created_at?: string;
   /** How many entities carry the label — counted by GET /labels. */
   usage_count?: number;

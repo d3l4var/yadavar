@@ -29,10 +29,9 @@ export const goalColor = (goal: CalendarGoal): string | null =>
   goal.labels && goal.labels.length ? labelColor(goal.labels) : null;
 
 /**
- * Which day each goal covers, keyed by the summary's own UTC day key so the
- * rings in the month grid land on the same cells the busy tint uses. A goal
- * that ends at midnight counts its last day too (`end - 1ms`, as everywhere
- * else in this calendar).
+ * Which calendar-local dates each goal covers, keyed in the same timezone as
+ * the summary buckets. Half-open all-day storage means the final covered date
+ * is the local date at `end - 1ms`.
  */
 export const goalDayColors = (goals: CalendarGoal[], timeZone = 'UTC'): Map<string, string> => {
   const map = new Map<string, string>();

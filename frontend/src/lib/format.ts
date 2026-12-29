@@ -30,14 +30,14 @@ export const localDateKey = (date: Date): string => {
 
 /** Parse a date-only calendar key as local midnight, not UTC midnight. */
 export const parseLocalDateKey = (key: string): Date => {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(key);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   if (!match) return new Date(Number.NaN);
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 };
 
 /** Parse a month-only calendar key as the first day of that month locally. */
 export const parseLocalMonthKey = (key: string): Date => {
-  const match = /^(\\d{4})-(\\d{2})$/.exec(key);
+  const match = /^(\d{4})-(\d{2})$/.exec(key);
   if (!match) return new Date(Number.NaN);
   return new Date(Number(match[1]), Number(match[2]) - 1, 1);
 };

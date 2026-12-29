@@ -232,4 +232,55 @@ describe('CalendarService', () => {
       expect(result.totals.entry_count).toBe(2);
     });
   });
+  describe('timezone-aware aggregate buckets', () => {
+    it('splits a multi-day timed entry over 23-hour DST day boundaries without losing minutes', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' });
+      prisma.calendar_entries.findMany.mockResolvedValue([
+        row({
+          start_at: new Date('2026-03-28T22:00:00.000Z'),
+          end_at: new Date('2026-03-30T22:00:00.000Z'),
+          all_day: false,
+        }),
+      ]);
+
+      const result = await service.summary(USER, { view: 'month', anchor: '2026-03-29', calendar_id: CAL });
+      const byDay = new Map(result.buckets.map((bucket) => [bucket.key, bucket.busy_minutes]));
+
+      expect(result.timezone).toBe('Europe/Berlin');
+      expect(byDay.get('2026-03-28')).toBe(60);
+      expect(byDay.get('2026-03-29')).toBe(1380);
+      expect(byDay.get('2026-03-30')).toBe(1440);
+      expect(result.totals.busy_minutes).toBe(2880);
+      expect(prisma.calendar_entries.findMany.mock.calls[0][0].where.calendars).toEqual({ user_id: USER, id: CAL });
+    });
+
+    it('uses the same calendar timezone and exact half-open period for summary and goals', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' });
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+
+      const query = { view: 'month', anchor: '2026-03-29', calendar_id: CAL };
+      const summary = await service.summary(USER, query);
+      const goals = await service.goals(USER, query);
+
+      expect(goals.range).toEqual(summary.range);
+      expect(goals.timezone).toBe(summary.timezone);
+      expect(goals.calendar_id).toBe(CAL);
+      expect(summary.range).toEqual({
+        start: '2026-02-28T23:00:00.000Z',
+        end: '2026-03-31T22:00:00.000Z',
+      });
+    });
+
+    it('falls back from an invalid calendar timezone to the user timezone', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Mars/Olympus' });
+      prisma.users.findUnique.mockResolvedValue({ timezone: 'America/Los_Angeles' } as never);
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+
+      const result = await service.summary(USER, { view: 'month', anchor: '2026-01-15', calendar_id: CAL });
+
+      expect(result.timezone).toBe('America/Los_Angeles');
+      expect(result.timezone_source).toBe('user');
+    });
+  });
+
 });

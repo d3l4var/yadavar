@@ -959,7 +959,9 @@ paths:
                         type: string
                         enum: [ready, all_complete]
                       action:
-                        $ref: '#/components/schemas/AssistAction'
+                        allOf:
+                          - $ref: '#/components/schemas/AssistAction'
+                        nullable: true
         '404':
           $ref: '#/components/responses/NotFound'
   /tasks/{id}/continue-assist:
@@ -996,7 +998,9 @@ paths:
                         type: string
                         nullable: true
                       next_action:
-                        $ref: '#/components/schemas/AssistAction'
+                        allOf:
+                          - $ref: '#/components/schemas/AssistAction'
+                        nullable: true
                       estimated_remaining_minutes:
                         type: integer
                         nullable: true

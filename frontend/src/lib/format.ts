@@ -28,20 +28,6 @@ export const localDateKey = (date: Date): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-/** Parse a date-only calendar key as local midnight, not UTC midnight. */
-export const parseLocalDateKey = (key: string): Date => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
-  if (!match) return new Date(Number.NaN);
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-};
-
-/** Parse a month-only calendar key as the first day of that month locally. */
-export const parseLocalMonthKey = (key: string): Date => {
-  const match = /^(\d{4})-(\d{2})$/.exec(key);
-  if (!match) return new Date(Number.NaN);
-  return new Date(Number(match[1]), Number(match[2]) - 1, 1);
-};
-
 export const fmtWeekday = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { weekday: 'long' }).format(date);
 
 export const fmtDayNumber = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { day: 'numeric' }).format(date);

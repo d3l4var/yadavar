@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۲۹ مایگریشن از 0001_init تا 0028_label_profile_consent_ledger؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۹۶ unit (۹۴ suite) + ۲۱۶ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۳۳ unit (۹۵ suite) + ۲۲۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۹۶ unit (۹۴ suite)
-npm run test:e2e                     # ۲۱۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۴۳۳ unit (۹۵ suite)
+npm run test:e2e                     # ۲۲۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,8 +134,8 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۹۶/۱۳۹۶ (۹۴ suite) |
-| `npm run test:e2e` | ۲۱۶/۲۱۶ (۴ suite) |
+| `npm test` | ۱۴۳۳/۱۴۳۳ (۹۵ suite) |
+| `npm run test:e2e` | ۲۲۳/۲۲۳ (۵ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۷۴/۱۷۴ (۴۸ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
@@ -704,3 +704,53 @@ heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. �
 - `anchor` به‌صورت تاریخ تقویمی `YYYY-MM-DD` در منطقهٔ زمانی تقویم تفسیر می‌شود؛ timestampهای ISO نیز به تاریخ محلی همان تقویم تبدیل می‌شوند.
 - مرز روز بعد جداگانه از IANA timezone حل می‌شود؛ روزهای ۲۳/۲۵ ساعتهٔ DST با افزودن ثابت ۲۴ ساعت محاسبه نمی‌شوند. بازه‌ها نیمه‌باز `[start, end)` هستند.
 - زمان رویدادهای زمان‌دار همچنان instant و ISO timestamp باقی می‌ماند؛ فقط bucket روز محلی آن‌ها تغییر می‌کند. بازه‌های all-day و Goal با مرز نیمه‌شب تقویم باقی می‌مانند و busy minutes تولید نمی‌کنند.
+
+## چرخهٔ عمر وظیفه (Task Lifecycle)
+
+هر تغییر وضعیت وظیفه یک «گذار چرخهٔ عمر» است، نه ویرایش فیلد: `backend/src/tasks/task-lifecycle.ts`
+تنها جایی است که تصمیم می‌گیرد یک جابه‌جایی وضعیت چه معنایی دارد و کدام رویداد اجرا
+(`task_execution_events`) را می‌سازد. تاریخچهٔ اجرا ورودی رتبه‌بندی تطبیقی، تخمین زمان و
+Continue Assist است؛ وضعیتی که بدون رویداد عوض شود، تاریخچه را دروغگو می‌کند.
+
+نگاشت وضعیت → رویداد:
+
+| گذار | رویداد اجرا |
+|---|---|
+| → `IN_PROGRESS` | `STARTED` (و `RESUMED` فقط وقتی وظیفه از قبل `IN_PROGRESS` است و caller صریحاً ادامه می‌دهد) |
+| → `COMPLETED` | `COMPLETED` |
+| → `BLOCKED` یا `STUCK` | `BLOCKED` |
+| → `CANCELED` | `ABANDONED` |
+| → `INBOX` / `READY` / `SCHEDULED` از `IN_PROGRESS` | `PAUSED` |
+| → `INBOX` / `READY` / `SCHEDULED` از وضعیت دیگر | رویدادی ندارد |
+| → `ARCHIVED` | رویدادی ندارد (بایگانی رویداد اجرا نیست) |
+
+قواعد `transitionLifecycle`:
+
+- **یک تراکنش، یک قفل، یک نوشتن محافظت‌شده.** برای هر وظیفه ابتدا مالکیت فیلتر می‌شود،
+  سپس `SELECT … FOR UPDATE` به ترتیب شناسه گرفته می‌شود (دو انتخاب هم‌پوشان به‌جای
+  deadlock در صف می‌نشینند) و نوشتن با شرط `status = وضعیت خوانده‌شده` انجام می‌شود؛
+  بازندهٔ مسابقه صفر ردیف می‌بیند و هیچ رویدادی ثبت نمی‌کند.
+- **بی‌اثر بودن تکرار.** وظیفه‌ای که از قبل در وضعیت مقصد است نه نوشته می‌شود، نه رویداد
+  می‌گیرد، نه در `affected` شمرده می‌شود.
+- **رویداد دامنه پس از commit.** `task.started` / `task.completed` فقط بعد از موفقیت
+  تراکنش منتشر می‌شوند؛ `RESUMED` رویداد دامنهٔ تازه نمی‌سازد.
+
+نویسندگان وضعیت (همه از همین مسیر می‌روند):
+
+| مسیر | گذار | رویداد |
+|---|---|---|
+| `POST /tasks/:id/start` | وضعیت قابل شروع → `IN_PROGRESS` | `STARTED` |
+| `POST /tasks/:id/complete` | → `COMPLETED` (+ `actual_duration_minutes`) | `COMPLETED` |
+| `POST /tasks/:id/assist/start` | → `IN_PROGRESS` (ادامه: `RESUMED`) | `STARTED` / `RESUMED` |
+| `POST /tasks/bulk` (`action=status`) | هر وضعیت → وضعیت مقصد | طبق نگاشت بالا |
+| `PATCH /tasks/:id` | فقط `INBOX` / `READY` | `PAUSED` اگر از `IN_PROGRESS` |
+| `POST /tasks/:id/schedule` | → `SCHEDULED` | `PAUSED` اگر از `IN_PROGRESS` |
+| `DELETE /tasks/:id/schedule` | `SCHEDULED` → `READY` | — |
+| حذف بلوک تقویم (`CalendarService.deleteEntry`) | `SCHEDULED` → `READY` | — |
+| مرور روزانه (`action=drop`) | → `CANCELED` | `ABANDONED` |
+| `POST /tasks/:id/execution-events` با `kind=COMPLETED` | → `COMPLETED` (نوشتن محافظت‌شده، بدون رویداد دوم) | `COMPLETED` (همان رویداد درخواستی) |
+| ابزارهای عامل (`tasks.complete` / `tasks.start` / `tasks.update`) | همان سرویس‌ها | همان رویدادها |
+
+محدودیت `PATCH /tasks/:id`: وضعیت‌های چرخهٔ عمر (`IN_PROGRESS`، `COMPLETED`، `BLOCKED`،
+`STUCK`، `CANCELED`، `ARCHIVED`) و `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند و
+پیام خطا مسیر اختصاصی را نام می‌برد؛ ویرایش فیلد نباید بتواند چرخهٔ عمر را جابه‌جا کند.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { transitionLifecycle } from '../tasks/task-lifecycle';
 import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './autonomy';
 import { detectDisruptions, freeWindows } from './disruption';
 import { averageEnergy, buildWeeklyNarrative, type WeeklyStats } from './weekly-summary';
@@ -887,8 +888,12 @@ export class PlanningService {
         await this.prisma.tasks.update({ where: { id: task.id }, data: { due_date: new Date(base.getTime() + 24 * 3600 * 1000) } });
         results.push({ task_id: task.id, action: 'postpone', status: task.status });
       } else if (decision.action === 'drop') {
-        await this.prisma.tasks.update({ where: { id: task.id }, data: { status: 'CANCELED', completed_at: null } });
-        results.push({ task_id: task.id, action: 'drop', status: 'CANCELED' });
+        // Dropping is a lifecycle transition: CANCELED plus the ABANDONED
+        // execution event, in one transaction — the history must see the drop.
+        const { transitions } = await this.prisma.$transaction((tx) =>
+          transitionLifecycle(tx, userId, [task.id], 'CANCELED'),
+        );
+        results.push({ task_id: task.id, action: 'drop', status: transitions[0]?.to ?? task.status });
       } else if (decision.action === 'breakdown') {
         const proposal = await this.tasks.breakdown(userId, task.id, { mode: 'ai_suggested' });
         results.push({

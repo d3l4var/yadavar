@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma, type calendar_entries } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { transitionLifecycle } from '../tasks/task-lifecycle';
 import { LabelsService } from '../labels/labels.service';
 import { resolveLimit } from '../common/pagination';
 import { resolveAggregatePeriod, isValidTimeZone, dateKeyAt, addDateDays, zonedStartOfDay } from './calendar-timezone';
@@ -652,7 +653,10 @@ export class CalendarService {
       await this.prisma.tasks.updateMany({ where: { scheduled_slot_id: id }, data: { scheduled_slot_id: null } });
       const backToReady = scheduled.filter((task) => task.status === 'SCHEDULED').map((task) => task.id);
       if (backToReady.length) {
-        await this.prisma.tasks.updateMany({ where: { id: { in: backToReady } }, data: { status: 'READY' } });
+        // READY through the lifecycle: one place decides what a status change
+        // means (SCHEDULED -> READY records no execution event, but the guarded
+        // write stays the same one every other writer uses).
+        await transitionLifecycle(this.prisma, userId, backToReady, 'READY');
       }
     }
     await this.prisma.schedule_history.create({

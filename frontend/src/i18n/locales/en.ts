@@ -1150,6 +1150,17 @@ const en = {
     version: 'Version {{version}} — {{count}} version(s) so far',
     operatorOnly: 'Changing weights is an operator action, not a user setting; it creates a new version so old rankings stay replayable.',
   },
+  onboarding: {
+    title: 'Where should we start?',
+    subtitle: 'Which knot is tightest right now? Pick one and we open the tool that fits it.',
+    start: 'Starting tasks is hard',
+    startHint: 'Quick Capture (Ctrl+K)',
+    time: 'I lose track of time',
+    timeHint: 'Calendar view',
+    overdue: 'Work has piled up',
+    overdueHint: 'Task list',
+    skip: 'Not now, I will look around',
+  },
 };
 
 export default en;

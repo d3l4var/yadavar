@@ -16,9 +16,8 @@ export interface SummaryBucket {
 }
 
 /**
- * A range that came from an all-day entry has no clock time to show: the stored
- * instants are UTC midnights, which in Tehran read «03:30–03:30». It says
- * «تمام روز» instead of printing a time nobody has.
+ * An all-day range has no clock time to show. It says «تمام روز» instead of
+ * printing the calendar-timezone midnight boundaries as if they were clock times.
  */
 export const rangeText = (range: { start: string; end: string; all_day?: boolean }, allDayLabel: string, timeZone?: string) =>
   range.all_day ? allDayLabel : timeRange(range.start, range.end, timeZone);

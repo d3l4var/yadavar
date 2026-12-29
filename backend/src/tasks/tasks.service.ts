@@ -600,6 +600,9 @@ export class TasksService {
    */
   async startFromAssist(userId: string, id: string, input: z.infer<typeof AssistStartSchema>) {
     const task = await this.get(userId, id);
+    if (['BLOCKED', 'COMPLETED', 'CANCELED', 'ARCHIVED'].includes(task.status)) {
+      throw AppError.validation('This task cannot be started until its status is actionable');
+    }
     const resolved = this.resolveAssistAction(task);
     if (resolved.state === 'all_complete' || !resolved.action) {
       throw AppError.validation('All progress steps are already complete');

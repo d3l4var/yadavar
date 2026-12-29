@@ -164,9 +164,13 @@ export class CalendarService {
   }
 
   async createCalendar(userId: string, dto: { name: string; timezone?: string; default_view?: string }) {
+    if (dto.timezone !== undefined && !isValidTimeZone(dto.timezone)) {
+      throw AppError.validation('timezone must be a valid IANA timezone identifier');
+    }
     const user = await this.prisma.users.findUnique({ where: { id: userId } });
+    const timezone = dto.timezone ?? (isValidTimeZone(user?.timezone) ? user.timezone : 'Asia/Tehran');
     return this.prisma.calendars.create({
-      data: { user_id: userId, name: dto.name, timezone: dto.timezone ?? user?.timezone ?? 'Asia/Tehran', default_view: dto.default_view ?? 'week' },
+      data: { user_id: userId, name: dto.name, timezone, default_view: dto.default_view ?? 'week' },
     });
   }
 

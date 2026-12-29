@@ -438,14 +438,14 @@ export default function CalendarPage() {
         </h2>
         {aggregateCalendar ? (
           <div className="flex items-center gap-2 text-xs text-ink-500">
-            {calendars.data.length > 1 ? (
+            {(calendars.data?.length ?? 0) > 1 ? (
               <select
                 className="input max-w-[220px] py-1 text-xs"
                 aria-label={t('common.calendar')}
                 value={aggregateCalendarId ?? ''}
                 onChange={(event) => setSelectedAggregateCalendarId(event.target.value)}
               >
-                {calendars.data.map((calendar) => (
+                {(calendars.data ?? []).map((calendar) => (
                   <option key={calendar.id} value={calendar.id}>{calendar.name}</option>
                 ))}
               </select>

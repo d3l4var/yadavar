@@ -619,7 +619,7 @@ export default function Labels() {
               </button>
             </div>
           )}
-          {selected?.template_key && <StructuredLabelProfile labelId={selected.id} templateKey={selected.template_key} />}
+          {selected?.template_key && <StructuredLabelProfile key={selected.id} labelId={selected.id} templateKey={selected.template_key} />}
           <div className="rounded-xl border border-ink-100 p-3">
             <h3 className="mb-2 text-xs font-semibold text-ink-600">{t('labels.addEntity')}</h3>
             <div className="flex flex-wrap items-end gap-2">

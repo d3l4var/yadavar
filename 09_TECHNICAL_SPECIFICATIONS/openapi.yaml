@@ -25,7 +25,7 @@ info:
     - **F02 Brain Dump** → بدون endpoint اختصاصی؛ از `POST /capture` + تبدیل گروهی Note/Task استفاده می‌کند
     - **F05 Focus Mode** → سمت کلاینت؛ ثبت مدت واقعی با `POST /tasks/{id}/start` + progress-steps
     - **F07 Replanning** → `POST /planning/generate-change-set` + approve/reject/undo
-    - **F08 Start/Continue Assist** → `GET /tasks/{id}/start-assist` ، `GET /tasks/{id}/continue-assist` (فاز ۲)
+    - **F08 Start/Continue Assist** → `GET /tasks/{id}/start-assist` ، `GET /tasks/{id}/continue-assist` ، `POST /tasks/{id}/assist/start`
     - **F10 Daily Review** → بدون endpoint اختصاصی؛ از `GET /notes/daily/{date}` و نمای Today استفاده می‌کند
     - سایر قابلیت‌ها با شناسه F در summary مربوطه علامت‌گذاری شده‌اند
   contact:
@@ -931,16 +931,17 @@ paths:
   /tasks/{id}/start-assist:
     get:
       tags: [Tasks]
-      summary: پیشنهاد شروع وظیفه (F08 — فاز ۲)
+      summary: دریافت اقدام پیشنهادی برای شروع وظیفه
       description: |
-        **قاعده:** وقتی تسک Stuck است یا مدت‌ها شروع نشده، سیستم گام اول کوچک،
-        نسخه کوچک‌تر و مدت تخمینی گام اول را پیشنهاد می‌دهد (اصل P7 — رسیدن به اقدام).
+        گام بعدیِ تکمیل‌نشده را برمی‌گرداند. اگر گامی ثبت نشده باشد، یک micro-start
+        پیشنهادی با source=suggested_micro_start نمایش داده می‌شود و تا تأیید کاربر
+        به داده‌های وظیفه اضافه نمی‌شود. اگر همه گام‌ها کامل باشند state=all_complete است.
       operationId: getStartAssist
       parameters:
         - $ref: '#/components/parameters/taskId'
       responses:
         '200':
-          description: پیشنهاد شروع
+          description: اقدام شروع یا وضعیت تکمیل همه گام‌ها
           content:
             application/json:
               schema:
@@ -954,30 +955,27 @@ paths:
                       task_id:
                         type: string
                         format: uuid
-                      first_step:
+                      state:
                         type: string
-                        description: "گام اول کوچک (مثال: «فقط فایل‌های هزینه را باز کن»)"
-                      smaller_version:
-                        type: string
-                        description: نسخه کوچک‌تر وظیفه
-                      estimated_first_step_minutes:
-                        type: integer
-                        description: مدت تخمینی گام اول
+                        enum: [ready, all_complete]
+                      action:
+                        $ref: '#/components/schemas/AssistAction'
         '404':
           $ref: '#/components/responses/NotFound'
   /tasks/{id}/continue-assist:
     get:
       tags: [Tasks]
-      summary: پیشنهاد ادامه وظیفه (F08 — فاز ۲)
+      summary: دریافت نقطه بازگشت برای ادامه وظیفه
       description: |
-        **قاعده:** وقتی کاربر به تسک In Progress برمی‌گردد، آخرین گام انجام‌شده،
-        گام بعدی و زمان تخمینی باقی‌مانده نمایش داده می‌شود («کجا بودم؟»).
+        آخرین گام تکمیل‌شده و اقدام بعدی را نمایش می‌دهد. اگر کاربر قبلاً از کارت
+        Assist شروع کرده باشد، گام ثبت‌شده در execution history تا زمانی که کامل
+        نشده باشد به‌عنوان نقطه بازگشت حفظ می‌شود.
       operationId: getContinueAssist
       parameters:
         - $ref: '#/components/parameters/taskId'
       responses:
         '200':
-          description: پیشنهاد ادامه
+          description: نقطه بازگشت وظیفه
           content:
             application/json:
               schema:
@@ -991,17 +989,57 @@ paths:
                       task_id:
                         type: string
                         format: uuid
+                      state:
+                        type: string
+                        enum: [ready, all_complete]
                       last_completed_step:
                         type: string
                         nullable: true
-                        description: آخرین گام انجام‌شده
-                      next_step:
-                        type: string
-                        description: گام بعدی پیشنهادی
+                      next_action:
+                        $ref: '#/components/schemas/AssistAction'
                       estimated_remaining_minutes:
                         type: integer
                         nullable: true
-                        description: زمان تخمینی باقی‌مانده
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tasks/{id}/assist/start:
+    post:
+      tags: [Tasks]
+      summary: شروع یا ادامه وظیفه از اقدام پیشنهادی
+      description: |
+        برای گام ثبت‌شده، progress_step_id ارسال می‌شود. برای micro-start پیشنهادی،
+        کاربر باید confirm_micro_start=true را صریحاً ارسال کند. سپس وظیفه شروع/ادامه
+        می‌یابد و شناسه گام انتخاب‌شده در execution history ثبت می‌شود.
+      operationId: startTaskFromAssist
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistStartRequest'
+      responses:
+        '200':
+          description: وظیفه شروع شد یا ادامه یافت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      task:
+                        $ref: '#/components/schemas/Task'
+                      started_step_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
   # ============================================================
@@ -6936,6 +6974,41 @@ components:
         - FLEXIBLE_ACTIVITY
         - PROTECTED_TIME
         - SHARED_COMMITMENT
+    AssistAction:
+      type: object
+      required: [kind, source, title, estimated_minutes, requires_confirmation]
+      properties:
+        kind:
+          type: string
+          enum: [progress_step, micro_start]
+        source:
+          type: string
+          enum: [existing_step, suggested_micro_start]
+        progress_step_id:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        estimated_minutes:
+          type: integer
+          minimum: 1
+        requires_confirmation:
+          type: boolean
+    AssistStartRequest:
+      type: object
+      properties:
+        progress_step_id:
+          type: string
+          format: uuid
+        confirm_micro_start:
+          type: boolean
+      oneOf:
+        - required: [progress_step_id]
+        - required: [confirm_micro_start]
+          properties:
+            confirm_micro_start:
+              enum: [true]
     TaskStatus:
       type: string
       enum:

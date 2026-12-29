@@ -5578,10 +5578,15 @@ paths:
             default: month
         - name: anchor
           in: query
-          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          description: تاریخ لنگر تقویمی به‌شکل YYYY-MM-DD در منطقهٔ زمانی تقویم؛ timestamp نیز پذیرفته می‌شود. پیش‌فرض اکنون
           schema:
             type: string
-            format: date-time
+        - name: calendar_id
+          in: query
+          description: شناسهٔ تقویم؛ در صورت حذف، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+          schema:
+            type: string
+            format: uuid
         - name: hemisphere
           in: query
           schema:
@@ -5616,6 +5621,16 @@ paths:
                         type: string
                       hemisphere:
                         type: string
+                      calendar_id:
+                        type: string
+                        nullable: true
+                        format: uuid
+                      timezone:
+                        type: string
+                        description: منطقهٔ زمانی IANA مؤثر در این پاسخ
+                      timezone_source:
+                        type: string
+                        enum: [calendar, user, default]
                       range:
                         type: object
                         properties:
@@ -5686,10 +5701,15 @@ paths:
             default: month
         - name: anchor
           in: query
-          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          description: تاریخ لنگر تقویمی به‌شکل YYYY-MM-DD در منطقهٔ زمانی تقویم؛ timestamp نیز پذیرفته می‌شود. پیش‌فرض اکنون
           schema:
             type: string
-            format: date-time
+        - name: calendar_id
+          in: query
+          description: شناسهٔ تقویم؛ در صورت حذف، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+          schema:
+            type: string
+            format: uuid
         - name: hemisphere
           in: query
           schema:
@@ -5720,6 +5740,15 @@ paths:
                         type: string
                       label:
                         type: string
+                      calendar_id:
+                        type: string
+                        nullable: true
+                        format: uuid
+                      timezone:
+                        type: string
+                      timezone_source:
+                        type: string
+                        enum: [calendar, user, default]
                       range:
                         type: object
                         properties:

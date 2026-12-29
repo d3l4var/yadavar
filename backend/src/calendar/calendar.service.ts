@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { Prisma, type calendar_entries } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
-import { dateToDay, dayToJalaali, jalaaliYearBuckets, jalaaliYearOf, jalaaliYearRange } from './persian-calendar';
 import { LabelsService } from '../labels/labels.service';
 import { resolveLimit } from '../common/pagination';
+import { resolveAggregatePeriod, isValidTimeZone, dateKeyAt, addDateDays, zonedStartOfDay } from './calendar-timezone';
 
 
 /** Meteorological season for a date; flipped for the southern hemisphere. */
@@ -149,14 +149,28 @@ export class CalendarService {
   ) {}
 
   // ---------- Calendars ----------
-  listCalendars(userId: string) {
-    return this.prisma.calendars.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
+  async listCalendars(userId: string) {
+    const [calendars, user] = await Promise.all([
+      this.prisma.calendars.findMany({ where: { user_id: userId }, orderBy: { created_at: 'asc' } }),
+      this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } }),
+    ]);
+    const fallbackTimezone = isValidTimeZone(user?.timezone) ? user.timezone : 'Asia/Tehran';
+    // The client must use the same effective zone that aggregate endpoints use,
+    // even if an old/imported calendar contains an invalid timezone identifier.
+    return calendars.map((calendar) => ({
+      ...calendar,
+      timezone: isValidTimeZone(calendar.timezone) ? calendar.timezone : fallbackTimezone,
+    }));
   }
 
   async createCalendar(userId: string, dto: { name: string; timezone?: string; default_view?: string }) {
+    if (dto.timezone !== undefined && !isValidTimeZone(dto.timezone)) {
+      throw AppError.validation('timezone must be a valid IANA timezone identifier');
+    }
     const user = await this.prisma.users.findUnique({ where: { id: userId } });
+    const timezone = dto.timezone ?? (isValidTimeZone(user?.timezone) ? user.timezone : 'Asia/Tehran');
     return this.prisma.calendars.create({
-      data: { user_id: userId, name: dto.name, timezone: dto.timezone ?? user?.timezone ?? 'Asia/Tehran', default_view: dto.default_view ?? 'week' },
+      data: { user_id: userId, name: dto.name, timezone, default_view: dto.default_view ?? 'week' },
     });
   }
 
@@ -313,117 +327,109 @@ export class CalendarService {
   }
 
   // ---------- Aggregated views (month / season / year) ----------
+  private async aggregateContext(userId: string, q: Record<string, string | undefined>) {
+    const calendar = q.calendar_id
+      ? await this.prisma.calendars.findFirst({ where: { id: q.calendar_id, user_id: userId } })
+      : await this.prisma.calendars.findFirst({ where: { user_id: userId }, orderBy: { created_at: 'asc' } });
+    if (q.calendar_id && !calendar) throw AppError.notFound('Calendar', q.calendar_id);
+
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const calendarZone = calendar?.timezone;
+    const userZone = user?.timezone;
+    const timezone = isValidTimeZone(calendarZone)
+      ? calendarZone
+      : isValidTimeZone(userZone)
+        ? userZone
+        : 'Asia/Tehran';
+    const timezone_source = isValidTimeZone(calendarZone) ? 'calendar' : isValidTimeZone(userZone) ? 'user' : 'default';
+    return { calendarId: calendar?.id ?? null, timezone, timezone_source };
+  }
+
   async summary(userId: string, q: Record<string, string | undefined>) {
     const view = (q.view ?? 'month') as 'month' | 'season' | 'year';
     if (!['month', 'season', 'year'].includes(view)) throw AppError.validation('view must be month, season or year');
+    const { calendarId, timezone, timezone_source } = await this.aggregateContext(userId, q);
+    let period;
+    try {
+      period = resolveAggregatePeriod(view, q.anchor, timezone, q.hemisphere === 'south' ? 'south' : 'north', q.calendar === 'persian');
+    } catch {
+      throw AppError.validation('anchor must be a valid ISO date in the calendar timezone');
+    }
 
-    const anchor = q.anchor ? new Date(q.anchor) : new Date();
-    if (Number.isNaN(anchor.getTime())) throw AppError.validation('anchor must be an ISO date');
-    const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
-
-    // The year view can follow the user's own calendar. A Persian label on a
-    // Gregorian bucket produced a grid that began at دی and wrapped: the months
-    // were chronological, but not in the user's order.
-    const persianYear = view === 'year' && q.calendar === 'persian' ? jalaaliYearOf(anchor) : null;
-    const gregorianRange = persianYear ? null : rangeForView(view, anchor, hemisphere);
-    const persianRange = persianYear ? jalaaliYearRange(persianYear) : null;
-    const start = (persianRange ?? gregorianRange)!.start;
-    const end = (persianRange ?? gregorianRange)!.end;
-    const label = persianYear ? String(persianYear) : gregorianRange!.label;
-    // Overlap, not containment — an entry spanning the range boundary counts.
+    const calendarScope = calendarId ? { id: calendarId } : {};
     const rows = await this.prisma.calendar_entries.findMany({
-      where: { calendars: { user_id: userId }, deleted_at: null, start_at: { lt: end }, end_at: { gt: start } },
+      where: {
+        calendars: { user_id: userId, ...calendarScope },
+        deleted_at: null,
+        start_at: { lt: period.end },
+        end_at: { gt: period.start },
+      },
       select: { id: true, entry_type: true, title: true, start_at: true, end_at: true, all_day: true },
       orderBy: { start_at: 'asc' },
     });
 
-    // Bucket granularity: days for a month, months for a season or a year — and
-    // Jalaali months when the caller asked for the Persian year.
-    const bucketKey = (d: Date) => {
-      if (view === 'month') return d.toISOString().slice(0, 10);
-      if (!persianYear) return d.toISOString().slice(0, 7);
-      const j = dayToJalaali(dateToDay(d));
-      return `${j.jy}-${String(j.jm).padStart(2, '0')}`;
-    };
-
-    const buckets = new Map<
-      string,
-      {
-        key: string;
-        starts_at?: string;
-        entry_count: number;
-        busy_minutes: number;
-        by_type: Record<string, number>;
-        ranges: Array<{ start: string; end: string; title: string; all_day: boolean }>;
-      }
-    >();
-    const ensure = (key: string) => {
-      if (!buckets.has(key)) buckets.set(key, { key, entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [] });
+    const buckets = new Map<string, {
+      key: string;
+      starts_at?: string;
+      entry_count: number;
+      busy_minutes: number;
+      by_type: Record<string, number>;
+      ranges: Array<{ start: string; end: string; title: string; all_day: boolean }>;
+    }>();
+    const ensure = (key: string, startsAt?: string) => {
+      if (!buckets.has(key)) buckets.set(key, {
+        key, ...(startsAt ? { starts_at: startsAt } : {}),
+        entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [],
+      });
       return buckets.get(key)!;
     };
 
-    // Pre-create empty buckets so the UI can render a full grid.
-    if (persianYear) {
-      for (const bucket of jalaaliYearBuckets(persianYear)) {
-        buckets.set(bucket.key, { key: bucket.key, starts_at: bucket.starts_at, entry_count: 0, busy_minutes: 0, by_type: {}, ranges: [] });
-      }
-    } else if (view === 'month') {
-      for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86_400_000)) ensure(bucketKey(d));
+    // Empty cells are part of the API contract: the client can render a complete
+    // month/year without guessing dates or parsing timestamps in its own zone.
+    if (view === 'month') {
+      for (let day = period.startDate; day < period.endDateExclusive; day = addDateDays(day, 1)) ensure(day);
     } else {
-      const months = view === 'year' ? 12 : 3;
-      for (let i = 0; i < months; i++) {
-        ensure(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7));
-      }
+      for (const bucket of period.buckets) ensure(bucket.key, bucket.starts_at);
     }
 
-    let totalMinutes = 0;
+    let totalBusyMs = 0;
     const byType: Record<string, number> = {};
     const daysWithEntries = new Set<string>();
-    const DAY = 86_400_000;
-    const utcDayStart = (ms: number) => {
-      const d = new Date(ms);
-      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-    };
 
     for (const row of rows) {
-      // All-day entries are day-level commitments (goals), not clock-time
-      // occupancy. Keep them in commitment counts and ranges, but do not let
-      // their 24h-per-day storage interval inflate the calendar's busy capacity.
-      const minutes = row.all_day
-        ? 0
-        : Math.max(0, Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60000));
-      totalMinutes += minutes;
+      const from = Math.max(row.start_at.getTime(), period.start.getTime());
+      const to = Math.min(row.end_at.getTime(), period.end.getTime());
+      if (to <= from) continue;
       byType[row.entry_type] = (byType[row.entry_type] ?? 0) + 1;
+      if (!row.all_day) totalBusyMs += to - from;
 
-      // A multi-day entry belongs to EVERY day it covers, not only its first
-      // day — otherwise a Fri→Mon block vanishes from Sat/Sun/Mon. Busy time is
-      // split per day so a 3-day block does not report 72h on one cell, and the
-      // day slices are folded into the view's own granularity (a day for month,
-      // a month for season/year) so no bucket outside the view is ever created.
-      const from = Math.max(row.start_at.getTime(), start.getTime());
-      const to = Math.min(row.end_at.getTime(), end.getTime());
-      const perBucket = new Map<string, { minutes: number; start: number; end: number }>();
-      for (let cursor = utcDayStart(from); cursor < to; cursor += DAY) {
-        const next = cursor + DAY;
-        const sliceStart = Math.max(from, cursor);
-        const sliceEnd = Math.min(to, next);
-        const key = bucketKey(new Date(cursor));
-        const acc = perBucket.get(key) ?? { minutes: 0, start: sliceStart, end: sliceEnd };
-        if (!row.all_day) acc.minutes += Math.round(Math.max(0, sliceEnd - sliceStart) / 60000);
-        acc.start = Math.min(acc.start, sliceStart);
-        acc.end = Math.max(acc.end, sliceEnd);
-        perBucket.set(key, acc);
-        daysWithEntries.add(new Date(cursor).toISOString().slice(0, 10));
+      // Split by calendar-local days. The next boundary is resolved independently,
+      // so 23h and 25h DST days neither lose nor double-count elapsed minutes.
+      const lastCoveredDay = dateKeyAt(new Date(to - 1), timezone);
+      let day = dateKeyAt(new Date(from), timezone);
+      const perBucket = new Map<string, { durationMs: number; start: number; end: number }>();
+      while (day <= lastCoveredDay) {
+        const dayStart = zonedStartOfDay(day, timezone).getTime();
+        const nextDayStart = zonedStartOfDay(addDateDays(day, 1), timezone).getTime();
+        const sliceStart = Math.max(from, dayStart);
+        const sliceEnd = Math.min(to, nextDayStart);
+        if (sliceEnd > sliceStart) {
+          const key = period.bucketKeyForDate(day);
+          const acc = perBucket.get(key) ?? { durationMs: 0, start: sliceStart, end: sliceEnd };
+          if (!row.all_day) acc.durationMs += sliceEnd - sliceStart;
+          acc.start = Math.min(acc.start, sliceStart);
+          acc.end = Math.max(acc.end, sliceEnd);
+          perBucket.set(key, acc);
+          daysWithEntries.add(day);
+        }
+        day = addDateDays(day, 1);
       }
+
       for (const [key, acc] of perBucket) {
         const bucket = ensure(key);
         bucket.entry_count += 1;
         bucket.by_type[row.entry_type] = (bucket.by_type[row.entry_type] ?? 0) + 1;
-        bucket.busy_minutes += acc.minutes;
-        // Keep a few concrete time ranges so every view can show *when* things happen.
-        // `all_day` travels with the range: an all-day entry is stored as UTC
-        // midnights, which in Tehran print as «03:30–03:30». The view says
-        // «تمام روز» instead of a clock time the entry never had.
+        bucket.busy_minutes += Math.round(acc.durationMs / 60_000);
         if (bucket.ranges.length < 4) {
           bucket.ranges.push({
             start: new Date(acc.start).toISOString(),
@@ -437,20 +443,22 @@ export class CalendarService {
 
     return {
       view,
-      label,
-      season: seasonFor(anchor, hemisphere),
-      hemisphere,
-      range: { start: start.toISOString(), end: end.toISOString() },
+      label: period.label,
+      season: period.season,
+      hemisphere: period.hemisphere,
+      calendar_id: calendarId,
+      timezone,
+      timezone_source,
+      range: { start: period.start.toISOString(), end: period.end.toISOString() },
       buckets: [...buckets.values()],
       totals: {
         entry_count: rows.length,
-        busy_minutes: totalMinutes,
+        busy_minutes: Math.round(totalBusyMs / 60_000),
         days_with_entries: daysWithEntries.size,
         by_type: byType,
       },
     };
   }
-
   /**
    * Goals (هدف) for the aggregate views.
    *
@@ -467,24 +475,24 @@ export class CalendarService {
   async goals(userId: string, q: Record<string, string | undefined>) {
     const view = (q.view ?? 'month') as 'month' | 'season' | 'year';
     if (!['month', 'season', 'year'].includes(view)) throw AppError.validation('view must be month, season or year');
+    const { calendarId, timezone, timezone_source } = await this.aggregateContext(userId, q);
+    let period;
+    try {
+      period = resolveAggregatePeriod(view, q.anchor, timezone, q.hemisphere === 'south' ? 'south' : 'north', q.calendar === 'persian');
+    } catch {
+      throw AppError.validation('anchor must be a valid ISO date in the calendar timezone');
+    }
 
-    const anchor = q.anchor ? new Date(q.anchor) : new Date();
-    if (Number.isNaN(anchor.getTime())) throw AppError.validation('anchor must be an ISO date');
-    const hemisphere: 'north' | 'south' = q.hemisphere === 'south' ? 'south' : 'north';
-
-    // Same period resolution as summary(), including the Persian year: a goal
-    // section that silently switched to Gregorian months would answer a
-    // different question than the grid above it.
-    const persianYear = view === 'year' && q.calendar === 'persian' ? jalaaliYearOf(anchor) : null;
-    const gregorianRange = persianYear ? null : rangeForView(view, anchor, hemisphere);
-    const persianRange = persianYear ? jalaaliYearRange(persianYear) : null;
-    const start = (persianRange ?? gregorianRange)!.start;
-    const end = (persianRange ?? gregorianRange)!.end;
-    const label = persianYear ? String(persianYear) : gregorianRange!.label;
-
-    // Overlap, not containment — a goal that ends mid-month is still this month's.
+    // The exact same half-open timezone-aware period and calendar scope as summary().
+    const calendarScope = calendarId ? { id: calendarId } : {};
     const rows = await this.prisma.calendar_entries.findMany({
-      where: { calendars: { user_id: userId }, deleted_at: null, all_day: true, start_at: { lt: end }, end_at: { gt: start } },
+      where: {
+        calendars: { user_id: userId, ...calendarScope },
+        deleted_at: null,
+        all_day: true,
+        start_at: { lt: period.end },
+        end_at: { gt: period.start },
+      },
       select: { id: true, title: true, description: true, entry_type: true, start_at: true, end_at: true },
       orderBy: { start_at: 'asc' },
       take: 50,
@@ -513,8 +521,11 @@ export class CalendarService {
 
     return {
       view,
-      label,
-      range: { start: start.toISOString(), end: end.toISOString() },
+      label: period.label,
+      calendar_id: calendarId,
+      timezone,
+      timezone_source,
+      range: { start: period.start.toISOString(), end: period.end.toISOString() },
       goals: rows.map((row) => ({
         id: row.id,
         title: row.title,
@@ -527,7 +538,6 @@ export class CalendarService {
       })),
     };
   }
-
   async getEntry(userId: string, id: string) {
     const row = await this.prisma.calendar_entries.findFirst({
       where: { id, calendars: { user_id: userId }, deleted_at: null },

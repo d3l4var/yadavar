@@ -490,8 +490,9 @@ export default function CalendarPage() {
               summary={summary.data}
               goals={goals.data?.goals ?? []}
               onPickMonth={(iso) => {
-                setAnchor(dateFromKeyLocal(iso));
-                setAggregateAnchorKey(iso);
+                const dateKey = iso.includes('T') ? dateKeyInTimeZone(new Date(iso), summary.data!.timezone) : iso;
+                setAnchor(dateFromKeyLocal(dateKey));
+                setAggregateAnchorKey(dateKey);
                 setView('month');
               }}
             />

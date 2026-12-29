@@ -269,4 +269,16 @@ describe('LabelProfilesService', () => {
       data: expect.objectContaining({ preferences: { education_level: 'university', languages: ['fa', 'en'] } }),
     }));
   });
+
+  it('clears an optional preference when the client explicitly sends null', async () => {
+    const { service, prisma } = harness();
+    prisma.label_profiles.findUnique.mockResolvedValue({
+      label_id: LABEL, template_key: 'learning', schema_version: 1,
+      preferences: { education_level: 'university', field: 'physics' },
+    });
+    await service.updateProfile(USER, LABEL, { field: null });
+    expect(prisma.label_profiles.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ preferences: { education_level: 'university' } }),
+    }));
+  });
 });

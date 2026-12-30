@@ -5,6 +5,23 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [0.43.0] — 2026-12-30 — پایش، کمینه‌سازی دسترسی و اثبات هستهٔ تجربه
+
+**خلاصهٔ انتشار.** Jobهای پس‌زمینه و وضعیت وابستگی‌ها و تازگی پشتیبان از `/metrics`
+دیده می‌شوند (`yadavar_scheduler_job_runs_total`، `yadavar_dependency_up`،
+`yadavar_backup_last_success_timestamp_seconds`) و `GET /internal/scheduler/status`
+آخرین اجرا و قفل هر Job را می‌دهد. نقش‌های دیتابیس جدا شدند: `yadavar_migrate` مالک
+schema (تنها نقش DDL)، `yadavar` فقط DML، `yadavar_backup` فقط `SELECT`، `yadavar_ops`
+فقط `CREATE/DROP DATABASE`؛ `scripts/check-db-roles.sh` سیزده چک زنده دارد. سفر کامل یک
+وظیفه (ثبت سریع → خردکردن → زمان‌بندی → شروع با Assist → وقفه → ادامه → تکمیل → مرور
+روزانه) به‌صورت یک سناریوی Playwright ثبت شد و گیت UI هر صفحه را در fa/en/ar می‌راند.
+رجیستری چهاروضعیتی قابلیت‌ها اضافه شد، سه جدول بدون خواننده/نویسنده در مایگریشن
+`0030_drop_dormant_tables` حذف شدند و `npm audit --omit=dev` صفر است.
+
+**جزئیات کامل:** `12_IMPLEMENTATION/RELEASE_NOTES_0.43.0.md`
+
+---
+
 ## [0.42.0] — 2026-12-30 — چرخهٔ عمر وظیفه، تقویم منطقه‌ای و اتمیک‌سازی زمان‌بندی
 
 **خلاصهٔ انتشار.** این نسخه دور «تثبیت» را می‌بندد: هر تغییر وضعیت وظیفه از یک هستهٔ

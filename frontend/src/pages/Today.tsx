@@ -86,7 +86,26 @@ export default function Today() {
         }
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <section className="card mb-5 p-5" data-testid="today-next-action">
+        <div className="mb-3 flex items-center gap-2">
+          <Sparkles size={17} className="text-primary-600" />
+          <h2 className="section-title">{t('today.nextActions')}</h2>
+        </div>
+        <NextActionCard
+          data={nextActions.data}
+          isLoading={nextActions.isLoading}
+          isError={nextActions.isError}
+          error={nextActions.error}
+          onRetry={() => void nextActions.refetch()}
+        />
+        {!!nextActions.data?.blocked?.length && (
+          <div className="mt-4">
+            <BlockedList items={nextActions.data.blocked} />
+          </div>
+        )}
+      </section>
+
+      <div className="mb-5 grid gap-3 sm:grid-cols-3" data-testid="today-summary-stats">
         <div className="card p-4">
           <p className="text-xs text-ink-500">{t('today.freeTime')}</p>
           <p className="mt-1 text-2xl font-bold">
@@ -120,25 +139,6 @@ export default function Today() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 [&>section]:min-w-0">
-        <section className="card p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles size={17} className="text-primary-600" />
-            <h2 className="section-title">{t('today.nextActions')}</h2>
-          </div>
-          <NextActionCard
-            data={nextActions.data}
-            isLoading={nextActions.isLoading}
-            isError={nextActions.isError}
-            error={nextActions.error}
-            onRetry={() => void nextActions.refetch()}
-          />
-          {!!nextActions.data?.blocked?.length && (
-            <div className="mt-4">
-              <BlockedList items={nextActions.data.blocked} />
-            </div>
-          )}
-        </section>
-
         <section className="card p-5">
           <div className="mb-3 flex items-center gap-2">
             <CheckCircle2 size={17} className="text-emerald-600" />

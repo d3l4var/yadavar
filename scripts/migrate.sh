@@ -15,7 +15,11 @@ cd "$(dirname "$0")/.."
 MIGRATIONS_DIR="${MIGRATIONS_DIR:-backend/prisma/migrations}"
 
 PSQL=(psql -v ON_ERROR_STOP=1 -q)
-if [ -n "${DATABASE_URL:-}" ]; then
+if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+  # DDL runs as the migration role (it owns the schema); the runtime role is
+  # DML-only since #179 item 4.
+  PSQL+=(--dbname "${MIGRATION_DATABASE_URL%%\?*}")
+elif [ -n "${DATABASE_URL:-}" ]; then
   # Prisma appends ?schema=public, which libpq rejects.
   PSQL+=(--dbname "${DATABASE_URL%%\?*}")
 else

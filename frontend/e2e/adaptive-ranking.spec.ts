@@ -106,7 +106,8 @@ test('Today keeps the next action usable in fa, en and ar on a phone', async ({ 
   await page.setViewportSize({ width: 375, height: 800 });
 
   for (const lang of ['fa', 'en', 'ar'] as const) {
-    await page.goto('/settings');
+    // The language switcher lives in the Appearance tab, not the default Account tab.
+    await page.goto('/settings?tab=appearance');
     await page.getByTestId(`lang-${lang}`).click();
 
     const html = page.locator('html');

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { ReentryService } from './reentry.service';
 import { AppError } from '../common/http/app-error';
 import { transitionLifecycle } from '../tasks/task-lifecycle';
 import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './autonomy';
@@ -79,7 +80,13 @@ export class PlanningService {
     private readonly tasks: TasksService,
     private readonly ranking: RankingService,
     private readonly audit: AiAuditService,
+    private readonly reentryService: ReentryService,
   ) {}
+
+  /** A-010 — re-entry after quiet days: the Today page's gentle door back in. */
+  reentry(userId: string) {
+    return this.reentryService.report(userId);
+  }
 
   // ---------- Change Set generation ----------
   async generateChangeSet(userId: string, dto: GenerateChangeSetDto) {

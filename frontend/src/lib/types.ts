@@ -405,6 +405,13 @@ export type FeedbackReason = 'MISFIT' | 'NO_TIME' | 'LOW_ENERGY' | 'BLOCKED' | '
 
 export type ExecutionEventKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
+export interface ReentryReport {
+  needs_reentry: boolean;
+  days_away: number | null;
+  last_activity_at: string | null;
+  suggestions: Array<{ id: string; title: string; estimated_duration_minutes: number | null; status: string }>;
+}
+
 export interface QuickWinsResponse {
   count: number;
   quick_wins: Task[];

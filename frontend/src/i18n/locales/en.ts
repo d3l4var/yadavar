@@ -71,6 +71,11 @@ const en = {
     displayName: 'Display name (optional)',
     passwordHint: 'At least 8 characters',
   },
+  reentry: {
+    title: 'Welcome back',
+    body: '{{count}} days since your last activity. You do not have to catch up — start with one small task.',
+    dismiss: 'Not now',
+  },
   today: {
     title: 'Today',
     continued: 'Continued',

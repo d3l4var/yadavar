@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۴۹ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۷ Playwright (۵۱ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۵۶ unit (۹۷ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۴۹ unit (۹۶ suite)
+npm run build && npx jest            # ۱۴۵۶ unit (۹۷ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۴۹/۱۴۴۹ (۹۶ suite) |
+| `npm test` | ۱۴۵۶/۱۴۵۶ (۹۷ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۸۷/۱۸۷ (۵۱ فایل) |
+| `npx playwright test` | ۱۸۸/۱۸۸ (۵۲ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
@@ -924,3 +924,21 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
   برای آزمودن tie-break)، بررسی قرارداد API (has_more، cursor، نبود ردیف تکراری) و
   دکمهٔ «بیشتر» در هر دو صفحه؛ تست‌های واحد سرویس برای cursor رتبه‌دار/بی‌رتبه و
   یادداشت سنجاق‌شده.
+
+## بازگشت پس از غیبت (A-010 — Re-entry Flow)
+
+قابلیت مرحلهٔ سه: وقتی از آخرین فعالیت کاربر (رویداد اجرا، وظیفه یا یادداشت) حداقل سه
+روز گذشته و کاری باز مانده باشد، صفحهٔ امروز کارت «خوش برگشتی» نشان می‌دهد — بدون شمارندهٔ
+عقب‌افتاده — با سه کار کوچک باز (کم‌ترین تخمین زمان اول) به‌عنوان راه برگشت.
+
+- **Backend:** `GET /planning/reentry` (`ReentryService`) — `needs_reentry`، `days_away`،
+  `last_activity_at` و `suggestions` (سه کار باز با `estimated_duration_minutes` صعودی،
+  سپس `system_ranking` نزولی). حساب تازه یا بدون کار باز پیشنهادی ندارد. **یادداشت
+  روزانه‌ای که باز کردن «امروز» خودکار می‌سازد فعالیت حساب نمی‌شود** — وگرنه هر بازدید
+  شمارنده را صفر می‌کرد و کارت هرگز دیده نمی‌شد (در اجرای اول spec پیدا شد).
+- **Frontend:** کارت `reentry-card` بالای «اقدام‌های بعدی» در صفحهٔ امروز؛ هر پیشنهاد به
+  کشوی همان وظیفه می‌رود؛ «فعلاً نه» (`reentry-dismiss`) کارت را برای همان روز در
+  `localStorage` خاموش می‌کند. کلیدهای `reentry.title/body/dismiss` در fa/en/ar.
+- **تست:** `reentry.service.spec.ts` (۷ تست: آستانه، حساب تازه، بدون کار باز، ترتیب
+  کوچک‌ترین‌ها، فعالیت از رویداد اجرا، یادداشت روزانه) و `reentry-flow.spec.ts` (بازگشت
+  پنج‌روزه با SQL، قرارداد API، دکمهٔ پیشنهاد و رد کردن).

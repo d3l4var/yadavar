@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import CheckinCard from '../components/CheckinCard';
@@ -33,6 +34,7 @@ import type {
   NextActionsResponse,
   Note,
   QuickWinsResponse,
+  ReentryReport,
   Task,
 } from '../lib/types';
 
@@ -59,6 +61,9 @@ export default function Today() {
     queryFn: () => get<NextActionsResponse>('/tasks/next-actions?limit=6&snapshot=true'),
   });
   const context = useQuery({ queryKey: ['context'], queryFn: () => get<ContextSnapshot>('/planning/context') });
+  // A-010 — after quiet days the page offers a gentle door back in.
+  const reentry = useQuery({ queryKey: ['reentry'], queryFn: () => get<ReentryReport>('/planning/reentry') });
+  const [reentryDismissed, setReentryDismissed] = useState(() => localStorage.getItem('yadavar-reentry-dismissed') === dateKey);
 
   const complete = useMutation({
     mutationFn: (id: string) => post<Task>(`/tasks/${id}/complete`, {}),
@@ -85,6 +90,37 @@ export default function Today() {
           </Link>
         }
       />
+
+      {reentry.data?.needs_reentry && !reentryDismissed && (
+        <section className="card mb-5 border-primary-200 p-5" data-testid="reentry-card">
+          <div className="mb-2 flex items-center gap-2">
+            <Sparkles size={17} className="text-primary-600" />
+            <h2 className="section-title">{t('reentry.title')}</h2>
+          </div>
+          <p className="text-sm text-ink-600">{t('reentry.body', { count: reentry.data.days_away ?? 0 })}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {reentry.data.suggestions.map((item) => (
+              <Link key={item.id} to={`/tasks?task=${item.id}`} className="btn-soft" data-testid={`reentry-suggestion-${item.id}`}>
+                {item.title}
+                {item.estimated_duration_minutes ? (
+                  <span className="ms-1 text-xs text-ink-400">· {minutesLabel(item.estimated_duration_minutes)}</span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+          <button
+            className="btn-ghost mt-3 text-xs"
+            data-testid="reentry-dismiss"
+            onClick={() => {
+              localStorage.setItem('yadavar-reentry-dismissed', dateKey);
+              setReentryDismissed(true);
+            }}
+            type="button"
+          >
+            {t('reentry.dismiss')}
+          </button>
+        </section>
+      )}
 
       <section className="card mb-5 p-5" data-testid="today-next-action">
         <div className="mb-3 flex items-center gap-2">

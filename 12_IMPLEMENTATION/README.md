@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۵ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۳ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۴۴۳/۱۴۴۳ (۹۶ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۷۵/۱۷۵ (۴۹ فایل) |
+| `npx playwright test` | ۱۸۳/۱۸۳ (۴۹ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۳۰ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -875,3 +875,16 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - **`scripts/probe-ops.mjs`** — ۱۰ probe زنده: ping هر دو وابستگی، توافق `/health`، وجود
   پشتیبان موفق و تازگی آن (بیش از ۲۶ ساعت = هشدار)، تازگی تمرین بازیابی (بیش از ۸ روز =
   هشدار)، و اینکه هیچ شکستی بعد از آخرین موفقیت ثبت نشده باشد.
+
+### سه شکاف باقی‌ماندهٔ #183
+
+- **«امروز» پاسخ می‌دهد:** در همان سفر هسته، پس از ثبت سریع، کارت اقدام بعدی در صفحهٔ
+  امروز همان وظیفه را نام می‌برد (`next-action-card` / `next-action-title`) — نه فهرست
+  امکانات.
+- **سازگاری دادهٔ قدیمی:** خواندن `/calendar/goals` «هر entry تمام‌روز در بازه» است، پس
+  entryای که پیش از قرارداد Goal ساخته شده هم به‌عنوان Goal دیده می‌شود؛ تست
+  `calendar-goals.spec.ts` یک entry تمام‌روز در ماه گذشته می‌سازد و حضورش را در
+  `goals` تأیید می‌کند.
+- **سه زبان:** گیت سلامت UI (`ui-audit.spec.ts`) حالا هر هفت صفحه را در `fa`، `en` و
+  `ar` می‌راند — جهت و `lang`، نبود کلید خام/undefined/NaN، نبود سرریز افقی در ۳۷۵px و
+  نبود کلاس جهت فیزیکی؛ عربی هم RTL است ولی رشته‌هایش بلندترند.

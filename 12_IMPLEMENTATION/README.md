@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۳۸ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۵ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۵ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۳۸ unit (۹۵ suite)
+npm run build && npx jest            # ۱۴۴۳ unit (۹۶ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,7 +134,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۳۸/۱۴۳۸ (۹۵ suite) |
+| `npm test` | ۱۴۴۳/۱۴۴۳ (۹۶ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۷۵/۱۷۵ (۴۹ فایل) |
@@ -859,3 +859,19 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 
 تاریخچهٔ اجرای همان وظیفه در پایان `STARTED, PAUSED, RESUMED, COMPLETED` است — هر سطح
 همان وضعیتی را می‌خواند که سطح قبلی جا گذاشته است.
+
+### شاخص‌های عملیاتی: وضعیت وابستگی‌ها و تازگی پشتیبان (ادامهٔ #182)
+
+- **`yadavar_dependency_up{name="postgres"|"redis"}`** — در زمان scrape با ping واقعی
+  (مهلت ۱٫۵ ثانیه) مقدار ۱ یا ۰ می‌گیرد؛ `/health` هم همان وضعیت db/cache را گزارش می‌کند.
+- **اسکریپت‌های پشتیبان نتیجه را در Redis ثبت می‌کنند** و `/metrics` آن‌ها را به
+  timestamp تبدیل می‌کند:
+  `yadavar_backup_last_success_timestamp_seconds`،
+  `yadavar_backup_last_failure_timestamp_seconds` و
+  `yadavar_backup_last_drill_timestamp_seconds{result="ok"|"failed"}`.
+  `scripts/backup-db.sh` (روی هاست، تایمر روزانهٔ ۰۳:۳۰) با `trap ERR` شکست را ثبت
+  می‌کند و در موفقیت فایل/sha256/اندازه را؛ `scripts/backup-drill.sh` نتیجهٔ تمرین
+  بازیابی را در هر دو مسیر موفق/ناموفق ثبت می‌کند.
+- **`scripts/probe-ops.mjs`** — ۱۰ probe زنده: ping هر دو وابستگی، توافق `/health`، وجود
+  پشتیبان موفق و تازگی آن (بیش از ۲۶ ساعت = هشدار)، تازگی تمرین بازیابی (بیش از ۸ روز =
+  هشدار)، و اینکه هیچ شکستی بعد از آخرین موفقیت ثبت نشده باشد.

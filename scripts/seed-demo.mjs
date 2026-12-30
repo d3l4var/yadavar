@@ -57,7 +57,15 @@ async function main() {
   token = login.data.access_token;
   console.log(`seeding ${EMAIL} on ${BASE}\n`);
 
+  // ---- calendar first: a SCHEDULED seed task needs a block to sit in ------
+  const calendars = await call('GET', '/calendar/calendars');
+  const calendarId = Array.isArray(calendars.data) ? calendars.data[0]?.id : null;
+
   // ---- tasks: one per status the UI surfaces depend on --------------------
+  // POST /tasks always creates INBOX — `status` in the body is not a create
+  // field. A status is a lifecycle transition: READY/BLOCKED go through PATCH
+  // (reopen / obstacle) and SCHEDULED through POST /tasks/:id/schedule with a
+  // real block, so the seeded task is in the same shape the UI reads.
   const tasks = await call('GET', '/tasks?limit=100');
   const live = Array.isArray(tasks.data) ? tasks.data : [];
   const byStatus = (status) => live.filter((task) => task.status === status).length;
@@ -75,14 +83,37 @@ async function main() {
     const created = await call('POST', '/tasks', {
       title: `${item.title} (seed ${stamp()})`,
       user_priority: item.priority,
-      status: item.status,
     });
-    console.log(`${created.ok ? 'ok  ' : 'FAIL'} task ${item.status} ${item.title}`);
+    if (!created.ok) {
+      console.log(`FAIL task ${item.status} ${item.title} — create ${created.status}`);
+      continue;
+    }
+    let ok = true;
+    let note = '';
+    if (item.status === 'READY' || item.status === 'BLOCKED') {
+      const moved = await call('PATCH', `/tasks/${created.data.id}`, { status: item.status });
+      ok = moved.ok;
+      if (!ok) note = ` — patch ${moved.status}`;
+    } else if (item.status === 'SCHEDULED') {
+      if (!calendarId) {
+        ok = false;
+        note = ' — no calendar';
+      } else {
+        const start = new Date(Date.now() + 24 * 3600_000);
+        start.setMinutes(0, 0, 0);
+        const scheduled = await call('POST', `/tasks/${created.data.id}/schedule`, {
+          calendar_id: calendarId,
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+        });
+        ok = scheduled.ok;
+        if (!ok) note = ` — schedule ${scheduled.status}`;
+      }
+    }
+    console.log(`${ok ? 'ok  ' : 'FAIL'} task ${item.status} ${item.title}${note}`);
   }
 
   // ---- calendar: a timed block this week ----------------------------------
-  const calendars = await call('GET', '/calendar/calendars');
-  const calendarId = Array.isArray(calendars.data) ? calendars.data[0]?.id : null;
   if (calendarId) {
     const now = new Date();
     const start = new Date(now.getTime() + 2 * 3600_000);

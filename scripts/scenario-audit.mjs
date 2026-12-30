@@ -95,7 +95,8 @@ async function main() {
     const sub = await call('POST', `/tasks/${taskId}/subtasks`, { title: 'زیرکار' });
     must(sub.ok, `subtask ${sub.status}`);
 
-    const done = await call('PATCH', `/tasks/${taskId}`, { status: 'COMPLETED' });
+    // Completion goes through the lifecycle route; PATCH refuses COMPLETED.
+    const done = await call('POST', `/tasks/${taskId}/complete`, {});
     must(done.ok, `complete ${done.status}`);
     must(data(done).status === 'COMPLETED', 'status did not change');
     return `id ${taskId.slice(0, 8)}`;

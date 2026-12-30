@@ -101,6 +101,36 @@ test('Today puts the next action before secondary summaries', async ({ page, req
   expect(actionBox!.y).toBeLessThan(summaryBox!.y);
 });
 
+test('Today keeps the next action usable in fa, en and ar on a phone', async ({ page, request }) => {
+  await seedCandidate(request);
+  await page.setViewportSize({ width: 375, height: 800 });
+
+  for (const lang of ['fa', 'en', 'ar'] as const) {
+    await page.goto('/settings');
+    await page.getByTestId(`lang-${lang}`).click();
+
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('lang', lang);
+    await expect(html).toHaveAttribute('dir', lang === 'en' ? 'ltr' : 'rtl');
+
+    await page.goto('/');
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('today-next-action')).toBeVisible();
+    await expect(page.getByTestId('today-summary-stats')).toBeVisible();
+
+    const actionBox = await page.getByTestId('today-next-action').boundingBox();
+    const summaryBox = await page.getByTestId('today-summary-stats').boundingBox();
+    expect(actionBox, `next action layout exists in ${lang}`).not.toBeNull();
+    expect(summaryBox, `summary layout exists in ${lang}`).not.toBeNull();
+    expect(actionBox!.y, `next action precedes summaries in ${lang}`).toBeLessThan(summaryBox!.y);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `horizontal overflow in ${lang}`).toBeLessThanOrEqual(2);
+  }
+});
+
 test('the next action card shows one action with reasons and a confidence label', async ({ page, request }) => {
   await seedCandidate(request);
   await page.goto('/');

@@ -1,5 +1,6 @@
 const fa = {
   common: {
+    loadMore: 'بیشتر',
     loading: 'در حال بارگذاری…',
     retry: 'تلاش دوباره',
     cancel: 'انصراف',

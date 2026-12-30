@@ -1,5 +1,6 @@
 const ar = {
   common: {
+    loadMore: 'المزيد',
     loading: 'جارٍ التحميل…',
     retry: 'إعادة المحاولة',
     cancel: 'إلغاء',

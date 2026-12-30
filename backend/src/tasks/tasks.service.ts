@@ -7,7 +7,7 @@ import { LabelsService } from '../labels/labels.service';
 import { EventBusService } from '../common/event-bus/event-bus.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { RankingService } from '../ranking/ranking.service';
-import { resolveLimit } from '../common/pagination';
+import { decodeCursor, encodeCursor, resolveLimit } from '../common/pagination';
 import { executionReadiness, proposeSubtasks, systemRanking } from './task-scoring';
 import {
   assertPatchableStatus,
@@ -114,25 +114,57 @@ export class TasksService {
   ) {}
 
   // ---------- Read ----------
+  /**
+   * Task list, keyset-paginated (#123 P2 — the list used to stop at 100 rows).
+   *
+   * Order: system_ranking desc with unranked tasks last (they used to sort
+   * first, ahead of ranked ones), then created_at desc, then id desc — the id
+   * tie-break is what keeps a cursor page stable when two rows share a
+   * timestamp. One extra row is read to learn whether another page exists; it
+   * is not returned. `data` stays an array so existing callers keep working and
+   * `meta.pagination` carries the cursor.
+   */
   async list(userId: string, q: Record<string, string | undefined>) {
+    const limit = resolveLimit(q);
+    const baseWhere: Prisma.tasksWhereInput = {
+      user_id: userId,
+      deleted_at: null,
+      ...(q.status ? { status: q.status as Prisma.tasksWhereInput['status'] } : {}),
+      ...(q.context ? { context: q.context } : {}),
+      ...(q.parent_task_id ? { parent_task_id: q.parent_task_id } : {}),
+      ...(q.energy_level ? { energy_level: q.energy_level as Prisma.tasksWhereInput['energy_level'] } : {}),
+      ...(q.due_before ? { due_date: { lte: new Date(q.due_before) } } : {}),
+      ...(q.due_after ? { due_date: { gte: new Date(q.due_after) } } : {}),
+      ...(q.is_quick_win === 'true' ? { estimated_duration_minutes: { lte: 2 } } : {}),
+      ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'TASK' } } } : {}),
+    };
+    const cursor = decodeCursor<{ rank: string | null; created_at: string; id: string }>(q.cursor);
     const rows = await this.prisma.tasks.findMany({
-      where: {
-        user_id: userId,
-        deleted_at: null,
-        ...(q.status ? { status: q.status as Prisma.tasksWhereInput['status'] } : {}),
-        ...(q.context ? { context: q.context } : {}),
-        ...(q.parent_task_id ? { parent_task_id: q.parent_task_id } : {}),
-        ...(q.energy_level ? { energy_level: q.energy_level as Prisma.tasksWhereInput['energy_level'] } : {}),
-        ...(q.due_before ? { due_date: { lte: new Date(q.due_before) } } : {}),
-        ...(q.due_after ? { due_date: { gte: new Date(q.due_after) } } : {}),
-        ...(q.is_quick_win === 'true' ? { estimated_duration_minutes: { lte: 2 } } : {}),
-        ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'TASK' } } } : {}),
-      },
-      orderBy: [{ system_ranking: 'desc' }, { created_at: 'desc' }],
-      take: resolveLimit(q),
+      where: cursor ? { AND: [baseWhere, afterTaskCursor(cursor)] } : baseWhere,
+      orderBy: [{ system_ranking: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
       include: { task_progress_steps: { orderBy: { step_number: 'asc' } } },
     });
-    return this.hydrate(userId, rows);
+    const has_more = rows.length > limit;
+    const page = has_more ? rows.slice(0, limit) : rows;
+    const last = page[page.length - 1];
+    return {
+      data: await this.hydrate(userId, page),
+      meta: {
+        pagination: {
+          cursor:
+            has_more && last
+              ? encodeCursor({
+                  rank: last.system_ranking === null ? null : last.system_ranking.toString(),
+                  created_at: last.created_at.toISOString(),
+                  id: last.id,
+                })
+              : null,
+          has_more,
+          total_estimate: null,
+        },
+      },
+    };
   }
 
   async get(userId: string, id: string) {
@@ -798,4 +830,34 @@ export class TasksService {
     this.publishTransitions(userId, transitions);
     return { task: await this.get(userId, id), started_step_id };
   }
+}
+
+/**
+ * Rows that come after the cursor under
+ * (system_ranking desc nulls last, created_at desc, id desc).
+ */
+function afterTaskCursor(cursor: { rank: string | null; created_at: string; id: string }): Prisma.tasksWhereInput {
+  const created = new Date(cursor.created_at);
+  // Postgres timestamps carry microseconds, a JS Date (and Prisma's DateTime)
+  // only milliseconds: comparing `created_at = created` misses every row whose
+  // real value is created + 0.4ms. So "same instant" means the whole
+  // millisecond bucket, and the id breaks the tie inside it.
+  const sameBucket = { gte: created, lt: new Date(created.getTime() + 1) };
+  if (cursor.rank === null) {
+    return {
+      OR: [
+        { system_ranking: null, created_at: { lt: created } },
+        { system_ranking: null, created_at: sameBucket, id: { lt: cursor.id } },
+      ],
+    };
+  }
+  const rank = new Prisma.Decimal(cursor.rank);
+  return {
+    OR: [
+      { system_ranking: { lt: rank } },
+      { system_ranking: rank, created_at: { lt: created } },
+      { system_ranking: rank, created_at: sameBucket, id: { lt: cursor.id } },
+      { system_ranking: null },
+    ],
+  };
 }

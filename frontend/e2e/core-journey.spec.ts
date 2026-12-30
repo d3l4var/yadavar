@@ -110,7 +110,8 @@ test.describe('core journey — one task through every surface', () => {
     await expect.poll(() => statusOf(request, current.token, taskId), { timeout: 20_000 }).toBe('IN_PROGRESS');
     expect(await eventKinds(request, current.token, taskId)).toContain('STARTED');
 
-    // 5. Interrupt: a PAUSED execution event — the task is still IN_PROGRESS, the attempt is paused.
+    // 5. Interrupt through the execution-events API: the UI has no pause control in this journey yet.
+    // The task remains IN_PROGRESS while its current attempt is paused.
     const paused = await request.post(`${API}/tasks/${taskId}/execution-events`, {
       headers: auth(current.token),
       data: { kind: 'PAUSED' },
@@ -128,7 +129,7 @@ test.describe('core journey — one task through every surface', () => {
     await page.getByRole('button', { name: 'انجام شد' }).click();
     await expect.poll(() => statusOf(request, current.token, taskId), { timeout: 20_000 }).toBe('COMPLETED');
     const kinds = await eventKinds(request, current.token, taskId);
-    expect(kinds).toEqual(expect.arrayContaining(['STARTED', 'PAUSED', 'RESUMED', 'COMPLETED']));
+    expect(kinds).toEqual(['STARTED', 'PAUSED', 'RESUMED', 'COMPLETED']);
 
     // 8. Close the day: the review panel counts the completed task.
     await page.goto('/tasks');

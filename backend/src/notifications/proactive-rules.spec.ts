@@ -3,8 +3,10 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import {
+  ADAPTIVE_SILENCE_HOURS,
   buildProactiveNotification,
   canEmit,
+  isAdaptiveSilence,
   isOverdue,
   isQuietHour,
   isStalled,
@@ -182,5 +184,33 @@ describe('isSplittable (A3.3)', () => {
 
   it('condition 4 — an estimate under 30 minutes is not splittable', () => {
     expect(isSplittable(stalled({ estimated_duration_minutes: 29 }), now)).toBe(false);
+  });
+});
+
+describe('A-012 — adaptive silence', () => {
+  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3600_000);
+
+  it('is silent when three suggestions in the week went unread', () => {
+    expect(isAdaptiveSilence({ recentEmitted: 3, recentRead: 0, lastEmittedAt: hoursAgo(1), now })).toBe(true);
+  });
+
+  it('stays quiet below the threshold, or when one was read', () => {
+    expect(isAdaptiveSilence({ recentEmitted: 2, recentRead: 0, lastEmittedAt: hoursAgo(1), now })).toBe(false);
+    expect(isAdaptiveSilence({ recentEmitted: 3, recentRead: 1, lastEmittedAt: hoursAgo(1), now })).toBe(false);
+  });
+
+  it('speaks again once the silence window has passed', () => {
+    expect(isAdaptiveSilence({ recentEmitted: 3, recentRead: 0, lastEmittedAt: hoursAgo(ADAPTIVE_SILENCE_HOURS + 1), now })).toBe(false);
+  });
+
+  it('canEmit reports ADAPTIVE_SILENCE before the daily cap', () => {
+    const decision = canEmit({
+      now,
+      timezone: 'Asia/Tehran',
+      emittedLast24h: PROACTIVE_DAILY_CAP,
+      alreadyNotifiedForEntity: false,
+      adaptiveSilence: true,
+    });
+    expect(decision).toEqual({ allowed: false, reason: 'ADAPTIVE_SILENCE' });
   });
 });

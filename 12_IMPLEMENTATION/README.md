@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۵۶ unit (۹۷ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۶۳ unit (۹۷ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۵۶ unit (۹۷ suite)
+npm run build && npx jest            # ۱۴۶۳ unit (۹۷ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,7 +134,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۵۶/۱۴۵۶ (۹۷ suite) |
+| `npm test` | ۱۴۶۳/۱۴۶۳ (۹۷ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۸۸/۱۸۸ (۵۲ فایل) |
@@ -942,3 +942,20 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - **تست:** `reentry.service.spec.ts` (۷ تست: آستانه، حساب تازه، بدون کار باز، ترتیب
   کوچک‌ترین‌ها، فعالیت از رویداد اجرا، یادداشت روزانه) و `reentry-flow.spec.ts` (بازگشت
   پنج‌روزه با SQL، قرارداد API، دکمهٔ پیشنهاد و رد کردن).
+
+## سکوت تطبیقی (A-012 — Adaptive Silence)
+
+قابلیت مرحلهٔ سه: یادآورها خودشان نباید عامل حواس‌پرتی شوند. اگر در هفت روز گذشته
+حداقل سه پیشنهاد فعال (notification از نوع `CONTEXT_BASED`) فرستاده شده باشد و کاربر
+هیچ‌کدام را نخوانده باشد، جاروی proactive به‌مدت ۷۲ ساعت (از آخرین پیشنهاد) ساکت
+می‌ماند و بعد فقط یک تلاش دوباره می‌کند؛ خواندن حتی یکی از پیشنهادها سکوت را فوراً
+برمی‌دارد.
+
+- `isAdaptiveSilence` در `proactive-rules.ts` (تابع خالص) و دلیل تازهٔ
+  `ADAPTIVE_SILENCE` در `canEmit` (پیش از سقف روزانه بررسی می‌شود).
+- `ProactiveService.evaluateUser` شمارش‌های هفت‌روزه (کل/خوانده‌شده) و آخرین ارسال را
+  می‌خواند و نتیجه را به `canEmit` می‌دهد؛ همهٔ تضمین‌های قبلی (سکوت شبانه، سقف ۳ در
+  ۲۴ ساعت، dedupe) دست‌نخورده‌اند.
+- تست: `proactive-rules.spec.ts` (آستانه/پنجره/رفع سکوت با خواندن/ترتیب دلایل) و
+  `proactive.service.spec.ts` (سکوت پس از سه خوانده‌نشده، تلاش دوباره پس از ۷۲ ساعت،
+  رفع سکوت با خواندن یکی).

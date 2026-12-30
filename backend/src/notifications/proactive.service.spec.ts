@@ -34,8 +34,20 @@ class FakePrisma {
     return this.notificationRows.filter((n) => {
       if (where.entity_id && n.entity_id !== where.entity_id) return false;
       if (where.notification_type && n.notification_type !== where.notification_type) return false;
+      // A-012 — the silence check counts read vs unread suggestions.
+      if (where.read_at && (n.read_at ?? null) === null) return false;
+      // The rolling 24h cap and the 7-day silence window both filter by time.
+      const since = (where.scheduled_at as { gte?: Date } | undefined)?.gte;
+      if (since && new Date(n.scheduled_at as string).getTime() < since.getTime()) return false;
       return true;
     }).length;
+  });
+  notificationsFindFirst = jest.fn(async (args: { where: Record<string, unknown> }) => {
+    const where = args.where;
+    const matching = this.notificationRows
+      .filter((n) => !where.notification_type || n.notification_type === where.notification_type)
+      .sort((a, b) => new Date(b.scheduled_at as string).getTime() - new Date(a.scheduled_at as string).getTime());
+    return matching.length ? { scheduled_at: matching[0].scheduled_at } : null;
   });
 
   // A3.2 — the sweep writes raw SQL: the plan and its notification land in one
@@ -83,7 +95,7 @@ class FakePrisma {
 
   users = { findMany: this.usersFindMany };
   tasks = { findMany: this.tasksFindMany };
-  notifications = { count: this.notificationsCount };
+  notifications = { count: this.notificationsCount, findFirst: this.notificationsFindFirst };
 }
 
 class FakeAudit {
@@ -271,6 +283,81 @@ describe('ProactiveService', () => {
     const result = await service.runOnce(now);
     expect(result.emitted).toBe(0);
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('A-012 — goes silent for 72h after three ignored suggestions', async () => {
+    prisma.taskRows = [
+      {
+        id: 'task-silence',
+        title: 'کار قدیمی',
+        status: 'READY',
+        due_date: new Date(now.getTime() - 3600_000),
+        updated_at: now,
+      },
+    ];
+    // Three suggestions in the last week, none read, the newest an hour ago.
+    for (let i = 0; i < 3; i++) {
+      prisma.notificationRows.push({
+        id: `ignored-${i}`,
+        notification_type: 'CONTEXT_BASED',
+        entity_id: `other-${i}`,
+        scheduled_at: new Date(now.getTime() - (i + 1) * 3600_000),
+        read_at: null,
+      });
+    }
+
+    const result = await service.runOnce(now);
+
+    expect(result.emitted).toBe(0);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('A-012 — tries once more after the silence window has passed', async () => {
+    prisma.taskRows = [
+      {
+        id: 'task-again',
+        title: 'کار قدیمی',
+        status: 'READY',
+        due_date: new Date(now.getTime() - 3600_000),
+        updated_at: now,
+      },
+    ];
+    for (let i = 0; i < 3; i++) {
+      prisma.notificationRows.push({
+        id: `ignored-${i}`,
+        notification_type: 'CONTEXT_BASED',
+        entity_id: `other-${i}`,
+        // Older than 72h, inside the 7-day window.
+        scheduled_at: new Date(now.getTime() - (80 + i) * 3600_000),
+        read_at: null,
+      });
+    }
+
+    const result = await service.runOnce(now);
+
+    expect(result.emitted).toBe(1);
+  });
+
+  it('A-012 — reading one suggestion lifts the silence', async () => {
+    prisma.taskRows = [
+      {
+        id: 'task-read',
+        title: 'کار قدیمی',
+        status: 'READY',
+        due_date: new Date(now.getTime() - 3600_000),
+        updated_at: now,
+      },
+    ];
+    // Two old ignored ones (outside the 24h cap) and one recent that was read.
+    prisma.notificationRows.push(
+      { id: 'seen-0', notification_type: 'CONTEXT_BASED', entity_id: 'other-0', scheduled_at: new Date(now.getTime() - 3600_000), read_at: new Date(now.getTime() - 1800_000) },
+      { id: 'seen-1', notification_type: 'CONTEXT_BASED', entity_id: 'other-1', scheduled_at: new Date(now.getTime() - 80 * 3600_000), read_at: null },
+      { id: 'seen-2', notification_type: 'CONTEXT_BASED', entity_id: 'other-2', scheduled_at: new Date(now.getTime() - 81 * 3600_000), read_at: null },
+    );
+
+    const result = await service.runOnce(now);
+
+    expect(result.emitted).toBe(1);
   });
 
   it('emits nothing when no task qualifies', async () => {

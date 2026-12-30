@@ -31,8 +31,10 @@ import {
   PROACTIVE_INTENT,
 } from './proactive-plan-templates';
 import {
+  ADAPTIVE_SILENCE_WINDOW_HOURS,
   buildProactiveNotification,
   canEmit,
+  isAdaptiveSilence,
   rankCandidates,
   PROACTIVE_DEDUPE_HOURS,
   STALLED_AFTER_MINUTES,
@@ -104,6 +106,34 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
+    // A-012 — Adaptive Silence: three ignored suggestions in a week and the
+    // assistant goes quiet for 72 hours instead of adding to the noise.
+    const silenceWindowStart = new Date(now.getTime() - ADAPTIVE_SILENCE_WINDOW_HOURS * 3600 * 1000);
+    const [recentEmitted, recentRead, lastEmitted] = await Promise.all([
+      this.prisma.notifications.count({
+        where: { user_id: userId, notification_type: 'CONTEXT_BASED', scheduled_at: { gte: silenceWindowStart } },
+      }),
+      this.prisma.notifications.count({
+        where: {
+          user_id: userId,
+          notification_type: 'CONTEXT_BASED',
+          scheduled_at: { gte: silenceWindowStart },
+          read_at: { not: null },
+        },
+      }),
+      this.prisma.notifications.findFirst({
+        where: { user_id: userId, notification_type: 'CONTEXT_BASED' },
+        orderBy: { scheduled_at: 'desc' },
+        select: { scheduled_at: true },
+      }),
+    ]);
+    const adaptiveSilence = isAdaptiveSilence({
+      recentEmitted,
+      recentRead,
+      lastEmittedAt: lastEmitted?.scheduled_at ?? null,
+      now,
+    });
+
     const stalledBefore = new Date(now.getTime() - STALLED_AFTER_MINUTES * 60_000);
     const rows = await this.prisma.tasks.findMany({
       where: {
@@ -161,6 +191,7 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
         timezone,
         emittedLast24h,
         alreadyNotifiedForEntity: already > 0,
+        adaptiveSilence,
       });
       if (!decision.allowed) {
         // Quiet hours and the cap are per-user, not per-candidate: stop here.

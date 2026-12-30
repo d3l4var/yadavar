@@ -37,7 +37,8 @@ async function statusOf(request: APIRequestContext, token: string, id: string): 
 
 async function eventKinds(request: APIRequestContext, token: string, id: string): Promise<string[]> {
   const res = await request.get(`${API}/tasks/${id}/execution-events`, { headers: auth(token) });
-  return ((await res.json()).data.events as Array<{ kind: string }>).map((event) => event.kind);
+  // API returns newest-first; normalize to chronological order for the lifecycle contract.
+  return ((await res.json()).data.events as Array<{ kind: string }>).map((event) => event.kind).reverse();
 }
 
 test.describe('core journey — one task through every surface', () => {
@@ -131,7 +132,7 @@ test.describe('core journey — one task through every surface', () => {
     await page.getByRole('button', { name: 'انجام شد' }).click();
     await expect.poll(() => statusOf(request, current.token, taskId), { timeout: 20_000 }).toBe('COMPLETED');
     const kinds = await eventKinds(request, current.token, taskId);
-    expect(kinds).toEqual(expect.arrayContaining(['STARTED', 'PAUSED', 'RESUMED', 'COMPLETED']));
+    expect(kinds).toEqual(['STARTED', 'PAUSED', 'RESUMED', 'COMPLETED']);
 
     // 8. Close the day: the review panel counts the completed task.
     await page.goto('/tasks');

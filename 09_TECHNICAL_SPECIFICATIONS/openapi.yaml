@@ -2857,6 +2857,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContextSnapshot'
+  /planning/reentry:
+    get:
+      tags: [Planning]
+      summary: گزارش بازگشت پس از غیبت (A-010)
+      description: >-
+        اگر از آخرین فعالیت کاربر (رویداد اجرا، وظیفه یا یادداشت) حداقل سه روز گذشته
+        باشد و کاری باز مانده باشد، `needs_reentry` درست می‌شود و سه کار کوچک باز
+        (کم‌ترین تخمین زمان اول) پیشنهاد می‌شود؛ صفحهٔ امروز با آن کارت «خوش برگشتی»
+        نشان می‌دهد. حساب تازه یا بدون کار باز، پیشنهادی ندارد.
+      operationId: getReentryReport
+      responses:
+        '200':
+          description: گزارش بازگشت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [needs_reentry, days_away, last_activity_at, suggestions]
+                    properties:
+                      needs_reentry:
+                        type: boolean
+                      days_away:
+                        type: integer
+                        nullable: true
+                      last_activity_at:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      suggestions:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            title:
+                              type: string
+                            estimated_duration_minutes:
+                              type: integer
+                              nullable: true
+                            status:
+                              $ref: '#/components/schemas/TaskStatus'
   /planning/suggest-style:
     get:
       tags: [Planning]

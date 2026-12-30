@@ -71,6 +71,11 @@ const fa = {
     displayName: 'نام نمایشی (اختیاری)',
     passwordHint: 'حداقل ۸ نویسه',
   },
+  reentry: {
+    title: 'خوش برگشتی',
+    body: '{{count}} روز از آخرین فعالیتت گذشته. لازم نیست جبران کنی — با یک کار کوچک شروع کن.',
+    dismiss: 'فعلاً نه',
+  },
   today: {
     title: 'امروز',
     continued: 'ادامه',

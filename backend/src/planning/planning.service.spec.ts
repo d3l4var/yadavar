@@ -44,6 +44,8 @@ describe('PlanningService', () => {
       { rank: jest.fn() } as never,
       // P3.1: the audit trail is a dependency of the apply path now.
       { record: jest.fn(async () => undefined) } as never,
+      // A-010: re-entry report is delegated to its own service.
+      { report: jest.fn() } as never,
     );
   });
 

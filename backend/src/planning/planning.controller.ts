@@ -31,6 +31,13 @@ export class PlanningController {
     return this.planning.generateChangeSet(user.userId, body);
   }
 
+  /** A-010 — «welcome back» after quiet days, with the smallest open tasks. */
+  @Scopes('planning.read')
+  @Get('reentry')
+  reentry(@CurrentUser() user: AuthUser) {
+    return this.planning.reentry(user.userId);
+  }
+
   @Scopes('planning.read')
   @Get('change-sets')
   list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {

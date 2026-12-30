@@ -1,8 +1,8 @@
-import { Controller, Get, Header, Injectable, Module } from '@nestjs/common';
+import { Controller, Get, Global, Header, Injectable, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common';
 import { Observable, tap } from 'rxjs';
-import { collectDefaultMetrics, Counter, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
 import { Public } from '../common/auth/public.decorator';
 
 /**
@@ -27,6 +27,39 @@ export class MetricsService {
     help: 'HTTP request latency in seconds',
     labelNames: ['method', 'route', 'status'] as const,
     buckets: [0.01, 0.05, 0.1, 0.3, 0.5, 1, 2, 5, 10],
+    registers: [this.registry],
+  });
+
+  /** Background tick (A5/#182): one increment per job outcome. */
+  readonly schedulerJobRuns = new Counter({
+    name: 'yadavar_scheduler_job_runs_total',
+    help: 'Background tick job outcomes by job name',
+    labelNames: ['job', 'outcome'] as const,
+    registers: [this.registry],
+  });
+
+  readonly schedulerJobDuration = new Histogram({
+    name: 'yadavar_scheduler_job_duration_seconds',
+    help: 'Background tick job duration in seconds',
+    labelNames: ['job'] as const,
+    buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30],
+    registers: [this.registry],
+  });
+
+  /** Unix seconds of the last successful run — alert on staleness, not on a crash. */
+  readonly schedulerLastSuccess = new Gauge({
+    name: 'yadavar_scheduler_last_success_timestamp_seconds',
+    help: 'Unix timestamp of the last successful run of a background job',
+    labelNames: ['job'] as const,
+    registers: [this.registry],
+  });
+
+  /** How late a due notification was actually dispatched. */
+  readonly notificationDispatchDelay = new Histogram({
+    name: 'yadavar_notification_dispatch_delay_seconds',
+    help: 'Delay between a notification being due and being dispatched',
+    labelNames: ['type'] as const,
+    buckets: [1, 5, 15, 30, 60, 120, 300, 900, 3600],
     registers: [this.registry],
   });
 
@@ -76,6 +109,7 @@ export class MetricsController {
   }
 }
 
+@Global()
 @Module({
   controllers: [MetricsController],
   providers: [MetricsService, { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor }],

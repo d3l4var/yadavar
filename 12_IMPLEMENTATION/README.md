@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۳۴ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۳۸ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۳۴ unit (۹۵ suite)
+npm run build && npx jest            # ۱۴۳۸ unit (۹۵ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,7 +134,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۳۴/۱۴۳۴ (۹۵ suite) |
+| `npm test` | ۱۴۳۸/۱۴۳۸ (۹۵ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۷۴/۱۷۴ (۴۸ فایل) |
@@ -810,3 +810,32 @@ Continue Assist است؛ وضعیتی که بدون رویداد عوض شود،
 تزریق خرابی در نوشتن back-pointer و در آخرین نوشتن unschedule (rollback کامل، بدون
 بلوک یا slot یتیم)، مسابقهٔ دو schedule (یک بلوک زنده)، مسابقهٔ schedule/unschedule
 (وضعیت سازگار)، و رد شدن بلوک دوم با `P2002` از ایندکس یکتا.
+
+## پایداری و پایش Jobهای پس‌زمینه (issue #182)
+
+تیک پس‌زمینه (A5) شش Job دارد — `retention`، `outbox`، `webhooks`، `proactive`،
+`scheduled`، `followups` — که هرکدام زیر قفل Redis خودش (`SET NX PX`، TTL ۱۲۰ ثانیه)
+اجرا می‌شوند، پس تیک هم‌پوشان یا دو نمونهٔ API کار را دوباره اجرا نمی‌کند. این دور سه
+شکاف را بست:
+
+- **قفلِ جامانده = بازیابی.** اگر اجرایی وسط sweep بمیرد، قفلش تا پایان TTL می‌ماند و
+  تیک بعدی آن Job را skip می‌کند و بقیه را می‌راند؛ پس از انقضای TTL همان Job دوباره
+  اجرا می‌شود. `GET /internal/scheduler/status` (با همان توکن) برای هر Job
+  `last` (زمان، `duration_ms`، `result` یا `error`، نگهداری ۷ روز در Redis) و
+  `locked` را برمی‌گرداند، پس «Jobی که ساعت‌ها موفق نشده» یا «قفلی که هنوز گرفته شده»
+  بدون گشتن در journal دیده می‌شود.
+- **متریک‌ها (#182):** `yadavar_scheduler_job_runs_total{job,outcome}` (ran/skipped/failed)،
+  `yadavar_scheduler_job_duration_seconds{job}`،
+  `yadavar_scheduler_last_success_timestamp_seconds{job}` و
+  `yadavar_notification_dispatch_delay_seconds{type}` (تأخیر بین `scheduled_at` و ارسال
+  در `NotificationsService.dispatchDue`). متریک‌های HTTP موجود
+  (`yadavar_http_request_duration_seconds{method,route,status}` و
+  `yadavar_http_requests_total`) صدک‌های P50/P95/P99 و نرخ خطا به تفکیک route را از
+  `/metrics` می‌دهند.
+- **probe زنده:** `scripts/probe-scheduler.mjs` — رد توکن غایب/غلط (۴۰۳)، تیک سالم
+  (۲۰۰ + هر شش Job)، قفل جامانده (skip همان Job، اجرای بقیه، بازیابی پس از حذف قفل)،
+  `status` با `last` و `locked`، idempotency sweep تکراری proactive، وجود متریک‌ها در
+  `/metrics` و فعال‌بودن `yadavar-agent.timer`.
+
+تست واحد: `scheduler.service.spec.ts` — ثبت outcomeها (ran/failed/skipped)، آخرین موفقیت
+فقط روی موفقیت، ذخیرهٔ آخرین اجرا و خواندن آن با وضعیت قفل، و `null` برای Job بدون سابقه.

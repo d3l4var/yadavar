@@ -86,7 +86,7 @@ export default function Today() {
         }
       />
 
-            <section className="card mb-5 p-5" data-testid="today-next-action">
+      <section className="card mb-5 p-5" data-testid="today-next-action">
         <div className="mb-3 flex items-center gap-2">
           <Sparkles size={17} className="text-primary-600" />
           <h2 className="section-title">{t('today.nextActions')}</h2>

@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۶ Playwright (۵۰ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۴۹ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۷ Playwright (۵۱ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۴۳ unit (۹۶ suite)
+npm run build && npx jest            # ۱۴۴۹ unit (۹۶ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۴۳/۱۴۴۳ (۹۶ suite) |
+| `npm test` | ۱۴۴۹/۱۴۴۹ (۹۶ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۸۶/۱۸۶ (۵۰ فایل) |
+| `npx playwright test` | ۱۸۷/۱۸۷ (۵۱ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
@@ -902,3 +902,25 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 مشکل کاربر، وابستگی، معیار پذیرش و شاهد اجراشدنی (نام تست/probe). هر PR که رفتار قابلیتی
 را تغییر دهد همان ردیف را به‌روز می‌کند؛ «کد نوشته شد» با «اثبات شد» و «منتشر شد» یکی
 گرفته نمی‌شود.
+
+## صفحه‌بندی فهرست‌ها (رفع شکاف P2 ممیزی)
+
+`GET /tasks` و `GET /notes` در قرارداد OpenAPI پارامتر `cursor` و `meta.pagination` داشتند
+ولی پیاده‌سازی آن‌ها را نادیده می‌گرفت (فقط `take: limit` با سقف ۱۰۰) و صفحه‌های وظیفه و
+یادداشت هم `limit: 100` می‌گرفتند بدون راهی برای رسیدن به ردیف ۱۰۱.
+
+- **Backend:** هر دو فهرست keyset-paginated شدند — یک ردیف اضافه خوانده می‌شود تا
+  `has_more` معلوم شود؛ `data` همان آرایه می‌ماند (سازگاری با مصرف‌کننده‌های موجود) و
+  `meta.pagination` حامل `cursor` است. ترتیب وظایف `system_ranking DESC NULLS LAST,
+  created_at DESC, id DESC` است (بی‌رتبه‌ها پیش‌تر اول می‌آمدند) و ترتیب یادداشت‌ها
+  `is_pinned DESC, created_at DESC, id DESC`. مقایسهٔ زمان در cursor با «سطل یک
+  میلی‌ثانیه‌ای» انجام می‌شود چون Postgres میکروثانیه نگه می‌دارد و JS Date فقط
+  میلی‌ثانیه — وگرنه ردیف‌های هم‌زمان گم می‌شوند.
+- **Frontend:** `getPage()` در `lib/api.ts` متادیتا را برمی‌گرداند؛ صفحه‌های وظیفه و
+  یادداشت با `useInfiniteQuery` صفحه‌ها را جمع می‌کنند و دکمهٔ «بیشتر»
+  (`tasks-load-more` / `notes-load-more`) تا وقتی `has_more` باشد نمایش داده می‌شود.
+  کلید `common.loadMore` در fa/en/ar اضافه شد.
+- **تست:** `frontend/e2e/list-pagination.spec.ts` — ۱۰۱ ردیف در هر فهرست (با SQL، هم‌زمان
+  برای آزمودن tie-break)، بررسی قرارداد API (has_more، cursor، نبود ردیف تکراری) و
+  دکمهٔ «بیشتر» در هر دو صفحه؛ تست‌های واحد سرویس برای cursor رتبه‌دار/بی‌رتبه و
+  یادداشت سنجاق‌شده.

@@ -110,7 +110,7 @@ function ensureRefresh(): Promise<boolean> {
   return refreshInFlight;
 }
 
-async function request<T>(path: string, init: RequestInit, allowRetry = true): Promise<T> {
+async function requestEnvelope<T>(path: string, init: RequestInit, allowRetry = true): Promise<{ data: T; meta?: PaginationMeta }> {
   const token = useAuth.getState().token;
   const headers = new Headers(init.headers);
   if (!(init.body instanceof FormData) && init.body !== undefined && !headers.has('content-type')) {
@@ -127,10 +127,10 @@ async function request<T>(path: string, init: RequestInit, allowRetry = true): P
 
   if (res.status === 401 && allowRetry && useAuth.getState().refreshToken) {
     const refreshed = await ensureRefresh();
-    if (refreshed) return request<T>(path, init, false);
+    if (refreshed) return requestEnvelope<T>(path, init, false);
   }
 
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) return { data: undefined as T };
 
   const body: unknown = await res.json().catch(() => null);
 
@@ -141,9 +141,36 @@ async function request<T>(path: string, init: RequestInit, allowRetry = true): P
     throw new ApiError('HTTP_ERROR', i18n.t('errors.server', { status: res.status }), res.status);
   }
 
-  if (isSuccessEnvelope<T>(body)) return body.data;
+  if (isSuccessEnvelope<T>(body)) return { data: body.data, meta: body.meta };
   // A few legacy endpoints return the payload without an envelope.
-  return body as T;
+  return { data: body as T };
+}
+
+async function request<T>(path: string, init: RequestInit, allowRetry = true): Promise<T> {
+  return (await requestEnvelope<T>(path, init, allowRetry)).data;
+}
+
+export interface Page<T> {
+  data: T[];
+  cursor: string | null;
+  has_more: boolean;
+}
+
+/**
+ * GET that keeps the pagination meta (#123 P2).
+ *
+ * `get` returns only `data`, so a list endpoint capped at 100 rows looked like
+ * "there are only 100 tasks". Lists that can grow past one page use this and
+ * follow `meta.pagination.cursor` with `useInfiniteQuery`.
+ */
+export async function getPage<T>(path: string): Promise<Page<T>> {
+  const { data, meta } = await requestEnvelope<T[]>(path, { method: 'GET' });
+  const pagination = meta?.pagination;
+  return {
+    data: Array.isArray(data) ? data : [],
+    cursor: pagination?.cursor ?? null,
+    has_more: pagination?.has_more ?? false,
+  };
 }
 
 export function apiGet<T>(path: string): Promise<T> {

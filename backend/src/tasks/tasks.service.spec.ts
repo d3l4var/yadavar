@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { TasksService } from './tasks.service';
+import { decodeCursor, encodeCursor } from '../common/pagination';
 import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
 
 /**
@@ -843,4 +844,80 @@ describe('TasksService', () => {
     });
   });
 
+
+  describe('list — keyset pagination (#123 P2)', () => {
+    const row = (id: string, rank: string | null, created: string) => ({
+      id,
+      title: id,
+      status: 'READY',
+      system_ranking: rank === null ? null : new Prisma.Decimal(rank),
+      created_at: new Date(created),
+    });
+
+    it('returns has_more and a cursor when the page is full, and drops the probe row', async () => {
+      prisma.tasks.findMany.mockResolvedValue([
+        row('a', '80', '2026-12-30T10:00:00Z'),
+        row('b', '70', '2026-12-30T09:00:00Z'),
+        row('c', '60', '2026-12-30T08:00:00Z'),
+      ]);
+
+      const page = await service.list(USER, { limit: '2' });
+
+      expect(page.data).toHaveLength(2);
+      expect(page.meta.pagination.has_more).toBe(true);
+      expect(decodeCursor(page.meta.pagination.cursor)).toEqual({
+        rank: '70',
+        created_at: '2026-12-30T09:00:00.000Z',
+        id: 'b',
+      });
+      expect(prisma.tasks.findMany.mock.calls[0][0].take).toBe(3);
+    });
+
+    it('orders ranked tasks first (nulls last) and breaks ties by id', async () => {
+      prisma.tasks.findMany.mockResolvedValue([]);
+
+      const page = await service.list(USER, {});
+
+      expect(page.meta.pagination).toEqual({ cursor: null, has_more: false, total_estimate: null });
+      expect(prisma.tasks.findMany.mock.calls[0][0].orderBy).toEqual([
+        { system_ranking: { sort: 'desc', nulls: 'last' } },
+        { created_at: 'desc' },
+        { id: 'desc' },
+      ]);
+    });
+
+    it('asks for rows after a ranked cursor, including every unranked row', async () => {
+      prisma.tasks.findMany.mockResolvedValue([]);
+      const cursor = encodeCursor({ rank: '70', created_at: '2026-12-30T09:00:00.000Z', id: 'b' });
+
+      await service.list(USER, { cursor });
+
+      const where = prisma.tasks.findMany.mock.calls[0][0].where;
+      expect(where.AND[0].user_id).toBe(USER);
+      expect(where.AND[1].OR).toContainEqual({ system_ranking: null });
+      expect(where.AND[1].OR).toContainEqual({
+        system_ranking: new Prisma.Decimal('70'),
+        created_at: { gte: new Date('2026-12-30T09:00:00.000Z'), lt: new Date('2026-12-30T09:00:00.001Z') },
+        id: { lt: 'b' },
+      });
+    });
+
+    it('keeps an unranked cursor inside the unranked tail', async () => {
+      prisma.tasks.findMany.mockResolvedValue([]);
+      const cursor = encodeCursor({ rank: null, created_at: '2026-12-30T09:00:00.000Z', id: 'b' });
+
+      await service.list(USER, { cursor });
+
+      expect(prisma.tasks.findMany.mock.calls[0][0].where.AND[1]).toEqual({
+        OR: [
+          { system_ranking: null, created_at: { lt: new Date('2026-12-30T09:00:00.000Z') } },
+          {
+            system_ranking: null,
+            created_at: { gte: new Date('2026-12-30T09:00:00.000Z'), lt: new Date('2026-12-30T09:00:00.001Z') },
+            id: { lt: 'b' },
+          },
+        ],
+      });
+    });
+  });
 });

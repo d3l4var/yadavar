@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { edgeTint, labelColor, solid } from '../lib/color';
-import { del, errorMessage, get, patch, post, qs } from '../lib/api';
+import { del, errorMessage, get, getPage, patch, post, qs } from '../lib/api';
 import {
   Badge,
   Drawer,
@@ -123,10 +123,14 @@ export default function Tasks() {
   const [newBlockLabels, setNewBlockLabels] = useState<{ labelIds: string[]; blockId: string | null }>({ labelIds: [], blockId: null });
   const [editBlockLabels, setEditBlockLabels] = useState<{ labelIds: string[]; blockId: string | null }>({ labelIds: [], blockId: null });
 
-  const tasks = useQuery({
+  // Keyset-paginated (#123 P2): the list used to stop at 100 rows with no way
+  // to reach the rest. Pages are flattened in the same order the API returned.
+  const tasks = useInfiniteQuery({
     queryKey: ['tasks', status, context, energy],
-    queryFn: () =>
-      get<Task[]>(`/tasks${qs({ status, context, energy_level: energy, limit: 100 })}`),
+    queryFn: ({ pageParam }) =>
+      getPage<Task>(`/tasks${qs({ status, context, energy_level: energy, limit: 100, cursor: pageParam })}`),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.has_more ? last.cursor : null),
   });
   const nextActions = useQuery({
     queryKey: ['next-actions', context, energy],
@@ -425,7 +429,7 @@ export default function Tasks() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
-  const list = tasks.data ?? [];
+  const list = useMemo(() => tasks.data?.pages.flatMap((page) => page.data) ?? [], [tasks.data]);
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -740,6 +744,17 @@ export default function Tasks() {
                 </li>
               ))}
             </ul>
+            {tasks.hasNextPage && (
+              <button
+                className="btn-soft mt-3 w-full"
+                data-testid="tasks-load-more"
+                onClick={() => void tasks.fetchNextPage()}
+                disabled={tasks.isFetchingNextPage}
+                type="button"
+              >
+                {tasks.isFetchingNextPage ? t('common.loading') : t('common.loadMore')}
+              </button>
+            )}
             </>
           ) : (
             <EmptyState

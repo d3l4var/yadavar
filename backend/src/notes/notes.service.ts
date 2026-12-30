@@ -8,7 +8,7 @@ import { EventBusService } from '../common/event-bus/event-bus.service';
 import { CryptoService } from '../common/crypto/crypto.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { TasksService } from '../tasks/tasks.service';
-import { resolveLimit } from '../common/pagination';
+import { decodeCursor, encodeCursor, resolveLimit } from '../common/pagination';
 import { unlink } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
 
@@ -89,21 +89,46 @@ export class NotesService {
     private readonly bus: EventBusService,
   ) {}
 
+  /**
+   * Note list, keyset-paginated (#123 P2 — the list used to stop at 100 rows).
+   *
+   * Order: pinned first, then created_at desc, then id desc (the tie-break that
+   * keeps a cursor page stable). One extra row is read to learn whether another
+   * page exists. `data` stays an array; `meta.pagination` carries the cursor.
+   */
   async list(userId: string, q: Record<string, string | undefined>) {
+    const limit = resolveLimit(q);
+    const baseWhere: Prisma.notesWhereInput = {
+      user_id: userId,
+      ...(q.archived === 'true' ? { archived_at: { not: null } } : { archived_at: null }),
+      ...(q.template_type ? { template_type: q.template_type as Prisma.notesWhereInput['template_type'] } : {}),
+      ...(q.folder_id ? { folder_id: q.folder_id } : {}),
+      ...(q.privacy_level ? { privacy_level: q.privacy_level as Prisma.notesWhereInput['privacy_level'] } : {}),
+      ...(q.search ? { OR: [{ title: { contains: q.search, mode: 'insensitive' } }, { content: { contains: q.search, mode: 'insensitive' } }] } : {}),
+      ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'NOTE' } } } : {}),
+    };
+    const cursor = decodeCursor<{ pinned: boolean; created_at: string; id: string }>(q.cursor);
     const rows = await this.prisma.notes.findMany({
-      where: {
-        user_id: userId,
-        ...(q.archived === 'true' ? { archived_at: { not: null } } : { archived_at: null }),
-        ...(q.template_type ? { template_type: q.template_type as Prisma.notesWhereInput['template_type'] } : {}),
-        ...(q.folder_id ? { folder_id: q.folder_id } : {}),
-        ...(q.privacy_level ? { privacy_level: q.privacy_level as Prisma.notesWhereInput['privacy_level'] } : {}),
-        ...(q.search ? { OR: [{ title: { contains: q.search, mode: 'insensitive' } }, { content: { contains: q.search, mode: 'insensitive' } }] } : {}),
-        ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'NOTE' } } } : {}),
-      },
-      orderBy: [{ is_pinned: 'desc' }, { created_at: 'desc' }],
-      take: resolveLimit(q),
+      where: cursor ? { AND: [baseWhere, afterNoteCursor(cursor)] } : baseWhere,
+      orderBy: [{ is_pinned: 'desc' }, { created_at: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
-    return this.hydrate(userId, rows);
+    const has_more = rows.length > limit;
+    const page = has_more ? rows.slice(0, limit) : rows;
+    const last = page[page.length - 1];
+    return {
+      data: await this.hydrate(userId, page),
+      meta: {
+        pagination: {
+          cursor:
+            has_more && last
+              ? encodeCursor({ pinned: last.is_pinned, created_at: last.created_at.toISOString(), id: last.id })
+              : null,
+          has_more,
+          total_estimate: null,
+        },
+      },
+    };
   }
 
   async get(userId: string, id: string) {
@@ -543,4 +568,30 @@ export class NotesService {
     const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
     return this.dateKeyIn(user?.timezone);
   }
+}
+
+/**
+ * Rows that come after the cursor under (is_pinned desc, created_at desc, id desc).
+ */
+function afterNoteCursor(cursor: { pinned: boolean; created_at: string; id: string }): Prisma.notesWhereInput {
+  const created = new Date(cursor.created_at);
+  // Same millisecond bucket (see afterTaskCursor in tasks.service.ts): Postgres
+  // keeps microseconds, the cursor carries milliseconds.
+  const sameBucket = { gte: created, lt: new Date(created.getTime() + 1) };
+  if (cursor.pinned) {
+    return {
+      OR: [
+        { is_pinned: true, created_at: { lt: created } },
+        { is_pinned: true, created_at: sameBucket, id: { lt: cursor.id } },
+        { is_pinned: false },
+      ],
+    };
+  }
+  return {
+    is_pinned: false,
+    OR: [
+      { created_at: { lt: created } },
+      { created_at: sameBucket, id: { lt: cursor.id } },
+    ],
+  };
 }

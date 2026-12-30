@@ -105,7 +105,7 @@ export class AgentToolsService implements OnModuleInit {
           ...(input.due_before ? { due_before: input.due_before } : {}),
           ...(input.limit ? { limit: String(input.limit) } : { limit: '20' }),
         });
-        const tasks = (rows as Array<Record<string, unknown>>).map((row) => ({
+        const tasks = (rows.data as Array<Record<string, unknown>>).map((row) => ({
           id: String(row.id),
           title: String(row.title),
           status: String(row.status),
@@ -212,7 +212,7 @@ export class AgentToolsService implements OnModuleInit {
           ...(input.search ? { search: input.search } : {}),
           limit: String(input.limit ?? 50),
         });
-        const notes = (rows as Array<Record<string, unknown>>).map((row) => {
+        const notes = (rows.data as Array<Record<string, unknown>>).map((row) => {
           const content = String(row.content ?? '');
           return {
             id: String(row.id),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import AiWorkbench from '../components/ai/AiWorkbench';
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { edgeTint, labelColor, solid } from '../lib/color';
-import { apiUpload, del, errorMessage, get, patch, post, qs } from '../lib/api';
+import { apiUpload, del, errorMessage, get, getPage, patch, post, qs } from '../lib/api';
 import {
   Badge,
   EmptyState,
@@ -86,9 +86,12 @@ export default function Notes() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [aiSummary, setAiSummary] = useState<{ summary: string; confidence: number } | null>(null);
 
-  const notes = useQuery({
+  // Keyset-paginated (#123 P2): the list used to stop at 100 rows.
+  const notes = useInfiniteQuery({
     queryKey: ['notes', folderId],
-    queryFn: () => get<Note[]>(`/notes${qs({ limit: 100, folder_id: folderId })}`),
+    queryFn: ({ pageParam }) => getPage<Note>(`/notes${qs({ limit: 100, folder_id: folderId, cursor: pageParam })}`),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.has_more ? last.cursor : null),
   });
   const folders = useQuery({ queryKey: ['note-folders'], queryFn: () => get<NoteFolder[]>('/notes/folders') });
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
@@ -305,7 +308,7 @@ export default function Notes() {
     setScheduleOpen(true);
   };
 
-  const list = useMemo(() => notes.data ?? [], [notes.data]);
+  const list = useMemo(() => notes.data?.pages.flatMap((page) => page.data) ?? [], [notes.data]);
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -631,6 +634,17 @@ export default function Notes() {
                   )}
                 </div>
               ))}
+              {notes.hasNextPage && (
+                <button
+                  className="btn-soft mt-3 w-full"
+                  data-testid="notes-load-more"
+                  onClick={() => void notes.fetchNextPage()}
+                  disabled={notes.isFetchingNextPage}
+                  type="button"
+                >
+                  {notes.isFetchingNextPage ? t('common.loading') : t('common.loadMore')}
+                </button>
+              )}
             </>
           ) : (
             <EmptyState title={t('notes.firstNote')} hint={t('notes.firstNoteHint')} />

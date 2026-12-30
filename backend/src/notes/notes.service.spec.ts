@@ -1,4 +1,5 @@
 import { NotesService } from './notes.service';
+import { decodeCursor, encodeCursor } from '../common/pagination';
 import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
 
 /** Unit tests for NotesService — Testing & QA Strategy §5.3 (Notes Service). */
@@ -163,6 +164,50 @@ describe('NotesService', () => {
       expect(rows[0].snippet).not.toMatch(/[#`*]|https?:/);
       expect(rows[0].snippet).toContain('آزمون');
       expect(rows[0].snippet).toContain('پیوند');
+    });
+  });
+
+  describe('list — keyset pagination (#123 P2)', () => {
+    const row = (id: string, pinned: boolean, created: string) => ({
+      id,
+      title: id,
+      content: 'x',
+      privacy_level: 'STANDARD',
+      is_pinned: pinned,
+      created_at: new Date(created),
+    });
+
+    it('returns has_more and a cursor when the page is full', async () => {
+      prisma.notes.findMany.mockResolvedValue([
+        row('a', true, '2026-12-30T10:00:00Z'),
+        row('b', false, '2026-12-30T09:00:00Z'),
+        row('c', false, '2026-12-30T08:00:00Z'),
+      ]);
+
+      const page = await service.list(USER, { limit: '2' });
+
+      expect(page.data).toHaveLength(2);
+      expect(page.meta.pagination.has_more).toBe(true);
+      expect(decodeCursor(page.meta.pagination.cursor)).toEqual({
+        pinned: false,
+        created_at: '2026-12-30T09:00:00.000Z',
+        id: 'b',
+      });
+    });
+
+    it('orders pinned first with an id tie-break and asks for rows after the cursor', async () => {
+      prisma.notes.findMany.mockResolvedValue([]);
+      const cursor = encodeCursor({ pinned: true, created_at: '2026-12-30T09:00:00.000Z', id: 'b' });
+
+      const page = await service.list(USER, { cursor });
+
+      expect(page.meta.pagination).toEqual({ cursor: null, has_more: false, total_estimate: null });
+      expect(prisma.notes.findMany.mock.calls[0][0].orderBy).toEqual([
+        { is_pinned: 'desc' },
+        { created_at: 'desc' },
+        { id: 'desc' },
+      ]);
+      expect(prisma.notes.findMany.mock.calls[0][0].where.AND[1].OR).toContainEqual({ is_pinned: false });
     });
   });
 });

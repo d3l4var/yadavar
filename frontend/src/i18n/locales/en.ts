@@ -1,5 +1,6 @@
 const en = {
   common: {
+    loadMore: 'Load more',
     loading: 'Loading…',
     retry: 'Try again',
     cancel: 'Cancel',

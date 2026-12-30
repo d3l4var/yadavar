@@ -10,7 +10,7 @@
 |---|---|
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
 | تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۳ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
@@ -140,7 +140,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npx playwright test` | ۱۸۳/۱۸۳ (۴۹ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
-| `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۳۰ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
+| `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
@@ -522,7 +522,7 @@ i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌ش�
 |---|---|---|
 | پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
 | بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
-| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | نقش اپ `yadavar` بدون `CREATEDB`؛ نقش `yadavar_ops` (LOGIN CREATEDB، عضو `yadavar`) فقط برای `CREATE/DROP DATABASE`؛ اعتبارنامه‌ها در `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
+| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | چهار نقش جدا (#179 بند ۴): `yadavar_migrate` مالک schema (DDL)، `yadavar` فقط DML بدون `CREATEDB`/`CREATE`، `yadavar_backup` فقط `SELECT`، `yadavar_ops` فقط `CREATE/DROP DATABASE`؛ `scripts/db-roles-split.sh` + `scripts/check-db-roles.sh` (۱۳ چک)؛ اعتبارنامه‌ها در `backend/.env` و `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
 | زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
 | سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
 

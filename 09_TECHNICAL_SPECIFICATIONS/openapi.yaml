@@ -5387,6 +5387,64 @@ paths:
           description: توکن نامعتبر یا غایب
         '503':
           description: SCHEDULER_TOKEN تنظیم نشده است
+  /internal/scheduler/status:
+    get:
+      tags: [Internal]
+      summary: وضعیت آخرین اجرای هر Job پس‌زمینه و قفل‌های گرفته‌شده (A5)
+      description: >-
+        همان گارد توکن `tick`. برای هر Job، `last` (زمان، مدت، نتیجه یا خطا؛ نگهداری
+        هفت‌روزه در Redis) و `locked` (قفل هنوز گرفته شده — اجرایی که وسط sweep
+        متوقف شده) را برمی‌گرداند. بیرون از پیشوند /api/v1 و فقط روی 127.0.0.1.
+      security: []
+      operationId: schedulerStatus
+      parameters:
+        - name: x-scheduler-token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: وضعیت هر Job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      checked_at:
+                        type: string
+                        format: date-time
+                      jobs:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          properties:
+                            locked:
+                              type: boolean
+                            last:
+                              type: object
+                              nullable: true
+                              properties:
+                                at:
+                                  type: string
+                                  format: date-time
+                                ran:
+                                  type: boolean
+                                duration_ms:
+                                  type: integer
+                                error:
+                                  type: string
+                                result: {}
+        '403':
+          description: توکن نامعتبر یا غایب
+        '503':
+          description: SCHEDULER_TOKEN تنظیم نشده است
   /health:
     get:
       tags: [Health]

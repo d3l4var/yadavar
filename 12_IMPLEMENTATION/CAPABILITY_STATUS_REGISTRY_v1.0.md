@@ -69,7 +69,8 @@
 | A-005..A-008 | یادآوری ملایم، آگاهی زمان، پرامپت زمینه‌ای، روتین | یادآوری‌های آزاردهنده | جزئی | ✔ (سکوت ۲۲–۸، سقف ۳) | ✔ v0.42.0 (جزئی) | F-013 | `proactive-rules.spec.ts`، `proactive.service.spec.ts`، `proactive.e2e-spec.ts`، `notifications.spec.ts` |
 | A-009 | Learning Center | آموزش کوتاه در لحظهٔ نیاز | PLANNED | — | — | A-005 | محتوای کوتاه مستقل از مسیر درمانی |
 | A-010 | Re-entry Flow | بازگشت پس از غیبت طولانی | IMPLEMENTED | ✔ `reentry.service.spec.ts` (۷ تست)، `reentry-flow.spec.ts`، `GET /planning/reentry` | بعد از v0.43.0 | AI-012 | مسیر بازگشت بدون شرم: کارت «خوش برگشتی» با سه کار کوچک، بدون شمارندهٔ عقب‌افتاده؛ یادداشت روزانهٔ خودکار فعالیت حساب نمی‌شود |
-| A-011, A-012 | Overload Detection؛ Adaptive Silence | سیستم خودش بار اضافه می‌سازد | PLANNED | — | — | AI-004، AI-012 | سنجه‌های مرحلهٔ دو |
+| A-011 | Overload Detection | سیستم خودش بار اضافه می‌سازد | PLANNED | — | — | AI-004 | سنجه‌های مرحلهٔ دو |
+| A-012 | Adaptive Silence | یادآورها خودشان عامل حواس‌پرتی می‌شوند | IMPLEMENTED | ✔ `proactive-rules.spec.ts`، `proactive.service.spec.ts` (۳ پیشنهاد خوانده‌نشده در هفته → ۷۲ ساعت سکوت؛ خواندن یکی سکوت را برمی‌دارد؛ پس از ۷۲ ساعت یک تلاش دوباره) | بعد از v0.43.0 | A-005..A-008 | `isAdaptiveSilence` + دلیل `ADAPTIVE_SILENCE` در `canEmit` |
 
 ## مرحلهٔ چهار — آمادگی عرضه
 

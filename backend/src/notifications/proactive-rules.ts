@@ -17,6 +17,11 @@ import { safeTimezone } from '../ranking/capacity';
 
 export const PROACTIVE_DAILY_CAP = 3;
 export const PROACTIVE_DEDUPE_HOURS = 24;
+/** A-012 — this many ignored suggestions in the window is a pattern, not noise. */
+export const ADAPTIVE_SILENCE_AFTER_IGNORED = 3;
+export const ADAPTIVE_SILENCE_WINDOW_HOURS = 7 * 24;
+/** A-012 — how long the assistant stays quiet before trying once more. */
+export const ADAPTIVE_SILENCE_HOURS = 72;
 export const QUIET_START_HOUR = 22;
 export const QUIET_END_HOUR = 8;
 export const STALLED_AFTER_MINUTES = 90;
@@ -118,16 +123,40 @@ export function pickCandidate(tasks: ProactiveTask[], now: Date): ProactiveCandi
   return rankCandidates(tasks, now)[0] ?? null;
 }
 
-export type ProactiveDenyReason = 'QUIET_HOURS' | 'DAILY_CAP' | 'DUPLICATE';
+export type ProactiveDenyReason = 'QUIET_HOURS' | 'DAILY_CAP' | 'DUPLICATE' | 'ADAPTIVE_SILENCE';
 export type ProactiveDecision = { allowed: true } | { allowed: false; reason: ProactiveDenyReason };
+
+/**
+ * A-012 — Adaptive Silence.
+ *
+ * Three suggestions in the last week and not a single one read is a pattern:
+ * the assistant has become part of the noise it was meant to remove. It goes
+ * quiet for 72 hours (measured from the last suggestion) and then tries once
+ * more. Reading any suggestion lifts the silence immediately — the user is
+ * listening again.
+ */
+export function isAdaptiveSilence(input: {
+  recentEmitted: number;
+  recentRead: number;
+  lastEmittedAt: Date | null;
+  now: Date;
+}): boolean {
+  if (input.recentEmitted < ADAPTIVE_SILENCE_AFTER_IGNORED) return false;
+  if (input.recentRead > 0) return false;
+  if (!input.lastEmittedAt) return false;
+  return input.now.getTime() - input.lastEmittedAt.getTime() < ADAPTIVE_SILENCE_HOURS * 3600 * 1000;
+}
 
 export function canEmit(input: {
   now: Date;
   timezone: string | null | undefined;
   emittedLast24h: number;
   alreadyNotifiedForEntity: boolean;
+  /** A-012 — true when the user has been ignoring suggestions (see isAdaptiveSilence). */
+  adaptiveSilence?: boolean;
 }): ProactiveDecision {
   if (isQuietHour(localHour(input.timezone, input.now))) return { allowed: false, reason: 'QUIET_HOURS' };
+  if (input.adaptiveSilence) return { allowed: false, reason: 'ADAPTIVE_SILENCE' };
   if (input.emittedLast24h >= PROACTIVE_DAILY_CAP) return { allowed: false, reason: 'DAILY_CAP' };
   if (input.alreadyNotifiedForEntity) return { allowed: false, reason: 'DUPLICATE' };
   return { allowed: true };

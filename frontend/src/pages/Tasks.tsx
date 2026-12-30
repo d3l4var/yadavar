@@ -155,6 +155,12 @@ export default function Tasks() {
     enabled: !!selectedId && detail.data?.status === 'IN_PROGRESS',
   });
 
+  const executionEvents = useQuery({
+    queryKey: ['task-execution-events', selectedId],
+    queryFn: () => get<{ events: Array<{ kind: string }> }>(`/tasks/${selectedId}/execution-events`),
+    enabled: !!selectedId && detail.data?.status === 'IN_PROGRESS',
+  });
+
   // The block behind the "start and end" mode: its times seed the form so a
   // re-schedule shows what is actually booked.
   const linkedEntry = useQuery({
@@ -263,6 +269,17 @@ export default function Tasks() {
     onSuccess: () => {
       void invalidate();
       notify(t('tasks.startedToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // Pausing is an execution event, not a task-status change: the task remains
+  // IN_PROGRESS so Continue Assist can resume the same attempt later.
+  const pause = useMutation({
+    mutationFn: (id: string) => post(`/tasks/${id}/execution-events`, { kind: 'PAUSED' }),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.pausedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -912,9 +929,21 @@ export default function Tasks() {
 
             {task.status !== 'COMPLETED' && (
               <div className="flex flex-wrap gap-2">
-                <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
-                  <Play size={15} /> {t('tasks.startBtn')}
-                </button>
+                {task.status !== 'IN_PROGRESS' ? (
+                  <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
+                    <Play size={15} /> {t('tasks.startBtn')}
+                  </button>
+                ) : executionEvents.data?.events[0]?.kind !== 'PAUSED' ? (
+                  <button
+                    className="btn-soft"
+                    data-testid="task-pause"
+                    onClick={() => pause.mutate(task.id)}
+                    disabled={pause.isPending || executionEvents.isLoading}
+                    type="button"
+                  >
+                    {t('tasks.pauseBtn')}
+                  </button>
+                ) : null}
                 <button className="btn-primary" onClick={() => complete.mutate(task.id)} type="button">
                   <CheckCircle2 size={15} /> {t('tasks.doneBtn')}
                 </button>

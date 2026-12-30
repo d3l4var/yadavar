@@ -117,13 +117,9 @@ test.describe('core journey — one task through every surface', () => {
     await expect.poll(() => statusOf(request, current.token, taskId), { timeout: 20_000 }).toBe('IN_PROGRESS');
     expect(await eventKinds(request, current.token, taskId)).toContain('STARTED');
 
-    // 5. Interrupt through the execution-events API: the UI has no pause control in this journey yet.
-    // The task remains IN_PROGRESS while its current attempt is paused.
-    const paused = await request.post(`${API}/tasks/${taskId}/execution-events`, {
-      headers: auth(current.token),
-      data: { kind: 'PAUSED' },
-    });
-    expect(paused.ok(), await paused.text()).toBeTruthy();
+    // 5. Interrupt from the real task UI: the task stays IN_PROGRESS while its attempt pauses.
+    await page.getByTestId('task-pause').click();
+    await expect.poll(() => eventKinds(request, current.token, taskId), { timeout: 20_000 }).toContain('PAUSED');
     expect(await statusOf(request, current.token, taskId)).toBe('IN_PROGRESS');
 
     // 6. Come back through Continue Assist: the card names the step to resume.

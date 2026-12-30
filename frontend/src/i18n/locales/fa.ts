@@ -224,6 +224,8 @@ const fa = {
     openAction: 'باز کردن',
     completedToast: 'عالی! تسک تکمیل شد.',
     startedToast: 'شروع کردی — همین کافی است.',
+    pauseBtn: 'مکث',
+    pausedToast: 'مکث ثبت شد؛ هر وقت آماده بودی ادامه بده.',
     savedToast: 'ذخیره شد.',
     deletedToast: 'وظیفه حذف شد.',
     subtasksCreatedToast: 'زیروظیفه‌ها ساخته شدند.',

@@ -224,6 +224,8 @@ const en = {
     openAction: 'Open',
     completedToast: 'Nice! Task completed.',
     startedToast: 'You started — that is enough.',
+    pauseBtn: 'Pause',
+    pausedToast: 'Pause recorded. Resume whenever you are ready.',
     savedToast: 'Saved.',
     deletedToast: 'Task deleted.',
     subtasksCreatedToast: 'Subtasks created.',

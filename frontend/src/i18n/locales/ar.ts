@@ -224,6 +224,8 @@ const ar = {
     openAction: 'فتح',
     completedToast: 'رائع! أُكملت المهمة.',
     startedToast: 'لقد بدأت — هذا يكفي.',
+    pauseBtn: 'إيقاف مؤقت',
+    pausedToast: 'تم تسجيل التوقف المؤقت. استأنف عندما تكون مستعدًا.',
     savedToast: 'حُفظ.',
     deletedToast: 'حُذفت المهمة.',
     subtasksCreatedToast: 'أُنشئت المهام الفرعية.',

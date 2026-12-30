@@ -86,6 +86,21 @@ test('the check-in card records how the day feels and then collapses', async ({ 
   await expect(summary).toContainText('60'); // times stay in Latin digits
 });
 
+test('Today puts the next action before secondary summaries', async ({ page, request }) => {
+  await seedCandidate(request);
+  await page.goto('/');
+
+  const action = page.getByTestId('today-next-action');
+  await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+  await expect(action).toBeVisible();
+  const actionBox = await action.boundingBox();
+  const summaryBox = await page.getByTestId('today-summary-stats').boundingBox();
+
+  expect(actionBox, 'the next action section should have a layout box').not.toBeNull();
+  expect(summaryBox, 'the summary section should have a layout box').not.toBeNull();
+  expect(actionBox!.y).toBeLessThan(summaryBox!.y);
+});
+
 test('the next action card shows one action with reasons and a confidence label', async ({ page, request }) => {
   await seedCandidate(request);
   await page.goto('/');

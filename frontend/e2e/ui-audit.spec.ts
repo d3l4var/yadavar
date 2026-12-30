@@ -24,9 +24,13 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/settings', name: 'settings' },
 ];
 
+// All three shipped locales. Arabic is RTL like Persian but its strings are
+// longer and differently shaped, so a layout that only fits fa/en can still
+// overflow or truncate in ar (#183).
 const LANGS = [
   { code: 'fa', dir: 'rtl' },
   { code: 'en', dir: 'ltr' },
+  { code: 'ar', dir: 'rtl' },
 ] as const;
 
 /** Console noise that is not an app defect. */

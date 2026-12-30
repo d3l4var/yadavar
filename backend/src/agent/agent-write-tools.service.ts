@@ -343,8 +343,10 @@ export class AgentWriteToolsService implements OnModuleInit {
       summarize: (input) => `تکمیل کار ${label(input)}`,
       handler: async (input, ctx) => {
         // Ownership is checked by the service; a foreign id must be a 404, never a
-        // silent no-op that the proposal reports as applied.
-        const updated = await this.tasks.update(ctx.userId, input.task_id, { status: 'COMPLETED' });
+        // silent no-op that the proposal reports as applied. `complete()` is the
+        // lifecycle route: it records the COMPLETED execution event the ranking
+        // history reads, which a plain field update never did.
+        const updated = await this.tasks.complete(ctx.userId, input.task_id);
         const task = updated as { id: string; title: string; status: string };
         return { id: task.id, title: task.title, status: task.status };
       },
@@ -389,9 +391,13 @@ export class AgentWriteToolsService implements OnModuleInit {
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.due_date !== undefined ? { due_date: new Date(input.due_date) } : {}),
           ...(input.user_priority !== undefined ? { user_priority: input.user_priority } : {}),
-          ...(input.status !== undefined ? { status: input.status } : {}),
+          // IN_PROGRESS is a lifecycle transition: PATCH refuses it, so the tool
+          // goes through start(), which records the STARTED event.
+          ...(input.status === 'READY' ? { status: 'READY' as const } : {}),
         });
-        const task = updated as { id: string; title: string; status: string };
+        const task = (input.status === 'IN_PROGRESS'
+          ? await this.tasks.start(ctx.userId, input.task_id)
+          : updated) as { id: string; title: string; status: string };
 
         const previous: Record<string, unknown> = {};
         if (before[0]) {

@@ -33,6 +33,25 @@ describe('CalendarService', () => {
 
   afterEach(() => resetPrismaMock(prisma));
 
+  describe('createCalendar timezone validation', () => {
+    it('rejects an invalid IANA timezone before writing a calendar', async () => {
+      await expect(service.createCalendar(USER, { name: 'Invalid zone', timezone: 'Mars/Olympus' }))
+        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.calendars.create).not.toHaveBeenCalled();
+    });
+
+    it('uses a valid explicit timezone when creating a calendar', async () => {
+      prisma.users.findUnique.mockResolvedValue({ timezone: 'Asia/Tehran' } as never);
+      prisma.calendars.create.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' } as never);
+
+      await service.createCalendar(USER, { name: 'Work', timezone: 'Europe/Berlin' });
+
+      expect(prisma.calendars.create).toHaveBeenCalledWith({
+        data: { user_id: USER, name: 'Work', timezone: 'Europe/Berlin', default_view: 'week' },
+      });
+    });
+  });
+
   describe('createEntry', () => {
     it('creates every entry_type the schema allows', async () => {
       prisma.calendars.findFirst.mockResolvedValue({ id: CAL, user_id: USER });
@@ -226,6 +245,61 @@ describe('CalendarService', () => {
       expect(bucket?.ranges).toHaveLength(2);
       expect(bucket?.ranges[0]).toMatchObject({ title: 'هدف همه‌روزه', all_day: true });
       expect(bucket?.ranges[1]).toMatchObject({ title: 'جلسه', all_day: false });
+      // Goals remain visible commitments but do not consume clock-time capacity.
+      expect(bucket?.busy_minutes).toBe(60);
+      expect(result.totals.busy_minutes).toBe(60);
+      expect(result.totals.entry_count).toBe(2);
     });
   });
+  describe('timezone-aware aggregate buckets', () => {
+    it('splits a multi-day timed entry over 23-hour DST day boundaries without losing minutes', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' });
+      prisma.calendar_entries.findMany.mockResolvedValue([
+        row({
+          start_at: new Date('2026-03-28T22:00:00.000Z'),
+          end_at: new Date('2026-03-30T22:00:00.000Z'),
+          all_day: false,
+        }),
+      ]);
+
+      const result = await service.summary(USER, { view: 'month', anchor: '2026-03-29', calendar_id: CAL });
+      const byDay = new Map(result.buckets.map((bucket) => [bucket.key, bucket.busy_minutes]));
+
+      expect(result.timezone).toBe('Europe/Berlin');
+      expect(byDay.get('2026-03-28')).toBe(60);
+      expect(byDay.get('2026-03-29')).toBe(1380);
+      expect(byDay.get('2026-03-30')).toBe(1440);
+      expect(result.totals.busy_minutes).toBe(2880);
+      expect(prisma.calendar_entries.findMany.mock.calls[0][0].where.calendars).toEqual({ user_id: USER, id: CAL });
+    });
+
+    it('uses the same calendar timezone and exact half-open period for summary and goals', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Europe/Berlin' });
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+
+      const query = { view: 'month', anchor: '2026-03-29', calendar_id: CAL };
+      const summary = await service.summary(USER, query);
+      const goals = await service.goals(USER, query);
+
+      expect(goals.range).toEqual(summary.range);
+      expect(goals.timezone).toBe(summary.timezone);
+      expect(goals.calendar_id).toBe(CAL);
+      expect(summary.range).toEqual({
+        start: '2026-02-28T23:00:00.000Z',
+        end: '2026-03-31T22:00:00.000Z',
+      });
+    });
+
+    it('falls back from an invalid calendar timezone to the user timezone', async () => {
+      prisma.calendars.findFirst.mockResolvedValue({ id: CAL, timezone: 'Mars/Olympus' });
+      prisma.users.findUnique.mockResolvedValue({ timezone: 'America/Los_Angeles' } as never);
+      prisma.calendar_entries.findMany.mockResolvedValue([]);
+
+      const result = await service.summary(USER, { view: 'month', anchor: '2026-01-15', calendar_id: CAL });
+
+      expect(result.timezone).toBe('America/Los_Angeles');
+      expect(result.timezone_source).toBe('user');
+    });
+  });
+
 });

@@ -71,10 +71,22 @@ jobs:
         run: node ../scripts/check-openapi-coverage.mjs
 
       - name: Unit tests
-        run: npm test -- --ci
+        run: npm test -- --ci --coverage --json --outputFile=jest-unit.json
+
+      # Date answers are local dates, so the suite must not assume the runner's
+      # clock zone is UTC (#180). A second run in a non-UTC zone proves it.
+      - name: Unit tests under a non-UTC timezone
+        run: TZ=Asia/Hong_Kong npm test -- --ci
 
       - name: E2E tests (real PostgreSQL + Redis)
-        run: npm run test:e2e
+        run: npm run test:e2e -- --json --outputFile=jest-e2e.json
+
+      - name: Doc numbers match the measured numbers (README status tables)
+        run: node ../scripts/check-docs-numbers.mjs --unit-json jest-unit.json --e2e-json jest-e2e.json
+
+      - name: CI test summary (failed / flaky / skipped)
+        if: always()
+        run: node ../scripts/ci-summary.mjs --unit-json jest-unit.json --e2e-json jest-e2e.json
 
       # The post-audit asked for a migration test against a database that already
       # has data; every migration had only ever run against an empty one.
@@ -104,6 +116,10 @@ jobs:
         run: npm run typecheck
       - name: i18n key contract (locales vs API message keys)
         run: node ../scripts/check-i18n-keys.mjs
+      - name: Playwright test count (input for the doc-number gate)
+        run: npx playwright test --list --reporter=json > /tmp/pw.json
+      - name: Doc numbers match the measured numbers (README status tables)
+        run: node ../scripts/check-docs-numbers.mjs --playwright-list /tmp/pw.json
       - name: e2e time helper boundary check (Tehran midnight)
         run: node ../scripts/check-time-helper.mjs
       - name: Build
@@ -165,6 +181,9 @@ jobs:
           bash ../scripts/migrate.sh
           npm run build
 
+      - name: Migration ledger in sync (schema_migrations = migration dirs)
+        run: node scripts/data-census.mjs --check
+
       - name: Seed demo data
         working-directory: backend
         run: npx ts-node --transpile-only prisma/seed.ts
@@ -205,6 +224,10 @@ jobs:
           # Same value the API was booted with — the spec skips unless it matches.
           PROACTIVE_INTERVAL_MS: '2000'
         run: npx playwright test
+
+      - name: CI test summary (failed / flaky / skipped)
+        if: always()
+        run: node scripts/ci-summary.mjs --playwright frontend/playwright-report/results.json
 
       - name: Upload traces on failure
         if: failure()
@@ -248,3 +271,19 @@ jobs:
 
       - name: AX probes (plan lifecycle, consent gate, undo, owner scoping)
         run: BASE=http://127.0.0.1:3000 node scripts/probe-ax.mjs
+
+      - name: Multi-day label probes (spread, overlap, label edit)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-multiday-labels.mjs
+
+      # v0.39 (#165) — the documented external connector flow: service token ->
+      # capture/quick -> owner reads the item -> scope/revoke refusals -> widget ->
+      # webhook loopback refused by the SSRF guard.
+      - name: Assistant connector probes (service token, capture, widget, webhook guard)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-assistant-connector.mjs
+
+      # #57 item 5 — the HTTP penetration pass: rate limit + Retry-After, token
+      # tampering, oversized body/upload, traversal filename, cross-user delete,
+      # security headers, CORS, error envelopes. Runs last: its burst spends the
+      # per-IP /auth window.
+      - name: Penetration probes (rate limits, payloads, uploads, headers)
+        run: BASE=http://127.0.0.1:3000 node scripts/probe-pentest.mjs

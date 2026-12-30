@@ -1,5 +1,21 @@
-import { PlanningService } from './planning.service';
+import { GenerateChangeSetSchema, PlanningService } from './planning.service';
 import { prismaMock, resetPrismaMock, PrismaMock } from '../../test/helpers/prisma-mock';
+
+describe('GenerateChangeSetSchema planning horizon', () => {
+  it('accepts a 30-day rolling month horizon', () => {
+    expect(GenerateChangeSetSchema.safeParse({
+      trigger_type: 'USER_REQUEST',
+      context: { days_ahead: 30 },
+    }).success).toBe(true);
+  });
+
+  it('rejects horizons beyond the 31-day calendar-month ceiling', () => {
+    expect(GenerateChangeSetSchema.safeParse({
+      trigger_type: 'USER_REQUEST',
+      context: { days_ahead: 32 },
+    }).success).toBe(false);
+  });
+});
 
 /** Unit tests for the Planning Engine — Testing & QA Strategy §5.3 (Planning Engine). */
 describe('PlanningService', () => {

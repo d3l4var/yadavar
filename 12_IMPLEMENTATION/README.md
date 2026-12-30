@@ -8,10 +8,10 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۱ کنترلر، ۲۰۰ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۰ جدول، ۶۴ ENUM، ۲۳ مایگریشن از 0001_init تا 0022_notification_plan؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۳۱۱ unit (۸۹ suite) + ۱۹۷ e2e (PostgreSQL/Redis واقعی) + ۱۴۹ Playwright (۴۱ فایل) + smoke با ۱۰۸ بررسی + ۱۵۴ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX) + ۱۵ پروب یکپارچگی زنده |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۶ Playwright (۵۰ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,9 +107,9 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۳۱۱ unit (۸۹ suite)
-npm run test:e2e                     # ۱۹۷ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
-node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۰ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
+npm run build && npx jest            # ۱۴۴۳ unit (۹۶ suite)
+npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
 e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، چرخهٔ وظیفه، Quick Wins، Next Actions، Breakdown، رمزنگاری و حذف تحلیل AI یادداشت Private، محافظت تعهد ثابت (AUTONOMY_VIOLATION)، تولید/اعمال/بازگردانی Change Set، لیبل‌ها، رویداد و Capture، تصمیم رویدادهای پیشنهادی (پذیرش/رد/بعداً)، و **جداسازی مالکیت (OWASP API1)**.
@@ -134,13 +134,17 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۳۱۱/۱۳۱۱ (۸۹ suite) |
-| `npm run test:e2e` | ۱۹۷/۱۹۷ (۳ suite) |
+| `npm test` | ۱۴۴۳/۱۴۴۳ (۹۶ suite) |
+| `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۴۹/۱۴۹ (۴۱ فایل) |
+| `npx playwright test` | ۱۸۶/۱۸۶ (۵۰ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
-| `node scripts/data-census.mjs` | ۷۰ جدول · ۶۴ enum · ۲۳ migration · ۲۰۰۲ از ۲۰۱۳ کاربر آزمونی/پروبی (۱۱ غیرآزمونی) · ۹ جدول بدون ردیف |
+| `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
+| `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
+| `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
+| `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
+| `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |
@@ -392,7 +396,7 @@ i18n 637 کلید × ۳ زبان · openapi ۹۱ مسیر مستند · Playwrig
 | C — الگوی رفتاری | تاریخچه فقط یک عدد کلی بود | `GET /planning/patterns` توزیع تکمیل در ۸ سطل سه‌ساعته و ۷ روز، در منطقهٔ زمانی کاربر، و میانهٔ تأخیر شروع را برمی‌گرداند |
 
 قاعده‌ای که در هر سه برش رعایت شد: **بدون دادهٔ کافی، عدد ساخته نمی‌شود.**
-`state: not_enough_history` صریح است و ضریب ۱ برمی‌گردد.
+`state: not_enough_history` صریح است و ضریب ۱ برمی‌گرداند.
 
 ### رابط کاربری
 
@@ -518,6 +522,7 @@ i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌ش�
 |---|---|---|
 | پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
 | بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
+| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | چهار نقش جدا (#179 بند ۴): `yadavar_migrate` مالک schema (DDL)، `yadavar` فقط DML بدون `CREATEDB`/`CREATE`، `yadavar_backup` فقط `SELECT`، `yadavar_ops` فقط `CREATE/DROP DATABASE`؛ `scripts/db-roles-split.sh` + `scripts/check-db-roles.sh` (۱۳ چک)؛ اعتبارنامه‌ها در `backend/.env` و `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
 | زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
 | سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
 
@@ -573,3 +578,327 @@ typecheck OK · unit 323/323 · e2e 37/37 · smoke OK
 54 لبه · 44 رتبه‌بندی · 50 بازسازی · 27 AI · concurrency OK
 i18n 685 کلید × ۳ · openapi سبز (۱۱۹ مسیر) · Playwright 40/40 · drill OK
 ```
+
+---
+
+## v0.37 — onboarding مسئله‌محور + بازسازی روز در شروع (C+D)
+
+کاربر تازه در صفحهٔ امروز کارت «از کجا شروع کنیم؟» را می‌بیند: سه گره (شروع نکردن /
+گم‌شدن زمان / کار عقب‌افتاده) و گزینهٔ رد کردن. هر انتخاب ابزار متناظر را باز می‌کند
+(Quick Capture با رویداد `yadavar:open-capture`، تقویم، فهرست کارها) و در
+`users.preferences.onboarding` ذخیره می‌شود (`PATCH /users/me` موجود؛ بدون مایگریشن).
+حساب دمو در seed با `onboarding.done = true` علامت می‌خورد.
+
+- کد: `frontend/src/components/OnboardingCard.tsx`، `Today.tsx` (رندر)، `Layout.tsx` (شنیدن رویداد)
+- i18n: کلیدهای `onboarding.*` در `fa/en/ar`
+- تست: `frontend/e2e/onboarding.spec.ts` (۲ تست: ذخیرهٔ انتخاب + باز شدن Quick Capture)
+- مرجع: #161، #145 (C+D)، `01_RESEARCH/Competitor_Analysis_Report.md` §۶ و §۹
+
+---
+
+## v0.38 — خلاصهٔ هفتگی + خواندن صوتی (B)
+
+`GET /planning/weekly-summary?end=YYYY-MM-DD` هفت روز تقویمی منتهی به `end` (پیش‌فرض امروز
+به منطقهٔ زمانی کاربر) را خلاصه می‌کند: `stats` (تمام‌شده، تازه، عقب‌افتاده، چک‌این، انرژی
+میانگین، بلوک تقویم، پرکارترین روز)، `days` (۷ ردیف روزانه) و `narrative` قاعده‌محور با
+`message_key` + `params` (کلیدهای `weekly.narrative.*` در fa/en/ar). بدون LLM، بدون
+مایگریشن. کارت `WeeklySummaryCard` در بخش مرور صفحهٔ وظایف کنار `DailyReviewPanel`؛ دکمهٔ
+«بخوان» متن خطوط را با `window.speechSynthesis` مرورگر می‌خواند (بدون provider بیرونی؛ اگر
+مرورگر پشتیبانی نکند دکمه نمایش داده نمی‌شود).
+
+- کد: `backend/src/planning/weekly-summary.ts` (تابع خالص + `averageEnergy`)، `planning.service.ts` (`weeklySummary`)، `planning.controller.ts`، `frontend/src/components/review/WeeklySummaryCard.tsx`، `Tasks.tsx`
+- OpenAPI: `/planning/weekly-summary` + schema `WeeklySummary`
+- تست: unit `weekly-summary.spec.ts` (۶) · e2e (۲) · Playwright `weekly-summary.spec.ts` (۲)
+- مرجع: #163، #145 (B)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
+
+---
+
+## v0.39 — ادغام با دستیار عمومی (E)
+
+قطعات اتصال از قبل بودند (Service Token، `POST /capture/quick`، ویجت، وب‌هوک با امضای HMAC)
+ولی مصرف‌کننده و راهنمای عملی نداشتند. سه‌گانهٔ تحویل:
+
+- **راهنمای اتصال:** `12_IMPLEMENTATION/ASSISTANT_INTEGRATION.md` — ساخت توکن `capture.write`،
+  `POST /capture/quick` (تک‌خطی → کار، چندخطی/بلند → یادداشت روزانه)، ویجت
+  `widget/capture.js`، اشتراک وب‌هوک + تأیید امضای `X-Yadavar-Signature` با نمونهٔ Node،
+  سقف‌ها و نکات امنیتی.
+- **کانکتور نمونه:** `scripts/sample-assistant-connector.mjs` (بدون وابستگی؛ `--mint` یا
+  `YADAVAR_TOKEN`، `--type task|note`).
+- **probe سرتاسری:** `scripts/probe-assistant-connector.mjs` (۱۳ بررسی، در CI جاب agent) —
+  توکن → capture → خواندن با JWT مالک → رد توکن بدون scope (`INSUFFICIENT_SCOPE`) → رد توکن
+  باطل‌شده (۴۰۱) → ویجت → رد مقصد loopback توسط SSRF guard.
+
+مرجع: #165، #145 (E)، `01_RESEARCH/Competitor_Analysis_Report.md` §۸ و §۹.
+
+---
+
+## v0.40 — حضور هم‌تمرکز (بدی‌دابلینگ سبک) + ADR-BD-001 (A)
+
+اتاق‌های تمرکز با **حضور زودگذر** (بدون ویدیو/صدا/چت): کاربر با کد اتاق می‌پیوندد (۲۵ یا ۵۰
+دقیقه) و فقط نام نمایشی/حالت/زمان همراهان را می‌بیند. حضور در Redis با TTL ۱۲۰ ثانیه و
+heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. شناسهٔ همراه `sha256(user:room)[:12]` است
+و `user_id` هرگز در پاسخ نیست. غیرعضو اتاق را ۴۰۴ می‌بیند؛ سقف ۱۲ نفر؛ کد
+`[a-z0-9-]{3,32}`. مدل حریم خصوصی در `04_ARCHITECTURE/ADR-BD-001_Body_Doubling_Presence_v1.0.md`.
+
+- کد: `backend/src/focus/` (service/controller/module)، `frontend/src/components/FocusRoomCard.tsx` (کارت Today)
+- OpenAPI: `/focus/rooms/{code}` (join/heartbeat/leave/get) + schema `FocusRoom`
+- تست: unit `focus.service.spec.ts` (۷) · e2e (۲) · Playwright `focus-room.spec.ts` (۲)
+- مرجع: #167، #145 (A)، `01_RESEARCH/Scientific_Evidence_Review.md` §۵ و §۹
+
+---
+
+## v0.41 — تجربهٔ کاربری پروفایل ساختاریافتهٔ لیبل (#153)
+
+قالب‌های پروفایل ساختاریافته (learning / healthcare / exercise / food) که API و مایگریشن‌های
+0027/0028 آن‌ها را داشتند، حالا در صفحهٔ برچسب‌ها قابل استفاده‌اند:
+
+- کاتالوگ قالب‌ها (`GET /labels/templates`) و ساخت لیبل از قالب (`POST /labels/templates/:key/instantiate`).
+- ویرایشگر پیش‌روندهٔ پروفایل روی لیبل انتخاب‌شده (`GET/PUT /labels/:id/profile`) با فیلدهای
+  متن/فهرست/انتخاب/چندانتخابی، چیپ‌های مقادیر تکرارشونده و ذخیرهٔ جزئی.
+- ارسال صریح `null` یک مقدار اختیاری را پاک می‌کند (بدون دست‌زدن به بقیهٔ فیلدها) — تغییر
+  `label-profiles.service.ts` + تست واحد.
+- فیلدهای حساس درمانی عمداً محدود مانده‌اند (سبک یادآوری نوبت و روش تماس ترجیحی)؛ این برش
+  رضایت یا مصرف‌کنندهٔ AI/برنامه‌ریزی برای پروفایل اضافه نمی‌کند.
+- i18n: کلیدهای `labels.profile*` در `fa/en/ar` (۱۲۲۵ کلید × ۳)؛ `labels.profileFields.` و
+  `labels.profileOptions.` در allowlist گیت i18n.
+- سند: `docs/product/STRUCTURED_LABEL_PROFILE_UX_SPEC.md`؛ تست: unit (+۱)، Playwright
+  `structured-label-profiles.spec.ts` (۲).
+
+مرجع: #153، #131 (پروفایل ساختاریافته)، #132 (ADR-SEC-002).
+
+---
+
+## v0.43 — پایش، کمینه‌سازی دسترسی و اثبات هستهٔ تجربه
+
+پایش Jobهای پس‌زمینه و وابستگی‌ها (#192، #197)، سفر هستهٔ تجربه در Playwright (#193،
+#199)، رجیستری وضعیت قابلیت‌ها (#200) و تفکیک چهار نقش دیتابیس + حذف سه جدول خاموش
+(#201). یادداشت کامل: `12_IMPLEMENTATION/RELEASE_NOTES_0.43.0.md`.
+
+## v0.42 — تثبیت: چرخهٔ عمر وظیفه، تقویم منطقه‌ای، اتمیک‌سازی زمان‌بندی
+
+دور تثبیت (PRهای #169 تا #189) که در `CHANGELOG.md` و
+`12_IMPLEMENTATION/RELEASE_NOTES_0.42.0.md` کامل آمده است:
+
+- **چرخهٔ عمر وظیفه:** `backend/src/tasks/task-lifecycle.ts` تنها نویسندهٔ وضعیت است
+  (`executionEventFor` + `transitionLifecycle` با قفل ردیف، نوشتن محافظت‌شده و یک رویداد
+  برای هر تغییر واقعی)؛ `start`/`complete`/`bulk`/`update`/`schedule`/`unschedule`/
+  `startFromAssist`/ابزارهای عامل/حذف بلوک تقویم/`drop` مرور روزانه از آن می‌گذرند؛
+  `PATCH /tasks/:id` وضعیت‌های دارای مسیر اختصاصی را رد می‌کند.
+- **اتمیک‌سازی زمان‌بندی:** `CalendarService.*WithClient` + `TasksService.schedule/
+  unschedule` در یک تراکنش با قفل ردیف؛ مایگریشن `0029_task_schedule_link_unique`
+  (ایندکس یکتای جزئی پیوند وظیفه↔بلوک + پاک‌سازی slot یتیم)؛ `scripts/audit-schedule-links.mjs`.
+- **F08 شروع/ادامهٔ کمکی:** resolver مشترک، شروع اتمیک با رویداد اجرا، گارد مسیر ادامه
+  (۴۰۹ روی همان گام در حال اجرا)، کارت Assist فقط برای وضعیت‌های قابل شروع.
+- **تقویم:** تجمیع در منطقهٔ زمانی تقویم با fallback و بازهٔ نیمه‌باز؛ DST و پرش نیمه‌شب.
+- **برنامه‌ریزی/لیبل:** افق ماه ۳۰ روزه، ایزوله‌بودن وضعیت ذخیره‌نشدهٔ پروفایل، CAS و ۴۰۹.
+- **کیفیت:** تست‌های تاریخ مستقل از TZ ماشین (CI با `TZ=Asia/Hong_Kong`)، گزارش ممیزی
+  محصول و نقشهٔ راه (`PRODUCT_TECHNICAL_AUDIT_2026-12-30.md`، `MASTER_DEVELOPMENT_ROADMAP_v1.0.md`).
+- **انتشار:** نسخه‌های ۰٫۳۷ تا ۰٫۴۱ که بدون یادداشت تغییرات و تگ ادغام شده بودند در
+  `CHANGELOG.md` ثبت و با `v0.42.0` منتشر شدند (تگ annotated + GitHub Release از
+  `RELEASE_NOTES_0.42.0.md`).
+
+---
+
+## یکپارچگی اکوسیستم Keyavar — شرطی (مسیر C)
+
+یادآور در مسیر فعلی اکوسیستم (مسیر A: بارآور → خواب‌آور) نقشی ندارد. یادآور
+کاندید **مسیر C** (رویداد تأییدشدهٔ کمپین از خواب‌آور) برای آینده است و تا
+تصمیم مالک در Keyavar (OD-15: تفکیک event/offer/ad/reminder/recommendation و
+سیاست رضایت) هیچ کار runtime/schema/migration مجاز نیست.
+
+سند هم‌راستایی: [`KEYAVAR_ECOSYSTEM_ALIGNMENT_v0.1.md`](KEYAVAR_ECOSYSTEM_ALIGNMENT_v0.1.md)
+(YAD-ECO-001) — وضعیت چک‌لیست S1–S10، دارایی‌های موجود مرتبط (وب‌هوک/OAuth/events)
+و شکاف‌ها.
+
+| گام | شرح | مرجع Keyavar | وضعیت |
+|---|---|---|---|
+| Y1 | سند هم‌راستایی و ثبت آن | KEY-GOV-007 §3.3 | در PR الحاق |
+| Y2 | همین بخش برنامهٔ کار | KEY-EXEC-001 §1.4 | در PR الحاق |
+| WC-01 | تصمیم تاکسونومی رویداد و سیاست رضایت | KEY-GOV-002 (OD-15) | مسدود تا تصمیم مالک |
+| WC-02…WC-05 | مدل کمپین/تأیید ناشر در خواب‌آور، اتصال مصرف‌کننده در یادآور، بستهٔ آزمون چرخهٔ کمپین، اثبات E2E با کوهورت آزمایشی | KEY-EXEC-001 §1.4 | شرطی — پس از WC-01 |
+
+هیچ ادعای قابلیت جدیدی در این بخش نیست؛ ردیف‌ها فقط برنامه‌اند.
+
+## شروع و بازیابی اقدام (F08)
+
+- `GET /tasks/:id/start-assist` و `GET /tasks/:id/continue-assist` از یک resolver برای نخستین گام تکمیل‌نشده استفاده می‌کنند.
+- اقدام واقعی از نوع `existing_step` است؛ micro-start عمومی با `suggested_micro_start` مشخص می‌شود و فقط پس از انتخاب صریح کاربر ذخیره می‌شود.
+- `POST /tasks/:id/assist/start` وضعیت وظیفه را شروع/ادامه می‌دهد و شناسه گام انتخاب‌شده را در execution history ثبت می‌کند؛ «فعلاً نه» فقط کارت را در همان بازشدن صفحه پنهان می‌کند.
+- اگر همه گام‌ها کامل باشند، API وضعیت `all_complete` می‌دهد و گام ساختگی تازه‌ای پیشنهاد نمی‌کند.
+- سه نوشتنِ شروع کمکی (ساخت گام micro-start، گذار وضعیت، ثبت رویداد اجرا) در یک تراکنش PostgreSQL انجام می‌شود: شکست هرکدام همه را برمی‌گرداند و دو شروع هم‌زمان هرگز دو micro-step یا دو رویداد `STARTED` نمی‌سازد — بازندهٔ مسابقه پاسخ ۴۰۹ می‌گیرد. رویداد دامنهٔ `task.started` فقط پس از commit منتشر می‌شود.
+- مسیر ادامه (RESUMED) هم گارد دارد: تراکنش ابتدا ردیف وظیفه را قفل می‌کند و اگر آخرین رویداد اجرا همان گام در حال اجرا را نشان دهد، درخواست دوم ۴۰۹ می‌گیرد؛ رویداد `PAUSED` (یا نبود سابقه) مسیر ادامه را باز می‌کند.
+
+## تجمیع تقویم در منطقهٔ زمانی تقویم
+
+- `calendars.timezone` مرجع اصلی bucketها و مرزهای بازهٔ ماه/فصل/سال است؛ منطقهٔ زمانی نامعتبر به‌ترتیب با `users.timezone` و سپس `Asia/Tehran` جایگزین می‌شود. پاسخ API مقدار مؤثر و منبع fallback را برمی‌گرداند.
+- درخواست‌های `/calendar/summary` و `/calendar/goals` از یک resolver مشترک استفاده می‌کنند و با `calendar_id` روی یک تقویم مشخص محدود می‌شوند. در نبود شناسه، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+- `anchor` به‌صورت تاریخ تقویمی `YYYY-MM-DD` در منطقهٔ زمانی تقویم تفسیر می‌شود؛ timestampهای ISO نیز به تاریخ محلی همان تقویم تبدیل می‌شوند.
+- مرز روز بعد جداگانه از IANA timezone حل می‌شود؛ روزهای ۲۳/۲۵ ساعتهٔ DST با افزودن ثابت ۲۴ ساعت محاسبه نمی‌شوند. بازه‌ها نیمه‌باز `[start, end)` هستند.
+- زمان رویدادهای زمان‌دار همچنان instant و ISO timestamp باقی می‌ماند؛ فقط bucket روز محلی آن‌ها تغییر می‌کند. بازه‌های all-day و Goal با مرز نیمه‌شب تقویم باقی می‌مانند و busy minutes تولید نمی‌کنند.
+
+## چرخهٔ عمر وظیفه (Task Lifecycle)
+
+هر تغییر وضعیت وظیفه یک «گذار چرخهٔ عمر» است، نه ویرایش فیلد: `backend/src/tasks/task-lifecycle.ts`
+تنها جایی است که تصمیم می‌گیرد یک جابه‌جایی وضعیت چه معنایی دارد و کدام رویداد اجرا
+(`task_execution_events`) را می‌سازد. تاریخچهٔ اجرا ورودی رتبه‌بندی تطبیقی، تخمین زمان و
+Continue Assist است؛ وضعیتی که بدون رویداد عوض شود، تاریخچه را دروغگو می‌کند.
+
+نگاشت وضعیت → رویداد:
+
+| گذار | رویداد اجرا |
+|---|---|
+| → `IN_PROGRESS` | `STARTED` (و `RESUMED` فقط وقتی وظیفه از قبل `IN_PROGRESS` است و caller صریحاً ادامه می‌دهد) |
+| → `COMPLETED` | `COMPLETED` |
+| → `BLOCKED` یا `STUCK` | `BLOCKED` |
+| → `CANCELED` | `ABANDONED` |
+| → `INBOX` / `READY` / `SCHEDULED` از `IN_PROGRESS` | `PAUSED` |
+| → `INBOX` / `READY` / `SCHEDULED` از وضعیت دیگر | رویدادی ندارد |
+| → `ARCHIVED` | رویدادی ندارد (بایگانی رویداد اجرا نیست) |
+
+قواعد `transitionLifecycle`:
+
+- **یک تراکنش، یک قفل، یک نوشتن محافظت‌شده.** برای هر وظیفه ابتدا مالکیت فیلتر می‌شود،
+  سپس `SELECT … FOR UPDATE` به ترتیب شناسه گرفته می‌شود (دو انتخاب هم‌پوشان به‌جای
+  deadlock در صف می‌نشینند) و نوشتن با شرط `status = وضعیت خوانده‌شده` انجام می‌شود؛
+  بازندهٔ مسابقه صفر ردیف می‌بیند و هیچ رویدادی ثبت نمی‌کند.
+- **بی‌اثر بودن تکرار.** وظیفه‌ای که از قبل در وضعیت مقصد است نه نوشته می‌شود، نه رویداد
+  می‌گیرد، نه در `affected` شمرده می‌شود.
+- **رویداد دامنه پس از commit.** `task.started` / `task.completed` فقط بعد از موفقیت
+  تراکنش منتشر می‌شوند؛ `RESUMED` رویداد دامنهٔ تازه نمی‌سازد.
+
+نویسندگان وضعیت (همه از همین مسیر می‌روند):
+
+| مسیر | گذار | رویداد |
+|---|---|---|
+| `POST /tasks/:id/start` | وضعیت قابل شروع → `IN_PROGRESS` | `STARTED` |
+| `POST /tasks/:id/complete` | → `COMPLETED` (+ `actual_duration_minutes`) | `COMPLETED` |
+| `POST /tasks/:id/assist/start` | → `IN_PROGRESS` (ادامه: `RESUMED`) | `STARTED` / `RESUMED` |
+| `POST /tasks/bulk` (`action=status`) | هر وضعیت → وضعیت مقصد | طبق نگاشت بالا |
+| `PATCH /tasks/:id` | `INBOX`/`READY` (بازگشایی) و `BLOCKED`/`STUCK`/`CANCELED`/`ARCHIVED` | طبق نگاشت بالا |
+| `POST /tasks/:id/schedule` | → `SCHEDULED` | `PAUSED` اگر از `IN_PROGRESS` |
+| `DELETE /tasks/:id/schedule` | `SCHEDULED` → `READY` | — |
+| حذف بلوک تقویم (`CalendarService.deleteEntry`) | `SCHEDULED` → `READY` | — |
+| مرور روزانه (`action=drop`) | → `CANCELED` | `ABANDONED` |
+| `POST /tasks/:id/execution-events` با `kind=COMPLETED` | → `COMPLETED` (نوشتن محافظت‌شده، بدون رویداد دوم) | `COMPLETED` (همان رویداد درخواستی) |
+| ابزارهای عامل (`tasks.complete` / `tasks.start` / `tasks.update`) | همان سرویس‌ها | همان رویدادها |
+
+محدودیت `PATCH /tasks/:id`: وضعیت‌هایی که مسیر اختصاصی دارند — `IN_PROGRESS`،
+`COMPLETED` و `SCHEDULED` — با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند و پیام خطا مسیر اختصاصی
+را نام می‌برد؛ ویرایش فیلد نباید بتواند وظیفه را شروع، تکمیل یا زمان‌بندی کند.
+`BLOCKED`/`STUCK`/`CANCELED`/`ARCHIVED` مسیر اختصاصی ندارند، پس PATCH می‌تواند آن‌ها را
+بگذارد — ولی از همان گذار چرخهٔ عمر می‌روند و رویدادشان ثبت می‌شود.
+
+## اتمیک‌سازی زمان‌بندی (Schedule / Unschedule) — issue #178
+
+`POST /tasks/:id/schedule` و `DELETE /tasks/:id/schedule` دو موجودیت را با هم
+دست‌کاری می‌کنند — وظیفه و بلوک تقویم — و پیوند میانشان (`tasks.scheduled_slot_id`
+↔ `calendar_entries.source_entity_id`). پیش از این، نوشتن‌ها چند فراخوانی جدا
+بودند: شکست بین ساخت بلوک و نوشتن back-pointer یک بلوک یتیم می‌گذاشت، و شکست بین
+حذف بلوک و پاک‌کردن slot یک `scheduled_slot_id` یتیم.
+
+- **یک تراکنش، یک قفل.** هر دو مسیر ابتدا ردیف وظیفه را `SELECT … FOR UPDATE`
+  می‌قفل می‌کنند و سپس همهٔ نوشتن‌ها — بلوک، back-pointer، حذف بلوک قبلی، slot و
+  گذار وضعیت — روی همان client تراکنش انجام می‌شوند. `CalendarService` برای این کار
+  هستهٔ تراکنشی خود را جدا کرده است: `createEntryWithClient`،
+  `updateEntryWithClient`، `deleteEntryWithClient` (متدهای عمومی همان‌ها را با
+  `this.prisma` صدا می‌زنند و خروجی را hydrate می‌کنند).
+- **قید یگانگی پیوند.** مایگریشن `0029_task_schedule_link_unique` یک ایندکس یکتای
+  جزئی می‌سازد: `uk_calendar_entries_source_entity` روی
+  `(source_entity_type, source_entity_id)` برای ردیف‌های زنده
+  (`deleted_at IS NULL`)؛ بلوک حذف‌نرم‌شده با بلوک زنده رقابت نمی‌کند. همان مایگریشن
+  slotهای یتیم را پاک می‌کند (اندازه‌گیری پیش از نوشتن: ۰ پیوند تکراری، ۰ بلوک یتیم،
+  ۱ وظیفه با slot اشاره‌گر به بلوک حذف‌شده — همان یکی پاک شد).
+- **گزارش دادهٔ قدیمی.** `scripts/audit-schedule-links.mjs` (خواندنی) چهار شمارنده
+  را گزارش می‌کند: `orphan_block`، `orphan_slot`، `duplicate`، `foreign_block`؛ با
+  `--check` در صورت وجود هر مورد خروجی ۱ می‌دهد.
+
+تست‌ها: `backend/test/task-schedule-atomicity.e2e-spec.ts` روی PostgreSQL واقعی —
+تزریق خرابی در نوشتن back-pointer و در آخرین نوشتن unschedule (rollback کامل، بدون
+بلوک یا slot یتیم)، مسابقهٔ دو schedule (یک بلوک زنده)، مسابقهٔ schedule/unschedule
+(وضعیت سازگار)، و رد شدن بلوک دوم با `P2002` از ایندکس یکتا.
+
+## پایداری و پایش Jobهای پس‌زمینه (issue #182)
+
+تیک پس‌زمینه (A5) شش Job دارد — `retention`، `outbox`، `webhooks`، `proactive`،
+`scheduled`، `followups` — که هرکدام زیر قفل Redis خودش (`SET NX PX`، TTL ۱۲۰ ثانیه)
+اجرا می‌شوند، پس تیک هم‌پوشان یا دو نمونهٔ API کار را دوباره اجرا نمی‌کند. این دور سه
+شکاف را بست:
+
+- **قفلِ جامانده = بازیابی.** اگر اجرایی وسط sweep بمیرد، قفلش تا پایان TTL می‌ماند و
+  تیک بعدی آن Job را skip می‌کند و بقیه را می‌راند؛ پس از انقضای TTL همان Job دوباره
+  اجرا می‌شود. `GET /internal/scheduler/status` (با همان توکن) برای هر Job
+  `last` (زمان، `duration_ms`، `result` یا `error`، نگهداری ۷ روز در Redis) و
+  `locked` را برمی‌گرداند، پس «Jobی که ساعت‌ها موفق نشده» یا «قفلی که هنوز گرفته شده»
+  بدون گشتن در journal دیده می‌شود.
+- **متریک‌ها (#182):** `yadavar_scheduler_job_runs_total{job,outcome}` (ran/skipped/failed)،
+  `yadavar_scheduler_job_duration_seconds{job}`،
+  `yadavar_scheduler_last_success_timestamp_seconds{job}` و
+  `yadavar_notification_dispatch_delay_seconds{type}` (تأخیر بین `scheduled_at` و ارسال
+  در `NotificationsService.dispatchDue`). متریک‌های HTTP موجود
+  (`yadavar_http_request_duration_seconds{method,route,status}` و
+  `yadavar_http_requests_total`) صدک‌های P50/P95/P99 و نرخ خطا به تفکیک route را از
+  `/metrics` می‌دهند.
+- **probe زنده:** `scripts/probe-scheduler.mjs` — رد توکن غایب/غلط (۴۰۳)، تیک سالم
+  (۲۰۰ + هر شش Job)، قفل جامانده (skip همان Job، اجرای بقیه، بازیابی پس از حذف قفل)،
+  `status` با `last` و `locked`، idempotency sweep تکراری proactive، وجود متریک‌ها در
+  `/metrics` و فعال‌بودن `yadavar-agent.timer`.
+
+تست واحد: `scheduler.service.spec.ts` — ثبت outcomeها (ran/failed/skipped)، آخرین موفقیت
+فقط روی موفقیت، ذخیرهٔ آخرین اجرا و خواندن آن با وضعیت قفل، و `null` برای Job بدون سابقه.
+
+## سفر هستهٔ تجربه (issue #183)
+
+یک سناریوی سرتاسری ثبت‌شده در Playwright — `frontend/e2e/core-journey.spec.ts` — که
+Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثبات می‌کند: یک وظیفه از لحظهٔ ثبت
+تا بسته‌شدن روز:
+
+1. **ثبت سریع** با `Ctrl+K` (Quick Capture) — وظیفه در فهرست ظاهر می‌شود.
+2. **خردکردن** در کشوی وظیفه: دو گام واقعی اضافه می‌شود و گام اول تیک می‌خورد.
+3. **برنامه‌ریزی درون تقویم**: حالت «شروع و پایان» با بلوک ۴۵ دقیقه‌ای؛ وضعیت `SCHEDULED`.
+4. **شروع با Assist**: کارت گام ناقص («نوشتن پیش‌نویس») را پیشنهاد می‌دهد و «شروع این گام»
+   رویداد `STARTED` را ثبت می‌کند.
+5. **وقفه**: رویداد `PAUSED` (وضعیت همان `IN_PROGRESS` می‌ماند).
+6. **بازگشت با Continue Assist**: کارت همان گام را نشان می‌دهد و «ادامه از این گام» رویداد
+   `RESUMED` را ثبت می‌کند.
+7. **تکمیل** از کشو: رویداد `COMPLETED` و وضعیت `COMPLETED`.
+8. **مرور روزانه**: پنل بازبینی در صفحهٔ وظایف، شمارندهٔ «انجام‌شده» را ۱ نشان می‌دهد.
+
+تاریخچهٔ اجرای همان وظیفه در پایان `STARTED, PAUSED, RESUMED, COMPLETED` است — هر سطح
+همان وضعیتی را می‌خواند که سطح قبلی جا گذاشته است.
+
+### شاخص‌های عملیاتی: وضعیت وابستگی‌ها و تازگی پشتیبان (ادامهٔ #182)
+
+- **`yadavar_dependency_up{name="postgres"|"redis"}`** — در زمان scrape با ping واقعی
+  (مهلت ۱٫۵ ثانیه) مقدار ۱ یا ۰ می‌گیرد؛ `/health` هم همان وضعیت db/cache را گزارش می‌کند.
+- **اسکریپت‌های پشتیبان نتیجه را در Redis ثبت می‌کنند** و `/metrics` آن‌ها را به
+  timestamp تبدیل می‌کند:
+  `yadavar_backup_last_success_timestamp_seconds`،
+  `yadavar_backup_last_failure_timestamp_seconds` و
+  `yadavar_backup_last_drill_timestamp_seconds{result="ok"|"failed"}`.
+  `scripts/backup-db.sh` (روی هاست، تایمر روزانهٔ ۰۳:۳۰) با `trap ERR` شکست را ثبت
+  می‌کند و در موفقیت فایل/sha256/اندازه را؛ `scripts/backup-drill.sh` نتیجهٔ تمرین
+  بازیابی را در هر دو مسیر موفق/ناموفق ثبت می‌کند.
+- **`scripts/probe-ops.mjs`** — ۱۰ probe زنده: ping هر دو وابستگی، توافق `/health`، وجود
+  پشتیبان موفق و تازگی آن (بیش از ۲۶ ساعت = هشدار)، تازگی تمرین بازیابی (بیش از ۸ روز =
+  هشدار)، و اینکه هیچ شکستی بعد از آخرین موفقیت ثبت نشده باشد.
+
+### سه شکاف باقی‌ماندهٔ #183
+
+- **«امروز» پاسخ می‌دهد:** در همان سفر هسته، پس از ثبت سریع، کارت اقدام بعدی در صفحهٔ
+  امروز همان وظیفه را نام می‌برد (`next-action-card` / `next-action-title`) — نه فهرست
+  امکانات.
+- **سازگاری دادهٔ قدیمی:** خواندن `/calendar/goals` «هر entry تمام‌روز در بازه» است، پس
+  entryای که پیش از قرارداد Goal ساخته شده هم به‌عنوان Goal دیده می‌شود؛ تست
+  `calendar-goals.spec.ts` یک entry تمام‌روز در ماه گذشته می‌سازد و حضورش را در
+  `goals` تأیید می‌کند.
+- **سه زبان:** گیت سلامت UI (`ui-audit.spec.ts`) حالا هر هفت صفحه را در `fa`، `en` و
+  `ar` می‌راند — جهت و `lang`، نبود کلید خام/undefined/NaN، نبود سرریز افقی در ۳۷۵px و
+  نبود کلاس جهت فیزیکی؛ عربی هم RTL است ولی رشته‌هایش بلندترند.
+
+## رجیستری وضعیت قابلیت‌ها (#181)
+
+[`CAPABILITY_STATUS_REGISTRY_v1.0.md`](./CAPABILITY_STATUS_REGISTRY_v1.0.md) برای هر قابلیت
+چهار حالت مستقل را ثبت می‌کند — PLANNED → IMPLEMENTED → VERIFIED → RELEASED — همراه با
+مشکل کاربر، وابستگی، معیار پذیرش و شاهد اجراشدنی (نام تست/probe). هر PR که رفتار قابلیتی
+را تغییر دهد همان ردیف را به‌روز می‌کند؛ «کد نوشته شد» با «اثبات شد» و «منتشر شد» یکی
+گرفته نمی‌شود.

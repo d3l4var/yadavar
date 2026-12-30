@@ -237,9 +237,75 @@ describe('Yadavar API (e2e)', () => {
       expect(res.body.data.label).toBe('1405');
       expect(buckets[0].key).toBe('1405-01');
       expect(buckets[11].key).toBe('1405-12');
-      // فروردین ۱۴۰۵ starts on 21 March 2026 — a real instant, not a label.
-      expect(buckets[0].starts_at.slice(0, 10)).toBe('2026-03-21');
+      // فروردین ۱۴۰۵ starts at local midnight in the calendar timezone (Asia/Tehran).
+      expect(buckets[0].starts_at).toBe('2026-03-20T20:30:00.000Z');
       expect(new Date(buckets[11].starts_at).getTime()).toBeGreaterThan(new Date(buckets[0].starts_at).getTime());
+    });
+
+    it('buckets aggregate entries and all-day goals in the selected calendar timezone across DST', async () => {
+      const selectedCalendar = await prisma.calendars.create({
+        data: { user_id: userId, name: `Berlin ${Date.now()}`, timezone: 'Europe/Berlin' },
+      });
+      const otherCalendar = await prisma.calendars.create({
+        data: { user_id: userId, name: `Los Angeles ${Date.now()}`, timezone: 'America/Los_Angeles' },
+      });
+
+      try {
+        await prisma.calendar_entries.create({
+          data: {
+            calendar_id: selectedCalendar.id,
+            entry_type: 'FIXED_COMMITMENT',
+            title: 'DST multi-day block',
+            start_at: new Date('2026-03-28T22:00:00.000Z'),
+            end_at: new Date('2026-03-30T22:00:00.000Z'),
+            all_day: false,
+          },
+        });
+        const goal = await prisma.calendar_entries.create({
+          data: {
+            calendar_id: selectedCalendar.id,
+            entry_type: 'PROTECTED_TIME',
+            title: 'Berlin all-day goal',
+            start_at: new Date('2026-03-28T23:00:00.000Z'),
+            end_at: new Date('2026-03-29T22:00:00.000Z'),
+            all_day: true,
+          },
+        });
+        await prisma.calendar_entries.create({
+          data: {
+            calendar_id: otherCalendar.id,
+            entry_type: 'FIXED_COMMITMENT',
+            title: 'Other calendar entry',
+            start_at: new Date('2026-03-29T09:00:00.000Z'),
+            end_at: new Date('2026-03-29T10:00:00.000Z'),
+            all_day: false,
+          },
+        });
+
+        const query = `view=month&anchor=2026-03-29&calendar_id=${selectedCalendar.id}`;
+        const summary = await request(http).get(`/api/v1/calendar/summary?${query}`).set(auth()).expect(200);
+        const goals = await request(http).get(`/api/v1/calendar/goals?${query}`).set(auth()).expect(200);
+        const buckets = new Map<string, { busy_minutes: number; entry_count: number }>(
+          summary.body.data.buckets.map((bucket: { key: string; busy_minutes: number; entry_count: number }) => [bucket.key, bucket] as const),
+        );
+
+        expect(summary.body.data.timezone).toBe('Europe/Berlin');
+        expect(summary.body.data.range).toEqual({
+          start: '2026-02-28T23:00:00.000Z',
+          end: '2026-03-31T22:00:00.000Z',
+        });
+        expect(summary.body.data.totals.entry_count).toBe(2);
+        expect(buckets.get('2026-03-28')?.busy_minutes).toBe(60);
+        expect(buckets.get('2026-03-29')?.busy_minutes).toBe(1380);
+        expect(buckets.get('2026-03-30')?.busy_minutes).toBe(1440);
+        expect(buckets.get('2026-03-29')?.entry_count).toBe(2);
+        expect(goals.body.data.range).toEqual(summary.body.data.range);
+        expect(goals.body.data.timezone).toBe('Europe/Berlin');
+        expect(goals.body.data.goals.map((item: any) => item.id)).toContain(goal.id);
+      } finally {
+        await prisma.calendar_entries.deleteMany({ where: { calendar_id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+        await prisma.calendars.deleteMany({ where: { id: { in: [selectedCalendar.id, otherCalendar.id] } } });
+      }
     });
 
     it('answers a place search with a shape the picker can render', async () => {
@@ -313,6 +379,54 @@ describe('Yadavar API (e2e)', () => {
       await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'خرید نان', context: 'outside' }).expect(201);
       const res = await request(http).get('/api/v1/tasks/next-actions?context=outside').set(auth()).expect(200);
       expect(res.body.data.next_actions.every((t: any) => t.context === 'outside')).toBe(true);
+    });
+
+    it('returns the next incomplete step and resumes that exact step through the assist API', async () => {
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'گزارش با گام‌ها' }).expect(201);
+      const id = created.body.data.id;
+      const first = await request(http).post(`/api/v1/tasks/${id}/progress-steps`).set(auth()).send({ title: 'جمع‌آوری منابع' }).expect(201);
+      const second = await request(http).post(`/api/v1/tasks/${id}/progress-steps`).set(auth()).send({ title: 'نوشتن پیش‌نویس' }).expect(201);
+      await request(http).patch(`/api/v1/tasks/${id}/progress-steps/${first.body.data.id}`).set(auth()).send({ is_completed: true }).expect(200);
+
+      const assist = await request(http).get(`/api/v1/tasks/${id}/start-assist`).set(auth()).expect(200);
+      expect(assist.body.data.action).toMatchObject({
+        kind: 'progress_step', source: 'existing_step', progress_step_id: second.body.data.id,
+        title: 'نوشتن پیش‌نویس', requires_confirmation: false,
+      });
+
+      const started = await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+        .send({ progress_step_id: second.body.data.id }).expect(201);
+      expect(started.body.data.task.status).toBe('IN_PROGRESS');
+      expect(started.body.data.started_step_id).toBe(second.body.data.id);
+
+      const continued = await request(http).get(`/api/v1/tasks/${id}/continue-assist`).set(auth()).expect(200);
+      expect(continued.body.data.last_completed_step).toBe('جمع‌آوری منابع');
+      expect(continued.body.data.next_action.progress_step_id).toBe(second.body.data.id);
+
+      await request(http).patch(`/api/v1/tasks/${id}/progress-steps/${second.body.data.id}`).set(auth()).send({ is_completed: true }).expect(200);
+      const complete = await request(http).get(`/api/v1/tasks/${id}/continue-assist`).set(auth()).expect(200);
+      expect(complete.body.data.state).toBe('all_complete');
+      expect(complete.body.data.next_action).toBeNull();
+    });
+
+    it('requires explicit confirmation before a suggested micro-start becomes task data', async () => {
+      const created = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'وظیفه بدون گام' }).expect(201);
+      const id = created.body.data.id;
+      const assist = await request(http).get(`/api/v1/tasks/${id}/start-assist`).set(auth()).expect(200);
+      expect(assist.body.data.action).toMatchObject({
+        kind: 'micro_start', source: 'suggested_micro_start', requires_confirmation: true,
+      });
+
+      await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth()).send({}).expect(400);
+      const unchanged = await request(http).get(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+      expect(unchanged.body.data.status).toBe('INBOX');
+      expect(unchanged.body.data.progress_steps).toHaveLength(0);
+
+      const accepted = await request(http).post(`/api/v1/tasks/${id}/assist/start`).set(auth())
+        .send({ confirm_micro_start: true }).expect(201);
+      expect(accepted.body.data.task.status).toBe('IN_PROGRESS');
+      expect(accepted.body.data.task.progress_steps).toHaveLength(1);
+      expect(accepted.body.data.task.progress_steps[0].title).toBe(assist.body.data.action.title);
     });
 
     it('breaks a task down manually and proposes steps without AI', async () => {
@@ -865,6 +979,123 @@ describe('Yadavar API (e2e)', () => {
     it('rejects an invalid review date', async () => {
       const res = await request(http).get('/api/v1/planning/daily-review?date=2026-02-31').set(auth()).expect(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
+  describe('weekly summary (v0.38)', () => {
+    it('summarises the last seven days and keeps the narrative rule-based', async () => {
+      const me = await request(http).get('/api/v1/users/me').set(auth()).expect(200);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: me.body.data.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+
+      const done = await request(http).post('/api/v1/tasks').set(auth()).send({ title: 'کار هفته' }).expect(201);
+      await request(http).post(`/api/v1/tasks/${done.body.data.id}/complete`).set(auth()).send({}).expect(201);
+      await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار عقب‌افتاده هفته', due_date: '2026-01-01T10:00:00.000Z' })
+        .expect(201);
+
+      const res = await request(http).get(`/api/v1/planning/weekly-summary?end=${today}`).set(auth()).expect(200);
+      const data = res.body.data;
+      expect(data.period.to).toBe(today);
+      expect(data.days).toHaveLength(7);
+      expect(data.days[6].date).toBe(today);
+      expect(data.stats.completed).toBeGreaterThanOrEqual(1);
+      expect(data.stats.overdue_open).toBeGreaterThanOrEqual(1);
+      expect(data.stats.created).toBeGreaterThanOrEqual(2);
+      expect(data.stats.best_day.date).toBe(today);
+      expect(data.stats.best_day.completed).toBeGreaterThanOrEqual(1);
+
+      const keys = data.narrative.map((line: any) => line.message_key);
+      expect(keys).toContain('weekly.narrative.completed');
+      expect(keys).toContain('weekly.narrative.overdue');
+      const completedLine = data.narrative.find((line: any) => line.message_key === 'weekly.narrative.completed');
+      expect(completedLine.params.count).toBe(data.stats.completed);
+    });
+
+    it('returns the quiet narrative for an account with no activity and rejects a bad end date', async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({ email: `e2e-weekly-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`, password: 'Weekly12345!' })
+        .expect(201);
+      const otherAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+      const res = await request(http).get('/api/v1/planning/weekly-summary').set(otherAuth).expect(200);
+      expect(res.body.data.stats.completed).toBe(0);
+      expect(res.body.data.narrative).toEqual([{ message_key: 'weekly.narrative.quiet', params: {} }]);
+
+      const bad = await request(http).get('/api/v1/planning/weekly-summary?end=2026-02-31').set(auth()).expect(400);
+      expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
+  describe('focus rooms (v0.40)', () => {
+    const room = `e2e-focus-${Date.now()}`;
+    let secondAuth: Record<string, string>;
+
+    beforeAll(async () => {
+      const other = await request(http)
+        .post('/api/v1/auth/register')
+        .send({
+          email: `e2e-focus-${Date.now()}-${Math.floor(Math.random() * 1e4)}@yadavar.test`,
+          password: 'FocusRoom12345!',
+          display_name: 'همراه دوم',
+        })
+        .expect(201);
+      secondAuth = { Authorization: `Bearer ${other.body.data.access_token}` };
+    });
+
+    it('joins, sees the other participant, and leaves', async () => {
+      const a = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 25 }).expect(201);
+      expect(a.body.data.room).toBe(room);
+      expect(a.body.data.participants).toHaveLength(1);
+      expect(a.body.data.participants[0].state).toBe('focusing');
+      expect(a.body.data.participants[0].minutes).toBe(25);
+      // ADR-BD-001: the room never carries the user id.
+      expect(a.body.data.participant_id).not.toBe(userId);
+      expect(JSON.stringify(a.body.data)).not.toContain(userId);
+
+      const b = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/join`)
+        .set(secondAuth)
+        .send({ state: 'break', minutes: 50 })
+        .expect(201);
+      expect(b.body.data.participants).toHaveLength(2);
+
+      const seen = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(seen.body.data.participants).toHaveLength(2);
+      expect(seen.body.data.participants.map((p: any) => p.name)).toContain('همراه دوم');
+
+      const heartbeat = await request(http)
+        .post(`/api/v1/focus/rooms/${room}/heartbeat`)
+        .set(auth())
+        .send({ minutes: 25 })
+        .expect(201);
+      expect(heartbeat.body.data.participants).toHaveLength(2);
+      expect(
+        heartbeat.body.data.participants.find((p: any) => p.participant_id === a.body.data.participant_id).joined_at,
+      ).toBe(a.body.data.participants[0].joined_at);
+
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(secondAuth).send({}).expect(201);
+      const after = await request(http).get(`/api/v1/focus/rooms/${room}`).set(auth()).expect(200);
+      expect(after.body.data.participants).toHaveLength(1);
+      expect(after.body.data.participants[0].participant_id).toBe(a.body.data.participant_id);
+    });
+
+    it('hides the room from non-members and rejects a bad code or length', async () => {
+      await request(http).get(`/api/v1/focus/rooms/${room}`).set(secondAuth).expect(404);
+      const badCode = await request(http).post('/api/v1/focus/rooms/AB/join').set(auth()).send({}).expect(400);
+      expect(badCode.body.error.code).toBe('VALIDATION_ERROR');
+      const badMinutes = await request(http).post(`/api/v1/focus/rooms/${room}/join`).set(auth()).send({ minutes: 30 }).expect(400);
+      expect(badMinutes.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    afterAll(async () => {
+      await request(http).post(`/api/v1/focus/rooms/${room}/leave`).set(auth()).send({});
     });
   });
 
@@ -2807,11 +3038,8 @@ describe('Yadavar API (e2e)', () => {
   });
 
   describe('scheduled plans (A5.3/A5.4)', () => {
-    let planCounter = 0;
-
     /** Seed a PENDING two-step plan (one read, one write) for a user, without a provider. */
     const seedPlan = async (owner: string, marker: string): Promise<string> => {
-      planCounter += 1;
       const id = randomUUID();
       const body = {
         steps: [
@@ -3542,6 +3770,425 @@ describe('Yadavar API (e2e)', () => {
       expect(entryPatched.body.data.location).toBeNull();
       expect(entryPatched.body.data.all_day).toBe(true);
       await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+    });
+  });
+
+
+  describe('Event templates upsert (e2e)', () => {
+    it('enables, disables and lists preparation and follow-up templates', async () => {
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد قالب‌ها',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: new Date(Date.now() + 86_400_000).toISOString(),
+          end_at: new Date(Date.now() + 90_000_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+
+      const prep = await request(http)
+        .post(`/api/v1/events/${id}/preparations`)
+        .set(auth())
+        .send({ template_type: 'CHECKLIST' })
+        .expect(201);
+      expect(prep.body.data.is_enabled).toBe(true);
+
+      const disabled = await request(http)
+        .post(`/api/v1/events/${id}/preparations`)
+        .set(auth())
+        .send({ template_type: 'CHECKLIST', is_enabled: false })
+        .expect(201);
+      expect(disabled.body.data.is_enabled).toBe(false);
+
+      const followup = await request(http)
+        .post(`/api/v1/events/${id}/followups`)
+        .set(auth())
+        .send({ template_type: 'THANK_YOU' })
+        .expect(201);
+      expect(followup.body.data.is_enabled).toBe(true);
+
+      const event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.event_preparations).toHaveLength(1);
+      expect(event.body.data.event_preparations[0]).toMatchObject({ template_type: 'CHECKLIST', is_enabled: false });
+      expect(event.body.data.event_followups).toHaveLength(1);
+      expect(event.body.data.event_followups[0]).toMatchObject({ template_type: 'THANK_YOU', is_enabled: true });
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
+
+
+  describe('Event cancel releases its block (e2e)', () => {
+    it('clears the link, deletes the block, edits after cancel work, and a canceled event cannot be rescheduled', async () => {
+      const start = new Date(Date.now() + 7 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد لغو با بلوک',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      const canceled = await request(http).post(`/api/v1/events/${id}/cancel`).set(auth()).send({}).expect(201);
+      expect(canceled.body.data.status).toBe('CANCELED');
+      expect(canceled.body.data.calendar_entry_id).toBeNull();
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      // Editing a canceled event must not trip over the removed block.
+      await request(http).patch(`/api/v1/events/${id}`).set(auth()).send({ title: 'عنوان بعد از لغو' }).expect(200);
+
+      // Rescheduling a canceled event is refused.
+      await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(400);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+
+    it('re-attaches a block that was deleted straight from the calendar', async () => {
+      const start = new Date(Date.now() + 8 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بلوک‌پریده',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      // Delete the block from the calendar side: the event now points at nothing.
+      await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      const reattached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      expect(reattached.body.data.id).not.toBe(entryId);
+      const event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.calendar_entry_id).toBe(reattached.body.data.id);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
+
+
+  describe('Block edit and planner moves mirror back (e2e)', () => {
+    it('editing the linked block updates the event, and a planner move/undo moves the event too', async () => {
+      const start = new Date(Date.now() + 3 * 36e5);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد آینه‌ای',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 36e5).toISOString(),
+          location: 'اتاق الف',
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const attached = await request(http).post(`/api/v1/events/${id}/add-to-calendar`).set(auth()).send({}).expect(201);
+      const entryId = attached.body.data.id as string;
+
+      // 1. Edit from the calendar side: title, location, all_day and time reach the event.
+      const shifted = new Date(start.getTime() + 36e5);
+      await request(http)
+        .patch(`/api/v1/calendar/entries/${entryId}`)
+        .set(auth())
+        .send({
+          title: 'نام بلوک تازه',
+          location: 'اتاق بلوک',
+          all_day: true,
+          start_at: shifted.toISOString(),
+          end_at: new Date(shifted.getTime() + 36e5).toISOString(),
+          requires_confirmation: true,
+        })
+        .expect(200);
+      let event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(event.body.data.title).toBe('نام بلوک تازه');
+      expect(event.body.data.location).toBe('اتاق بلوک');
+      expect(event.body.data.all_day).toBe(true);
+      expect(new Date(event.body.data.start_at).toISOString()).toBe(shifted.toISOString());
+
+      // 2. Planner moves the block by 30 minutes: the event follows.
+      const before = new Date(event.body.data.start_at).getTime();
+      const cs = await request(http)
+        .post('/api/v1/planning/generate-change-set')
+        .set(auth())
+        .send({ trigger_type: 'DELAY', context: { delay_minutes: 30 } })
+        .expect(201);
+      const set = await prisma.change_set_items.findFirst({
+        where: { change_set_id: cs.body.data.change_set_id, target_entity_id: entryId },
+      });
+      expect(set).not.toBeNull();
+      // Approval applies the change set (a proposal that moves a confirmed event
+      // block is deliberately not AUTO_APPROVED).
+      await request(http)
+        .post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/approve`)
+        .set(auth())
+        .send({})
+        .expect(201);
+      event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(new Date(event.body.data.start_at).getTime()).toBe(before + 30 * 60000);
+
+      await request(http).post(`/api/v1/planning/change-sets/${cs.body.data.change_set_id}/undo`).set(auth()).expect(201);
+      event = await request(http).get(`/api/v1/events/${id}`).set(auth()).expect(200);
+      expect(new Date(event.body.data.start_at).getTime()).toBe(before);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
+
+
+  describe('Event list windows (e2e)', () => {
+    it('splits list into upcoming/past/undated windows, sorts desc, and searches', async () => {
+      const make = async (title: string, start: Date | null) => {
+        const body: Record<string, unknown> = {
+          title,
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+        };
+        if (start) {
+          body.start_at = start.toISOString();
+          body.end_at = new Date(start.getTime() + 3_600_000).toISOString();
+        }
+        const res = await request(http).post('/api/v1/events').set(auth()).send(body).expect(201);
+        return res.body.data.id as string;
+      };
+      const ids: string[] = [];
+      const now = Date.now();
+      ids.push(await make('پنجره بدون زمان', null));
+      ids.push(await make('پنجره گذشته دور', new Date(now - 3 * 86_400_000)));
+      ids.push(await make('پنجره گذشته نزدیک', new Date(now - 86_400_000)));
+      ids.push(await make('پنجره آینده', new Date(now + 3 * 86_400_000)));
+
+      const nowIso = new Date(now).toISOString();
+      const upcoming = await request(http)
+        .get('/api/v1/events')
+        .query({ start_date: nowIso, limit: 100 })
+        .set(auth())
+        .expect(200);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[3])).toBe(true);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[1])).toBe(false);
+      expect(upcoming.body.data.some((e: { id: string }) => e.id === ids[0])).toBe(false);
+
+      const past = await request(http)
+        .get('/api/v1/events')
+        .query({ end_date: nowIso, sort: 'desc', limit: 100 })
+        .set(auth())
+        .expect(200);
+      const pastTitles = past.body.data.map((e: { title: string }) => e.title);
+      expect(pastTitles).toContain('پنجره گذشته نزدیک');
+      expect(pastTitles.indexOf('پنجره گذشته نزدیک')).toBeLessThan(pastTitles.indexOf('پنجره گذشته دور'));
+      expect(pastTitles).not.toContain('پنجره آینده');
+
+      const undated = await request(http)
+        .get('/api/v1/events')
+        .query({ timeless: 'true', limit: 100 })
+        .set(auth())
+        .expect(200);
+      expect(undated.body.data.map((e: { title: string }) => e.title)).toEqual(['پنجره بدون زمان']);
+
+      const searched = await request(http)
+        .get('/api/v1/events')
+        .query({ search: 'گذشته نزدیک' })
+        .set(auth())
+        .expect(200);
+      expect(searched.body.data.map((e: { title: string }) => e.title)).toEqual(['پنجره گذشته نزدیک']);
+
+      for (const id of ids) await request(http).delete(`/api/v1/events/${id}`).set(auth());
+    });
+  });
+
+
+  describe('Timeless events (e2e)', () => {
+    it('clears both ends, releases the block, refuses half a range, and re-attaches when timed again', async () => {
+      const start = new Date(Date.now() + 9 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بی‌زمان‌شونده',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      const entryId = created.body.data.calendar_entry_id as string;
+      expect(entryId).toBeTruthy();
+
+      // Half a range is refused.
+      await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ start_at: null })
+        .expect(400);
+
+      // Both null: timeless, block released, link cleared.
+      const cleared = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({ start_at: null, end_at: null })
+        .expect(200);
+      expect(cleared.body.data.start_at).toBeNull();
+      expect(cleared.body.data.end_at).toBeNull();
+      expect(cleared.body.data.calendar_entry_id).toBeNull();
+      await request(http).get(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(404);
+
+      // Editing a timeless event stays possible, and setting both ends auto-attaches a block.
+      await request(http).patch(`/api/v1/events/${id}`).set(auth()).send({ title: 'بی‌زمان ویرایش' }).expect(200);
+      const timed = await request(http)
+        .patch(`/api/v1/events/${id}`)
+        .set(auth())
+        .send({
+          start_at: new Date(start.getTime() + 36e5).toISOString(),
+          end_at: new Date(start.getTime() + 72e5).toISOString(),
+        })
+        .expect(200);
+      expect(timed.body.data.calendar_entry_id).toBeTruthy();
+      expect(timed.body.data.calendar_entry_id).not.toBe(entryId);
+      await request(http).get(`/api/v1/calendar/entries/${timed.body.data.calendar_entry_id}`).set(auth()).expect(200);
+
+      await request(http).delete(`/api/v1/events/${id}`).set(auth()).expect(200);
+    });
+  });
+
+
+  describe('Deleting a calendar block clears links (e2e)', () => {
+    it('clears an event link and returns a scheduled task to READY', async () => {
+      const start = new Date(Date.now() + 10 * 86_400_000);
+      const created = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({
+          title: 'رویداد بلوک‌حذفی',
+          event_type: 'MEETING',
+          origin: 'PERSONAL',
+          commitment_status: 'TENTATIVE',
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        })
+        .expect(201);
+      const eventId = created.body.data.id as string;
+      const eventEntryId = created.body.data.calendar_entry_id as string;
+      expect(eventEntryId).toBeTruthy();
+      await request(http).delete(`/api/v1/calendar/entries/${eventEntryId}`).set(auth()).expect(200);
+      const event = await request(http).get(`/api/v1/events/${eventId}`).set(auth()).expect(200);
+      expect(event.body.data.calendar_entry_id).toBeNull();
+
+      const calendars = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+      const calendarId = calendars.body.data[0].id as string;
+      const task = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار بلوک‌حذفی', estimated_duration_minutes: 30 })
+        .expect(201);
+      const taskId = task.body.data.id as string;
+      const scheduled = await request(http)
+        .post(`/api/v1/tasks/${taskId}/schedule`)
+        .set(auth())
+        .send({
+          calendar_id: calendarId,
+          start_at: start.toISOString(),
+          end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+        })
+        .expect(201);
+      const slotId = scheduled.body.data.calendar_entry.id as string;
+      expect(scheduled.body.data.task.status).toBe('SCHEDULED');
+      expect(scheduled.body.data.task.scheduled_slot_id).toBe(slotId);
+
+      await request(http).delete(`/api/v1/calendar/entries/${slotId}`).set(auth()).expect(200);
+      const after = await request(http).get(`/api/v1/tasks/${taskId}`).set(auth()).expect(200);
+      expect(after.body.data.scheduled_slot_id).toBeNull();
+      expect(after.body.data.status).toBe('READY');
+
+      await request(http).delete(`/api/v1/events/${eventId}`).set(auth());
+      await request(http).delete(`/api/v1/tasks/${taskId}`).set(auth());
+    });
+  });
+
+
+  describe('Task ranking after clearing fields (e2e)', () => {
+    it('recomputes system_ranking and execution_readiness from the cleared values', async () => {
+      const baseline = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({ title: 'کار خط پایهٔ رتبه' })
+        .expect(201);
+      const created = await request(http)
+        .post('/api/v1/tasks')
+        .set(auth())
+        .send({
+          title: 'کار با اولویت و موعد',
+          user_priority: 'HIGH',
+          due_date: new Date(Date.now() + 3_600_000).toISOString(),
+          estimated_duration_minutes: 2,
+        })
+        .expect(201);
+      const id = created.body.data.id as string;
+      expect(created.body.data.system_ranking).not.toBe(baseline.body.data.system_ranking);
+      expect(created.body.data.execution_readiness).not.toBe(baseline.body.data.execution_readiness);
+
+      const cleared = await request(http)
+        .patch(`/api/v1/tasks/${id}`)
+        .set(auth())
+        .send({ user_priority: null, due_date: null, estimated_duration_minutes: null })
+        .expect(200);
+      expect(cleared.body.data.user_priority).toBeNull();
+      expect(cleared.body.data.due_date).toBeNull();
+      expect(cleared.body.data.estimated_duration_minutes).toBeNull();
+      expect(cleared.body.data.system_ranking).toBe(baseline.body.data.system_ranking);
+      expect(cleared.body.data.execution_readiness).toBe(baseline.body.data.execution_readiness);
+
+      await request(http).delete(`/api/v1/tasks/${id}`).set(auth());
+      await request(http).delete(`/api/v1/tasks/${baseline.body.data.id}`).set(auth());
+    });
+  });
+
+
+  describe('Half a time range is refused on create (e2e)', () => {
+    it('rejects a start without an end and an end without a start, accepts timeless', async () => {
+      const base = { event_type: 'MEETING', origin: 'PERSONAL', commitment_status: 'TENTATIVE' };
+      const start = new Date(Date.now() + 12 * 86_400_000);
+      await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'فقط شروع', start_at: start.toISOString() })
+        .expect(400);
+      await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'فقط پایان', end_at: start.toISOString() })
+        .expect(400);
+      const timeless = await request(http)
+        .post('/api/v1/events')
+        .set(auth())
+        .send({ ...base, title: 'بی‌زمان مجاز' })
+        .expect(201);
+      expect(timeless.body.data.start_at).toBeNull();
+      expect(timeless.body.data.end_at).toBeNull();
+      await request(http).delete(`/api/v1/events/${timeless.body.data.id}`).set(auth());
     });
   });
 });

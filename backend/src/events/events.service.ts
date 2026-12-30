@@ -28,6 +28,9 @@ export const EventUpdateSchema = EventCreateSchema.partial().extend({
   // made it impossible to clear the location or description of an event.
   description: z.string().nullable().optional(),
   location: z.string().max(200).nullable().optional(),
+  // null clears both ends (a timeless event again); undefined keeps them.
+  start_at: z.coerce.date().nullable().optional(),
+  end_at: z.coerce.date().nullable().optional(),
   requires_confirmation: z.boolean().optional(),
   status: z.enum(['SUGGESTED', 'TENTATIVE', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELED', 'ARCHIVED']).optional(),
 });
@@ -45,17 +48,36 @@ export class EventsService {
   ) {}
 
   async list(userId: string, q: Record<string, string | undefined>) {
+    const search = q.search?.trim();
     const rows = await this.prisma.events.findMany({
       where: {
         user_id: userId,
         ...(q.origin ? { origin: q.origin as Prisma.eventsWhereInput['origin'] } : {}),
         ...(q.commitment_status ? { commitment_status: q.commitment_status as Prisma.eventsWhereInput['commitment_status'] } : {}),
         ...(q.status ? { status: q.status as Prisma.eventsWhereInput['status'] } : {}),
+        ...(q.event_type ? { event_type: q.event_type } : {}),
         ...(q.start_date ? { start_at: { gte: new Date(q.start_date) } } : {}),
         ...(q.end_date ? { start_at: { lte: new Date(q.end_date) } } : {}),
+        // Undated events (captured before they have a time) sit outside both
+        // range windows; this flag fetches exactly them.
+        ...(q.timeless === 'true' || q.timeless === '1' ? { start_at: null } : {}),
+        ...(search
+          ? {
+              OR: [
+                { title: { contains: search, mode: 'insensitive' } },
+                { description: { contains: search, mode: 'insensitive' } },
+                { location: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
         ...(q.label_id ? { label_relations: { some: { label_id: q.label_id, entity_type: 'EVENT' } } } : {}),
       },
-      orderBy: [{ start_at: 'asc' }, { created_at: 'desc' }],
+      // `sort=desc` is for the past window: newest first, so the recent past is
+      // not cut off by events from years ago.
+      orderBy:
+        q.sort === 'desc'
+          ? [{ start_at: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }]
+          : [{ start_at: 'asc' }, { created_at: 'desc' }],
       take: resolveLimit(q, 100),
       include: { event_attendees: true },
     });
@@ -75,6 +97,11 @@ export class EventsService {
 
   async create(userId: string, dto: z.infer<typeof EventCreateSchema>) {
     if (dto.start_at && dto.end_at && dto.end_at <= dto.start_at) throw AppError.validation('end_at must be > start_at');
+    // Same rule as PATCH: an event is timeless (both absent) or has both ends.
+    // A start without an end could never be edited later through the edit form.
+    if (!!dto.start_at !== !!dto.end_at) {
+      throw AppError.validation('Event needs both start_at and end_at, or neither', { event_partial: 'time' });
+    }
     const event = await this.prisma.events.create({
       data: {
         user_id: userId,
@@ -115,8 +142,14 @@ export class EventsService {
         required_action: 'user_approval',
       });
     }
-    const start = dto.start_at ?? current.start_at;
-    const end = dto.end_at ?? current.end_at;
+    // `??` would treat an explicit null as "keep the old value"; use presence.
+    const start = dto.start_at !== undefined ? dto.start_at : current.start_at;
+    const end = dto.end_at !== undefined ? dto.end_at : current.end_at;
+    if ((dto.start_at !== undefined || dto.end_at !== undefined) && !!start !== !!end) {
+      // Half a time range cannot exist: an event is either timeless (both null)
+      // or has both ends. This also protects the calendar mirror from a one-sided move.
+      throw AppError.validation('Event needs both start_at and end_at, or neither', { event_id: id });
+    }
     if (start && end && end <= start) throw AppError.validation('end_at must be > start_at');
 
     await this.prisma.events.update({
@@ -145,6 +178,27 @@ export class EventsService {
     await this.labels.replaceMany(userId, dto.label_ids, 'EVENT', id);
 
     const updated = await this.get(userId, id);
+    // Clearing both ends makes the event timeless; its block cannot exist without
+    // both ends, so it goes back to the calendar pool (link cleared as well).
+    if (updated.calendar_entry_id && (!updated.start_at || !updated.end_at)) {
+      await this.calendar.deleteEntry(userId, updated.calendar_entry_id).catch(() => undefined);
+      await this.prisma.events.update({ where: { id }, data: { calendar_entry_id: null } });
+      return this.get(userId, id);
+    }
+    // A timeless event that just got both ends behaves like a newly created timed
+    // event: it appears on the calendar at once. (Events that already had times
+    // keep the explicit add-to-calendar path when their block was deleted.)
+    if (
+      !updated.calendar_entry_id &&
+      updated.status !== 'CANCELED' &&
+      !current.start_at &&
+      !current.end_at &&
+      updated.start_at &&
+      updated.end_at
+    ) {
+      await this.attachCalendarEntry(userId, updated);
+      return this.get(userId, id);
+    }
     // The event is the source of truth for its mirrored block: a time change
     // moves the block, and title/location/description/all_day follow the event
     // instead of drifting apart from it.
@@ -227,17 +281,35 @@ export class EventsService {
   }
 
   async cancel(userId: string, id: string) {
-    await this.get(userId, id);
-    const event = await this.prisma.events.update({ where: { id }, data: { status: 'CANCELED', canceled_at: new Date() } });
-    if (event.calendar_entry_id) {
-      await this.calendar.deleteEntry(userId, event.calendar_entry_id).catch(() => undefined);
+    const existing = await this.get(userId, id);
+    if (existing.calendar_entry_id) {
+      // A cancelled event gives its slot back: the mirrored block goes with it
+      // and the link is cleared, otherwise the event would keep pointing at a
+      // block that no longer exists.
+      await this.calendar.deleteEntry(userId, existing.calendar_entry_id).catch(() => undefined);
     }
+    await this.prisma.events.update({
+      where: { id },
+      data: { status: 'CANCELED', canceled_at: new Date(), calendar_entry_id: null },
+    });
     return this.get(userId, id);
   }
 
   async addToCalendar(userId: string, id: string, dto: z.infer<typeof AddToCalendarSchema>) {
     const event = await this.get(userId, id);
-    if (event.calendar_entry_id) return this.calendar.getEntry(userId, event.calendar_entry_id);
+    if (event.status === 'CANCELED') {
+      throw AppError.validation('Canceled event cannot be added to the calendar', {
+        event_id: event.id,
+        status: event.status,
+      });
+    }
+    if (event.calendar_entry_id) {
+      // A block deleted straight from the calendar leaves a dangling link;
+      // clear it and re-attach instead of returning a 404 on a dead id.
+      const existing = await this.calendar.getEntry(userId, event.calendar_entry_id).catch(() => null);
+      if (existing) return existing;
+      await this.prisma.events.update({ where: { id }, data: { calendar_entry_id: null } });
+    }
     if (!event.start_at || !event.end_at) throw AppError.validation('Event has no start/end time to schedule');
     return this.attachCalendarEntry(userId, event, dto?.calendar_id);
   }

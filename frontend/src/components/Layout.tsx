@@ -56,7 +56,14 @@ export default function Layout() {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // The onboarding card (v0.37) asks Layout to open Quick Capture; the modal
+    // state lives here, so the card cannot call setCaptureOpen itself.
+    const onOpenCapture = () => setCaptureOpen(true);
+    window.addEventListener('yadavar:open-capture', onOpenCapture);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('yadavar:open-capture', onOpenCapture);
+    };
   }, [navigate]);
 
   // Tell the server, then leave. `signOut` clears local state even if the request

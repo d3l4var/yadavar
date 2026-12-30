@@ -19,10 +19,26 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:3000';
 const API = `${BASE}/api/v1`;
 const PG = { host: '127.0.0.1', user: 'yadavar', db: process.env.PGDATABASE ?? 'yadavar' };
+
+// PGPASSWORD from the environment, or the app password from backend/.env — the
+// same credential the API uses; never printed.
+function pgPassword() {
+  if (process.env.PGPASSWORD) return process.env.PGPASSWORD;
+  try {
+    const env = readFileSync(new URL('../backend/.env', import.meta.url), 'utf8');
+    const line = env.split('\n').find((row) => row.startsWith('DATABASE_URL='));
+    const creds = line ? line.slice(line.indexOf('://') + 3).split('@')[0] : '';
+    return creds.includes(':') ? creds.slice(creds.indexOf(':') + 1) : '';
+  } catch {
+    return '';
+  }
+}
+const PGPASSWORD = pgPassword();
 
 let failures = 0;
 const record = (name, ok, detail = '') => {
@@ -49,6 +65,7 @@ async function req(method, path, { body, token } = {}) {
 function sql(statement) {
   return execFileSync('psql', ['-q', '-tA', '-h', PG.host, '-U', PG.user, '-d', PG.db, '-c', statement], {
     encoding: 'utf8',
+    env: { ...process.env, PGPASSWORD },
   }).trim();
 }
 

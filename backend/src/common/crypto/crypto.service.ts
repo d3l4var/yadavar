@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
  * Physical Schema §16: notes.content is encrypted before insert when privacy_level = PRIVATE.
  *
  * Ciphertext format (versioned so keys can rotate without a data migration):
+ *   enc:v3:<key-id>:<iv-b64>:<tag-b64>:<ciphertext-b64>  (AAD-bound records)
  *   enc:v2:<key-id>:<iv-b64>:<tag-b64>:<ciphertext-b64>
  *   enc:v1:<iv-b64>:<tag-b64>:<ciphertext-b64>          (legacy, still readable)
  *
@@ -67,7 +68,7 @@ export class CryptoService {
   }
 
   isEncrypted(value: string | null | undefined): boolean {
-    return typeof value === 'string' && (value.startsWith('enc:v1:') || value.startsWith('enc:v2:'));
+    return typeof value === 'string' && (value.startsWith('enc:v1:') || value.startsWith('enc:v2:') || value.startsWith('enc:v3:'));
   }
 
   encrypt(plain: string): string {
@@ -78,7 +79,50 @@ export class CryptoService {
     return `enc:v2:${this.keyId}:${iv.toString('base64')}:${tag.toString('base64')}:${ct.toString('base64')}`;
   }
 
+  /**
+   * Encrypts a record with caller-supplied, canonical authenticated context.
+   * AAD must be reconstructed from trusted server-side identifiers on reads;
+   * never accept an AAD string supplied by the client as an authorization fact.
+   */
+  encryptBound(plain: string, aad: string): string {
+    this.assertAad(aad);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    cipher.setAAD(Buffer.from(aad, 'utf8'));
+    const ct = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `enc:v3:${this.keyId}:${iv.toString('base64')}:${tag.toString('base64')}:${ct.toString('base64')}`;
+  }
+
+  /** Opens only an AAD-bound v3 envelope; authentication failures fail closed. */
+  decryptBound(value: string, aad: string): string {
+    this.assertAad(aad);
+    if (typeof value !== 'string' || !value.startsWith('enc:v3:')) {
+      throw new Error('AAD-bound ciphertext required');
+    }
+    const parts = value.split(':');
+    if (parts.length !== 6 || parts.some((part, index) => index > 1 && part.length === 0)) {
+      throw new Error('Malformed AAD-bound ciphertext');
+    }
+    const [, , keyId, ivB64, tagB64, ctB64] = parts;
+    const key = keyId === this.keyId ? this.key : this.previousKeys.get(keyId);
+    if (!key) throw new Error(`Unknown encryption key id ${keyId}; cannot decrypt bound record`);
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    decipher.setAAD(Buffer.from(aad, 'utf8'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(ctB64, 'base64')), decipher.final()]).toString('utf8');
+  }
+
+  private assertAad(aad: string): void {
+    if (typeof aad !== 'string' || aad.trim().length === 0) {
+      throw new Error('Non-empty canonical AAD is required');
+    }
+  }
+
   decrypt(value: string): string {
+    if (typeof value === 'string' && value.startsWith('enc:v3:')) {
+      throw new Error('AAD-bound ciphertext must be opened with decryptBound and its trusted context');
+    }
     if (!this.isEncrypted(value)) return value;
 
     if (value.startsWith('enc:v2:')) {

@@ -19,15 +19,14 @@ import type { ChangeSet, ChangeSetTrigger, ContextSnapshot } from '../../lib/typ
 const TRIGGERS: ChangeSetTrigger[] = ['DELAY', 'CANCEL', 'RESCHEDULE', 'CAPACITY_CHANGE', 'USER_REQUEST'];
 
 /**
- * Planning horizons, mapped onto the one knob the change-set engine already takes:
- * `days_ahead`. A day is one, a week seven, and the month is the engine's own
- * ceiling (14) — no backend change, and the label stays honest about what will
- * actually be replanned.
+ * Planning horizons, mapped onto the change-set engine's `days_ahead` input.
+ * The month is a rolling 30-day window; the backend accepts up to 31 days so
+ * calendar-month lengths remain representable without silently truncating plans.
  */
 const SCOPES: Array<{ key: 'day' | 'week' | 'month'; daysAhead: number; labelKey: string }> = [
   { key: 'day', daysAhead: 1, labelKey: 'planning.scopeDay' },
   { key: 'week', daysAhead: 7, labelKey: 'planning.scopeWeek' },
-  { key: 'month', daysAhead: 14, labelKey: 'planning.scopeMonth' },
+  { key: 'month', daysAhead: 30, labelKey: 'planning.scopeMonth' },
 ];
 
 /**

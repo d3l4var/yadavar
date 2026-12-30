@@ -9,6 +9,13 @@ import { CalendarService } from '../calendar/calendar.service';
 import { RankingService } from '../ranking/ranking.service';
 import { resolveLimit } from '../common/pagination';
 import { executionReadiness, proposeSubtasks, systemRanking } from './task-scoring';
+import {
+  assertPatchableStatus,
+  LIFECYCLE_ONLY_STATUSES,
+  transitionLifecycle,
+  type LifecycleTransition,
+  type TaskStatus as LifecycleStatus,
+} from './task-lifecycle';
 
 const Priority = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 const TaskStatus = z.enum(['INBOX', 'READY', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'STUCK', 'CANCELED', 'ARCHIVED']);
@@ -81,9 +88,18 @@ export const BreakdownSchema = z.object({
 
 export const ProgressStepCreateSchema = z.object({ title: z.string().trim().min(1).max(500) });
 export const ProgressStepUpdateSchema = z.object({ is_completed: z.boolean() });
+export const AssistStartSchema = z.object({
+  progress_step_id: z.string().uuid().optional(),
+  confirm_micro_start: z.boolean().optional(),
+}).refine((value) => Boolean(value.progress_step_id) !== Boolean(value.confirm_micro_start), {
+  message: 'Choose one suggested progress step or explicitly confirm the micro-start',
+});
 
 /** A task row as `hydrate` receives it: with its progress steps included. */
 type TaskWithSteps = Prisma.tasksGetPayload<{ include: { task_progress_steps: true } }>;
+
+/** Whatever client a write runs against: an interactive transaction or the plain client. */
+type QueryClient = Prisma.TransactionClient | PrismaService;
 
 @Injectable()
 export class TasksService {
@@ -218,17 +234,22 @@ export class TasksService {
     return this.get(userId, task.id);
   }
 
-  async update(userId: string, id: string, dto: z.infer<typeof TaskUpdateSchema>) {
-    const current = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+  /**
+   * The transactional core of a task update: read the current row, apply the
+   * patch, recompute ranking/readiness, re-file the block, replace labels —
+   * all against one `client`, so callers choose the transaction boundary.
+   * Nothing observable happens here: no events, no re-read, no HTTP-shaped
+   * response. Returns the minimal state the caller needs to publish the
+   * domain event *after* the transaction commits.
+   */
+  private async applyTaskUpdate(
+    client: QueryClient,
+    userId: string,
+    id: string,
+    dto: z.infer<typeof TaskUpdateSchema>,
+  ): Promise<{ previous_status: string; title: string }> {
+    const current = await client.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
     if (!current) throw AppError.notFound('Task', id);
-
-    const status = dto.status ?? current.status;
-    const completedAt =
-      status === 'COMPLETED' ? current.completed_at ?? new Date() : null;
-    if (status === 'COMPLETED' && current.status !== 'COMPLETED' && !current.actual_duration_minutes) {
-      // F04: record actual duration when the user completes a started task.
-      dto.actual_duration_minutes = dto.actual_duration_minutes ?? this.minutesSince(current.updated_at);
-    }
 
     // Block membership: an explicit block_id wins; otherwise re-resolve when the
     // task's time moved, so editing the time re-files the task under the right block.
@@ -240,15 +261,17 @@ export class TasksService {
       dto.block_id !== undefined || dto.scheduled_slot_id !== undefined
         ? (dto.block_id ?? dto.scheduled_slot_id ?? null)
         : timeChanged
-          ? await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date ?? current.due_date })
+          ? // `dto.due_date` is defined here (timeChanged means it was sent); an
+            // explicit null must reach resolveBlockId so clearing the date re-files
+            // the task instead of resolving against the old date.
+            await this.resolveBlockId(userId, { ...dto, due_date: dto.due_date })
           : undefined;
 
-    await this.prisma.tasks.update({
+    await client.tasks.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.status !== undefined ? { status: dto.status, completed_at: completedAt } : {}),
         ...(dto.user_priority !== undefined ? { user_priority: dto.user_priority } : {}),
         ...(dto.estimated_duration_minutes !== undefined ? { estimated_duration_minutes: dto.estimated_duration_minutes } : {}),
         ...(dto.actual_duration_minutes !== undefined ? { actual_duration_minutes: dto.actual_duration_minutes } : {}),
@@ -256,36 +279,51 @@ export class TasksService {
         ...(dto.energy_level !== undefined ? { energy_level: dto.energy_level } : {}),
         ...(dto.context !== undefined ? { context: dto.context } : {}),
         ...(nextBlockId !== undefined ? { scheduled_slot_id: nextBlockId } : {}),
+        // Presence, not `??`: clearing priority/due date/duration (null) must
+        // recompute the scores from the cleared values, not from the old ones.
         system_ranking: systemRanking({
-          user_priority: dto.user_priority ?? current.user_priority,
-          due_date: dto.due_date ?? current.due_date,
-          estimated_duration_minutes: dto.estimated_duration_minutes ?? current.estimated_duration_minutes,
+          user_priority: dto.user_priority !== undefined ? dto.user_priority : current.user_priority,
+          due_date: dto.due_date !== undefined ? dto.due_date : current.due_date,
+          estimated_duration_minutes:
+            dto.estimated_duration_minutes !== undefined
+              ? dto.estimated_duration_minutes
+              : current.estimated_duration_minutes,
         }),
         execution_readiness: executionReadiness({
-          user_priority: dto.user_priority ?? current.user_priority,
-          due_date: dto.due_date ?? current.due_date,
-          estimated_duration_minutes: dto.estimated_duration_minutes ?? current.estimated_duration_minutes,
+          user_priority: dto.user_priority !== undefined ? dto.user_priority : current.user_priority,
+          due_date: dto.due_date !== undefined ? dto.due_date : current.due_date,
+          estimated_duration_minutes:
+            dto.estimated_duration_minutes !== undefined
+              ? dto.estimated_duration_minutes
+              : current.estimated_duration_minutes,
         }),
       },
     });
-    await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id);
-    // Only real transitions are worth telling anyone about: re-saving a task that
-    // is already COMPLETED must not re-fire the event.
-    if (dto.status !== undefined && dto.status !== current.status) {
-      const event = dto.status === 'COMPLETED' ? 'task.completed' : dto.status === 'IN_PROGRESS' ? 'task.started' : null;
-      if (event) {
-        this.bus.emit({
-          type: event,
-          userId,
-          payload: { task_id: id, title: dto.title ?? current.title, previous_status: current.status, status: dto.status },
-          timestamp: new Date(),
-        });
-      }
+    // Labels replace inside the same transaction: the delete + create pair must
+    // never survive a rolled-back task update (and vice versa).
+    await this.labels.replaceMany(userId, dto.label_ids, 'TASK', id, client as Prisma.TransactionClient);
+    // A status change is a lifecycle transition, not a field edit: it goes
+    // through the same guarded write + execution event as start/complete/bulk.
+    // `update()` has already refused the lifecycle-only statuses, so this is
+    // INBOX/READY — a reopen, which records PAUSED when the task was running.
+    if (dto.status !== undefined) {
+      await transitionLifecycle(client, userId, [id], dto.status as LifecycleStatus);
     }
+    return { previous_status: current.status, title: dto.title ?? current.title };
+  }
+
+  async update(userId: string, id: string, dto: z.infer<typeof TaskUpdateSchema>) {
+    if (dto.status !== undefined) assertPatchableStatus(dto.status as LifecycleStatus);
+    await this.prisma.$transaction((tx) => this.applyTaskUpdate(tx, userId, id, dto));
     return this.get(userId, id);
   }
 
-  /** Delete or re-status a selection in one statement. */
+  /**
+   * Delete or re-status a selection. The status path runs one transaction with
+   * a row lock per task, writes only the tasks that actually move, and records
+   * one execution event per real change — so `affected` counts real changes and
+   * repeating the same bulk call is a no-op instead of a second history entry.
+   */
   async bulk(userId: string, dto: z.infer<typeof TaskBulkSchema>) {
     const ids = [...new Set(dto.ids)];
     if (dto.action === 'delete') {
@@ -297,17 +335,33 @@ export class TasksService {
     }
 
     const status = dto.status!;
-    const { count } = await this.prisma.tasks.updateMany({
-      where: { id: { in: ids }, user_id: userId, deleted_at: null },
-      data: {
-        status,
-        // Completing in bulk stamps the time; re-opening clears it. Per-task
-        // actual duration is not invented here — one task at a time still is the
-        // only place that measures it.
-        completed_at: status === 'COMPLETED' ? new Date() : null,
-      },
-    });
-    return { action: 'status' as const, status, requested: ids.length, affected: count };
+    // Per-task actual duration is not invented here — one task at a time still
+    // is the only place that measures it.
+    const { affected, transitions } = await this.prisma.$transaction((tx) =>
+      transitionLifecycle(tx, userId, ids, status as LifecycleStatus),
+    );
+    this.publishTransitions(userId, transitions);
+    return { action: 'status' as const, status, requested: ids.length, affected };
+  }
+
+  /** Domain events publish only after the transaction committed. */
+  private publishTransitions(userId: string, transitions: LifecycleTransition[]) {
+    for (const transition of transitions) {
+      // A RESUMED event is a continuation of the open attempt, not a new start.
+      const type = transition.kind === 'COMPLETED' ? 'task.completed' : transition.kind === 'STARTED' ? 'task.started' : null;
+      if (!type) continue;
+      this.bus.emit({
+        type,
+        userId,
+        payload: {
+          task_id: transition.task_id,
+          title: transition.title,
+          previous_status: transition.from,
+          status: transition.to,
+        },
+        timestamp: new Date(),
+      });
+    }
   }
 
   async remove(userId: string, id: string) {
@@ -318,18 +372,36 @@ export class TasksService {
   }
 
   async complete(userId: string, id: string, actualDuration?: number) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    return this.update(userId, id, {
-      status: 'COMPLETED',
-      actual_duration_minutes: actualDuration ?? task.actual_duration_minutes ?? this.minutesSince(task.updated_at),
+    const transitions = await this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
+      if (task.status === 'CANCELED' || task.status === 'ARCHIVED') {
+        throw AppError.validation(`A ${task.status} task cannot be completed; reopen it first`);
+      }
+      // F04: record actual duration when the user completes a started task.
+      const minutes = actualDuration ?? task.actual_duration_minutes ?? this.minutesSince(task.updated_at);
+      const result = await transitionLifecycle(tx, userId, [id], 'COMPLETED', {
+        data: () => ({ actual_duration_minutes: minutes }),
+      });
+      return result.transitions;
     });
+    this.publishTransitions(userId, transitions);
+    return this.get(userId, id);
   }
 
   async start(userId: string, id: string) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    return this.update(userId, id, { status: 'IN_PROGRESS' });
+    const transitions = await this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
+      if (LIFECYCLE_ONLY_STATUSES.includes(task.status as LifecycleStatus) && task.status !== 'IN_PROGRESS') {
+        throw AppError.validation(`A ${task.status} task cannot be started; reopen it first`);
+      }
+      // Already IN_PROGRESS is idempotent: no second STARTED event.
+      const result = await transitionLifecycle(tx, userId, [id], 'IN_PROGRESS');
+      return result.transitions;
+    });
+    this.publishTransitions(userId, transitions);
+    return this.get(userId, id);
   }
 
   /**
@@ -339,68 +411,100 @@ export class TasksService {
    * Scheduling an already-scheduled task moves its block instead of stacking a
    * second one: same calendar → the linked entry is updated in place; a different
    * calendar → the old entry is deleted and a new one created there.
+   *
+   * Atomicity: the task row is locked first and everything — the block, its
+   * back-pointer, the old block's removal, the slot and the status move — runs in
+   * one transaction. A failure at any step leaves no orphan block and no slot
+   * pointing at a block that does not exist.
    */
   async schedule(userId: string, id: string, dto: z.infer<typeof ScheduleTaskSchema>) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
+    const entryId = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
 
-    let entryId: string;
-    // Only a block this endpoint created points back at the task; getEntry also
-    // enforces that the calendar belongs to the caller.
-    let linked: { id: string; calendar_id: string } | null = null;
-    if (task.scheduled_slot_id) {
-      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
-      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) linked = entry;
-    }
-    if (linked && linked.calendar_id === dto.calendar_id) {
-      await this.calendar.updateEntry(userId, linked.id, {
-        title: task.title,
-        start_at: dto.start_at,
-        end_at: dto.end_at,
+      // Only a block this endpoint created points back at the task; the read is
+      // scoped to the caller's calendars inside the same transaction.
+      let linked: { id: string; calendar_id: string } | null = null;
+      if (task.scheduled_slot_id) {
+        const entry = await tx.calendar_entries.findFirst({
+          where: { id: task.scheduled_slot_id, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) linked = entry;
+      }
+
+      let nextEntryId: string;
+      if (linked && linked.calendar_id === dto.calendar_id) {
+        await this.calendar.updateEntryWithClient(tx, userId, linked.id, {
+          title: task.title,
+          start_at: dto.start_at,
+          end_at: dto.end_at,
+        });
+        nextEntryId = linked.id;
+      } else {
+        if (linked) await this.calendar.deleteEntryWithClient(tx, userId, linked.id);
+        const entry = await this.calendar.createEntryWithClient(tx, userId, {
+          calendar_id: dto.calendar_id,
+          entry_type: 'FLEXIBLE_ACTIVITY',
+          title: task.title,
+          start_at: dto.start_at,
+          end_at: dto.end_at,
+          description: task.description ?? undefined,
+        });
+        // Back-pointer in the same transaction: a block without it is an orphan
+        // the task can never find again.
+        await tx.calendar_entries.update({
+          where: { id: entry.id },
+          data: { source_entity_type: 'TASK', source_entity_id: task.id },
+        });
+        nextEntryId = entry.id;
+      }
+
+      const { transitions } = await transitionLifecycle(tx, userId, [id], 'SCHEDULED', {
+        data: () => ({ scheduled_slot_id: nextEntryId }),
       });
-      entryId = linked.id;
-    } else {
-      if (linked) await this.calendar.deleteEntry(userId, linked.id);
-      const entry = await this.calendar.createEntry(userId, {
-        calendar_id: dto.calendar_id,
-        entry_type: 'FLEXIBLE_ACTIVITY',
-        title: task.title,
-        start_at: dto.start_at,
-        end_at: dto.end_at,
-        description: task.description ?? undefined,
-      });
-      await this.prisma.calendar_entries.update({
-        where: { id: entry.id },
-        data: { source_entity_type: 'TASK', source_entity_id: task.id },
-      });
-      entryId = entry.id;
-    }
-    const updated = await this.prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: entryId, status: 'SCHEDULED' } });
-    return { task: await this.get(userId, updated.id), calendar_entry: await this.calendar.getEntry(userId, entryId) };
+      if (transitions.length === 0) {
+        // Already SCHEDULED (only the block moved): the slot still has to point
+        // at the block that now exists.
+        await tx.tasks.update({ where: { id }, data: { scheduled_slot_id: nextEntryId } });
+      }
+      return nextEntryId;
+    });
+    return { task: await this.get(userId, id), calendar_entry: await this.calendar.getEntry(userId, entryId) };
   }
 
   /**
    * Take the task out of the calendar: only a block this endpoint created (the
    * entry points back at the task) is deleted; the slot is cleared and a
    * SCHEDULED task returns to READY so it can be given a due date instead.
+   *
+   * Atomicity: the block delete, the slot clear and the status move run in one
+   * transaction under a row lock on the task.
    */
   async unschedule(userId: string, id: string) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    if (task.scheduled_slot_id) {
-      const entry = await this.calendar.getEntry(userId, task.scheduled_slot_id).catch(() => null);
-      if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
-        await this.calendar.deleteEntry(userId, entry.id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
+      if (!task) throw AppError.notFound('Task', id);
+
+      if (task.scheduled_slot_id) {
+        const entry = await tx.calendar_entries.findFirst({
+          where: { id: task.scheduled_slot_id, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (entry && entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
+          // The block delete clears this task's slot and returns a SCHEDULED
+          // task to READY, inside the same transaction.
+          await this.calendar.deleteEntryWithClient(tx, userId, entry.id);
+        }
       }
-    }
-    const updated = await this.prisma.tasks.update({
-      where: { id },
-      data: {
-        scheduled_slot_id: null,
-        ...(task.status === 'SCHEDULED' ? { status: 'READY' } : {}),
-      },
+      // Covers the cases the block delete did not: a block the task does not own,
+      // or a slot whose entry is already gone.
+      await tx.tasks.update({ where: { id }, data: { scheduled_slot_id: null } });
+      if (task.status === 'SCHEDULED') {
+        await transitionLifecycle(tx, userId, [id], 'READY');
+      }
     });
-    return this.get(userId, updated.id);
+    return this.get(userId, id);
   }
 
   // ---------- Breakdown (F03) ----------
@@ -499,30 +603,199 @@ export class TasksService {
   }
 
   // ---------- Initiation assist (F08) ----------
+  /**
+   * One canonical resolver is shared by start and continue assist. A real
+   * progress step always wins; generated micro-start copy is explicitly marked
+   * as a proposal and is never persisted until the user confirms it.
+   */
+  private resolveAssistAction(steps: Array<{ id: string; title: string; is_completed: boolean }>, estimatedDurationMinutes: number | null) {
+    const next = steps.find((step) => !step.is_completed);
+    if (next) {
+      return {
+        state: 'ready' as const,
+        action: {
+          kind: 'progress_step' as const,
+          source: 'existing_step' as const,
+          progress_step_id: next.id,
+          title: next.title,
+          estimated_minutes: Math.min(10, estimatedDurationMinutes ?? 10),
+          requires_confirmation: false,
+        },
+      };
+    }
+    if (steps.length > 0) return { state: 'all_complete' as const, action: null };
+    return {
+      state: 'ready' as const,
+      action: {
+        kind: 'micro_start' as const,
+        source: 'suggested_micro_start' as const,
+        progress_step_id: null,
+        title: 'Open the relevant material and identify the first concrete action.',
+        estimated_minutes: 5,
+        requires_confirmation: true,
+      },
+    };
+  }
+
   async startAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
-    const firstStep = task.progress_steps?.[0]?.title;
     return {
       task_id: task.id,
-      first_step: firstStep ?? `فقط شروع کن: ${task.title} را باز کن و ۵ دقیقه روی آن بمان`,
-      smaller_version: `نسخه کوچک‌تر: فقط اولین بخش «${task.title}» را انجام بده`,
-      estimated_first_step_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+      ...this.resolveAssistAction(task.progress_steps ?? [], task.estimated_duration_minutes),
     };
   }
 
   async continueAssist(userId: string, id: string) {
     const task = await this.get(userId, id);
     const steps = task.progress_steps ?? [];
-    const lastCompleted = [...steps].reverse().find((s) => s.is_completed);
-    const next = steps.find((s) => !s.is_completed);
+    const lastCompleted = [...steps].reverse().find((step) => step.is_completed);
+    const resolved = this.resolveAssistAction(steps, task.estimated_duration_minutes);
+    const latestStart = await this.prisma.task_execution_events.findFirst({
+      where: { task_id: id, user_id: userId, kind: { in: ['STARTED', 'RESUMED'] } },
+      orderBy: { occurred_at: 'desc' },
+    });
+    const activeStepId = typeof latestStart?.note === 'string' && latestStart.note.startsWith('progress_step:')
+      ? latestStart.note.slice('progress_step:'.length)
+      : null;
+    const activeStep = activeStepId ? steps.find((step) => step.id === activeStepId && !step.is_completed) : null;
     const remaining = task.estimated_duration_minutes
       ? Math.max(5, task.estimated_duration_minutes - (task.actual_duration_minutes ?? 0))
       : null;
     return {
       task_id: task.id,
+      state: resolved.state,
       last_completed_step: lastCompleted?.title ?? null,
-      next_step: next?.title ?? `ادامه بده: ${task.title}`,
+      next_action: activeStep
+        ? {
+            kind: 'progress_step' as const,
+            source: 'existing_step' as const,
+            progress_step_id: activeStep.id,
+            title: activeStep.title,
+            estimated_minutes: Math.min(10, task.estimated_duration_minutes ?? 10),
+            requires_confirmation: false,
+          }
+        : resolved.action,
       estimated_remaining_minutes: remaining,
     };
+  }
+
+  /**
+   * Explicitly accept an assist suggestion and start/resume the task. The
+   * event note records the selected step id so a later Continue Assist can
+   * return to the same incomplete step after an interruption.
+   *
+   * Atomicity: the status transition, the optional micro-start step and the
+   * execution event are three writes that must stand or fall together — a step
+   * without a matching start/resume record is exactly the kind of half-state
+   * that breaks recovery flows. They run in one transaction, in this order:
+   *
+   *   1. guarded status transition (`updateMany` matching the status this
+   *      transaction read) — two concurrent starts cannot both win; the loser
+   *      matches zero rows, throws and rolls back with nothing persisted;
+   *   2. resume guard — the transition above cannot tell IN_PROGRESS from
+   *      IN_PROGRESS, so a resume is guarded by the execution history: a task
+   *      already running on the same step is refused with 409 instead of
+   *      recording a second RESUMED event. A row lock taken first serializes
+   *      two racing resumes so the second one sees the first one's event;
+   *   3. micro-start step creation — `uk_step_number` is the backstop if a
+   *      concurrent transaction slipped past the guard (P2002 → 409);
+   *   4. execution event insert — the failure-injection point the rollback
+   *      test aims at: everything before it must undo.
+   *
+   * `task.started` publishes only after the transaction commits.
+   */
+  async startFromAssist(userId: string, id: string, input: z.infer<typeof AssistStartSchema>) {
+    const { started_step_id, transitions } = await this.prisma.$transaction(async (tx) => {
+      // Serialize assist starts on the same task before reading its steps: the
+      // transition itself is guarded by transitionLifecycle, but the step the
+      // suggestion names must be the one the previous request left behind.
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.tasks.findFirst({
+        where: { id, user_id: userId, deleted_at: null },
+        include: { task_progress_steps: { orderBy: { step_number: 'asc' } } },
+      });
+      if (!row) throw AppError.notFound('Task', id);
+      if (['BLOCKED', 'COMPLETED', 'CANCELED', 'ARCHIVED'].includes(row.status)) {
+        throw AppError.validation('This task cannot be started until its status is actionable');
+      }
+      const resolved = this.resolveAssistAction(row.task_progress_steps, row.estimated_duration_minutes);
+      if (resolved.state === 'all_complete' || !resolved.action) {
+        throw AppError.validation('All progress steps are already complete');
+      }
+
+      let stepId: string | null = resolved.action.progress_step_id;
+      if (input.progress_step_id) {
+        if (resolved.action.kind !== 'progress_step' || input.progress_step_id !== resolved.action.progress_step_id) {
+          throw AppError.validation('The suggested step changed; reload the task and try again');
+        }
+      } else {
+        if (!input.confirm_micro_start || resolved.action.kind !== 'micro_start') {
+          throw AppError.validation('Confirm the suggested micro-start before saving it');
+        }
+      }
+
+      // The transition is the shared lifecycle one: guarded `updateMany` matching
+      // the status this transaction read, `RESUMED` when the task is already
+      // IN_PROGRESS, and the execution event in the same transaction. The step is
+      // created between the write and the event so the event can name it, and
+      // `uk_step_number` stays the backstop if a concurrent transaction slipped
+      // past the lock (P2002 → 409 below).
+      const result = await transitionLifecycle(tx, userId, [id], 'IN_PROGRESS', {
+        resume: true,
+        before: async () => {
+          // A resume is only a resume when the task is not already running on
+          // this step: the state transition cannot tell IN_PROGRESS from
+          // IN_PROGRESS, so the execution history is the guard. PAUSED (or no
+          // history at all, for a task started outside assist) allows it; a
+          // STARTED/RESUMED for the same step means another request already
+          // resumed it.
+          if (row.status !== 'IN_PROGRESS') return;
+          const latest = await tx.task_execution_events.findFirst({
+            where: { task_id: id },
+            orderBy: { occurred_at: 'desc' },
+          });
+          const note = stepId ? `progress_step:${stepId}` : null;
+          if (latest && (latest.kind === 'STARTED' || latest.kind === 'RESUMED') && (latest.note ?? null) === note) {
+            throw AppError.conflict('This task is already running on this step; reload it and try again');
+          }
+        },
+        after: async () => {
+          if (!stepId) {
+            const last = await tx.task_progress_steps.findFirst({
+              where: { task_id: id },
+              orderBy: { step_number: 'desc' },
+            });
+            const created = await tx.task_progress_steps.create({
+              data: {
+                task_id: id,
+                step_number: (last?.step_number ?? 0) + 1,
+                title: resolved.action!.title,
+              },
+            });
+            stepId = created.id;
+          }
+          return stepId ? `progress_step:${stepId}` : null;
+        },
+      });
+      if (result.transitions.length === 0) {
+        // The guarded transition matched zero rows: another action moved the task.
+        throw AppError.conflict('The task was just started by another action; reload it and try again');
+      }
+      return { started_step_id: stepId, transitions: result.transitions };
+    }).catch((error) => {
+      // A unique violation here means a concurrent start created the same
+      // micro-start step (both transactions read the same last step number).
+      // Surface it as the same 409 the guarded transition produces instead of
+      // a raw Prisma 500.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw AppError.conflict('The task was just started by another action; reload it and try again');
+      }
+      throw error;
+    });
+
+    // `task.started` publishes only after the transaction committed, and only
+    // for a real start (a resume of an IN_PROGRESS task is not a new start).
+    this.publishTransitions(userId, transitions);
+    return { task: await this.get(userId, id), started_step_id };
   }
 }

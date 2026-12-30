@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { Prisma, type tasks } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
+import { transitionLifecycle } from '../tasks/task-lifecycle';
 import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './autonomy';
 import { detectDisruptions, freeWindows } from './disruption';
+import { averageEnergy, buildWeeklyNarrative, type WeeklyStats } from './weekly-summary';
 import { applyEstimate, estimateModel } from './estimates';
 import { activeMethod, shapePlan } from './methods';
 import { buildPatterns } from './patterns';
@@ -20,7 +22,7 @@ export const GenerateChangeSetSchema = z.object({
       delayed_entry_id: z.string().uuid().optional(),
       delay_minutes: z.number().int().positive().optional(),
       energy_level: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
-      days_ahead: z.number().int().min(1).max(14).optional(),
+      days_ahead: z.number().int().min(1).max(31).optional(),
     })
     .optional(),
 });
@@ -277,6 +279,12 @@ export class PlanningService {
             origin: 'planning_engine',
           },
         });
+        // An event whose block the planner moved must show the new slot, not
+        // the time it had before the change set was applied.
+        await tx.events.updateMany({
+          where: { calendar_entry_id: entry.id },
+          data: { start_at: new Date(to.start_at), end_at: new Date(to.end_at) },
+        });
         void updated;
       }
     });
@@ -375,6 +383,11 @@ export class PlanningService {
             new_state: item.from_state as Prisma.InputJsonValue,
             origin: 'automation',
           },
+        });
+        // Undo puts the block back; the linked event follows it back too.
+        await tx.events.updateMany({
+          where: { calendar_entry_id: entry.id },
+          data: { start_at: new Date(from.start_at), end_at: new Date(from.end_at) },
         });
       }
       await tx.change_sets.update({
@@ -782,6 +795,88 @@ export class PlanningService {
     };
   }
 
+  /**
+   * v0.38 (B) — seven-day summary: facts and a non-punitive narrative, no LLM.
+   * Window = the 7 local calendar days ending on `end` (default: today).
+   */
+  async weeklySummary(userId: string, end?: string) {
+    const user = await this.prisma.users.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const timeZone = user?.timezone || 'UTC';
+    const endKey = end ?? (await this.todayKey(userId));
+    if (!this.isDateKey(endKey)) throw AppError.validation('end must be a valid YYYY-MM-DD calendar date', { end });
+
+    const endDate = new Date(`${endKey}T00:00:00Z`);
+    const days: string[] = [];
+    for (let i = 6; i >= 0; i--) days.push(new Date(endDate.getTime() - i * 86_400_000).toISOString().slice(0, 10));
+    const fromKey = days[0];
+    const { start } = this.dayBounds(fromKey, timeZone);
+    const { end: endBound } = this.dayBounds(endKey, timeZone);
+
+    const localDate = (at: Date) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+
+    const [completedTasks, created, overdue, checkins, entries] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { user_id: userId, deleted_at: null, completed_at: { gte: start, lte: endBound } },
+        select: { completed_at: true },
+      }),
+      this.prisma.tasks.count({ where: { user_id: userId, deleted_at: null, created_at: { gte: start, lte: endBound } } }),
+      this.prisma.tasks.count({
+        where: {
+          user_id: userId,
+          deleted_at: null,
+          due_date: { lte: endBound },
+          status: { notIn: ['COMPLETED', 'CANCELED', 'ARCHIVED'] },
+        },
+      }),
+      this.prisma.daily_checkins.findMany({
+        where: {
+          user_id: userId,
+          local_date: { gte: new Date(`${fromKey}T00:00:00Z`), lte: new Date(`${endKey}T00:00:00Z`) },
+        },
+        select: { local_date: true, energy: true },
+      }),
+      this.prisma.calendar_entries.count({
+        where: { calendars: { user_id: userId }, deleted_at: null, start_at: { gte: start, lte: endBound } },
+      }),
+    ]);
+
+    const completedByDay = new Map<string, number>(days.map((day) => [day, 0]));
+    for (const task of completedTasks) {
+      if (!task.completed_at) continue;
+      const key = localDate(task.completed_at);
+      if (completedByDay.has(key)) completedByDay.set(key, (completedByDay.get(key) ?? 0) + 1);
+    }
+    const checkinsByDay = new Map<string, number>(days.map((day) => [day, 0]));
+    for (const checkin of checkins) {
+      const key = checkin.local_date.toISOString().slice(0, 10);
+      if (checkinsByDay.has(key)) checkinsByDay.set(key, (checkinsByDay.get(key) ?? 0) + 1);
+    }
+
+    let bestDay: { date: string; completed: number } | null = null;
+    for (const day of days) {
+      const count = completedByDay.get(day) ?? 0;
+      if (count > 0 && (!bestDay || count > bestDay.completed)) bestDay = { date: day, completed: count };
+    }
+
+    const stats: WeeklyStats = {
+      completed: completedTasks.length,
+      created,
+      overdue_open: overdue,
+      checkins: checkins.length,
+      avg_energy: averageEnergy(checkins.map((checkin) => checkin.energy)),
+      calendar_entries: entries,
+      best_day: bestDay,
+    };
+
+    return {
+      period: { from: fromKey, to: endKey, timezone: timeZone },
+      stats,
+      days: days.map((date) => ({ date, completed: completedByDay.get(date) ?? 0, checkins: checkinsByDay.get(date) ?? 0 })),
+      narrative: buildWeeklyNarrative(stats),
+    };
+  }
+
   async applyDailyReviewDecisions(userId: string, dto: DailyReviewDecisionsDto) {
     const results: Array<{ task_id: string; action: string; status: string; proposals?: unknown }> = [];
     for (const decision of dto.decisions) {
@@ -793,8 +888,12 @@ export class PlanningService {
         await this.prisma.tasks.update({ where: { id: task.id }, data: { due_date: new Date(base.getTime() + 24 * 3600 * 1000) } });
         results.push({ task_id: task.id, action: 'postpone', status: task.status });
       } else if (decision.action === 'drop') {
-        await this.prisma.tasks.update({ where: { id: task.id }, data: { status: 'CANCELED', completed_at: null } });
-        results.push({ task_id: task.id, action: 'drop', status: 'CANCELED' });
+        // Dropping is a lifecycle transition: CANCELED plus the ABANDONED
+        // execution event, in one transaction — the history must see the drop.
+        const { transitions } = await this.prisma.$transaction((tx) =>
+          transitionLifecycle(tx, userId, [task.id], 'CANCELED'),
+        );
+        results.push({ task_id: task.id, action: 'drop', status: transitions[0]?.to ?? task.status });
       } else if (decision.action === 'breakdown') {
         const proposal = await this.tasks.breakdown(userId, task.id, { mode: 'ai_suggested' });
         results.push({

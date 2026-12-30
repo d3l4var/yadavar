@@ -24,8 +24,13 @@ export async function registerAccount(
   };
 
   let response = await request.post(`${options.api}/auth/register`, { data: body });
-  if (response.status() === 429) {
-    await new Promise((resolve) => setTimeout(resolve, 61_000));
+  // Up to three attempts: the window is a minute wide, and a busy suite can
+  // still be inside the previous one. Wait for Retry-After when the API sends
+  // it, otherwise the full window.
+  for (let attempt = 0; response.status() === 429 && attempt < 2; attempt += 1) {
+    const header = Number(response.headers()['retry-after']);
+    const waitMs = Number.isFinite(header) && header > 0 ? Math.min(header, 65) * 1000 : 61_000;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
     response = await request.post(`${options.api}/auth/register`, { data: body });
   }
   expect(response.ok(), await response.text()).toBeTruthy();

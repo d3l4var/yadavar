@@ -12,7 +12,7 @@
 | **PLANNED** | تصمیم و معیار پذیرش نوشته شده، کدی نیست | شناسه + مشکل کاربر + معیار پذیرش در نقشهٔ راه |
 | **IMPLEMENTED** | کد در `main` هست | PR ادغام‌شده |
 | **VERIFIED** | شاهد اجراشدنی دارد | تست واحد/e2e/probe نام‌برده‌شده که روی `main` سبز است |
-| **RELEASED** | در یک نسخهٔ تگ‌خورده و مستقر است | تگ نسخه (فعلاً `v0.42.0`) شامل آن باشد |
+| **RELEASED** | در یک نسخهٔ تگ‌خورده و مستقر است | تگ نسخه (فعلاً `v0.43.0`) شامل آن باشد |
 
 قاعده: هر PR که رفتار قابلیتی را تغییر می‌دهد همان ردیف را به‌روز می‌کند؛ حالت‌ها با هم
 جمع نمی‌شوند (یک قابلیت می‌تواند IMPLEMENTED و VERIFIED باشد ولی RELEASED نباشد —
@@ -30,8 +30,8 @@
 | F-006 | تست هم‌زمانی/rollback روی PostgreSQL واقعی | از دست رفتن تغییر هم‌زمان | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | سه e2e بالا + `tasks-assist-atomicity.e2e-spec.ts` |
 | F-007..F-010 | G1: بازبینی مستقل، ICS واقعی، آسیب‌پذیری زنجیره، `CREATEDB` | بدهی امنیتی | جزئی — نقش‌ها ✔ (چهار نقش)، `npm audit --omit=dev` صفر ✔، probe-pentest ✔، ICS ✔، جدول‌های خاموش ✔؛ بازبینی مستقل و ICS واقعی Google/Apple باز | ✔ `check-db-roles.sh` ۱۳/۱۳، `probe-pentest`، `ics-conformance.spec.ts` | — | #179، #57 | بازبینی مستقل بیرونی + سازگاری ICS واقعی + نویسندهٔ `ai_provider_health` |
 | F-011 | استقلال تست‌های تاریخ از TZ ماشین | CI در TZ دیگر می‌شکند | IMPLEMENTED | ✔ (CI با `TZ=Asia/Hong_Kong`) | ✔ v0.42.0 | — | `agent/intent.spec.ts`، `agent/planner.spec.ts` |
-| F-012 | سینک مستندات/شمارنده‌ها + رجیستری وضعیت | عدد و سند از کد عقب می‌ماند | IMPLEMENTED | ✔ `check-docs-numbers`، `check-openapi-coverage`، `check-i18n-keys` | بعد از v0.42.0 | — | همین سند |
-| F-013 | پایداری Background Jobها و شاخص‌های عملیاتی | Job بی‌صدا می‌میرد؛ پشتیبان کهنه | IMPLEMENTED | ✔ | بعد از v0.42.0 | — | `scheduler.service.spec.ts`، `metrics.module.spec.ts`، `probe-scheduler.mjs` (۲۱/۲۱)، `probe-ops.mjs` (۱۰/۱۰) |
+| F-012 | سینک مستندات/شمارنده‌ها + رجیستری وضعیت | عدد و سند از کد عقب می‌ماند | IMPLEMENTED | ✔ `check-docs-numbers`، `check-openapi-coverage`، `check-i18n-keys` | ✔ v0.43.0 | — | همین سند |
+| F-013 | پایداری Background Jobها و شاخص‌های عملیاتی | Job بی‌صدا می‌میرد؛ پشتیبان کهنه | IMPLEMENTED | ✔ | ✔ v0.43.0 | — | `scheduler.service.spec.ts`، `metrics.module.spec.ts`، `probe-scheduler.mjs` (۲۱/۲۱)، `probe-ops.mjs` (۱۰/۱۰) |
 
 ## مرحلهٔ یک — هستهٔ تجربه
 
@@ -78,7 +78,7 @@
 | R-001, R-002 | موبایل، Push | یادآوری فقط در مرورگر | PLANNED | — | — | — | کلاینت وب فعلی |
 | R-003, R-004 | Google دوطرفه، Apple | تقویم من جای دیگری است | PLANNED | — | — | F-007 | تصمیم #123 W13 |
 | R-005, R-006 | همگام‌سازی آفلاین، تعارض | بدون اینترنت از کار می‌افتد | PLANNED | — | — | — | — |
-| R-007..R-009 | پشتیبان/بازیابی خودکار، اشتراک، پایش محصول | از دست رفتن داده؛ کوری عملیاتی | IMPLEMENTED (پشتیبان/پایش ✔، اشتراک باز) | ✔ | بعد از v0.42.0 | F-013 | `backup-db.sh`، `backup-drill.sh`، `probe-ops.mjs`، متریک‌های `/metrics` |
+| R-007..R-009 | پشتیبان/بازیابی خودکار، اشتراک، پایش محصول | از دست رفتن داده؛ کوری عملیاتی | IMPLEMENTED (پشتیبان/پایش ✔، اشتراک باز) | ✔ | ✔ v0.43.0 | F-013 | `backup-db.sh`، `backup-drill.sh`، `probe-ops.mjs`، متریک‌های `/metrics` |
 | R-010..R-012 | تست کاربری با بزرگسالان ADHD، نگهداشت، دسترس‌پذیری | محصول برای کاربر واقعی ساخته نشده | PLANNED | جزئی (`ui-audit.spec.ts` در fa/en/ar) | — | — | تست کاربری بیرونی |
 | R-013, R-014 | مستندات انتشار، واکنش به رخداد امنیتی | — | IMPLEMENTED (یادداشت انتشار ✔) | ✔ | ✔ v0.42.0 | — | `RELEASE_NOTES_0.42.0.md`، `CHANGELOG.md` |
 

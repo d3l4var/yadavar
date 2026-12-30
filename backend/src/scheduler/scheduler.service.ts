@@ -7,6 +7,7 @@ import { WebhooksService } from '../integrations/webhooks.service';
 import { ProactiveService } from '../notifications/proactive.service';
 import { PlanExecutionService } from '../agent/plans/plan-execution.service';
 import { FollowupService } from '../agent/activity/followup.service';
+import { MetricsService } from '../metrics/metrics.module';
 
 /**
  * A5 — the background tick.
@@ -31,6 +32,19 @@ import { FollowupService } from '../agent/activity/followup.service';
  */
 
 const LOCK_TTL_MS = 120_000;
+/** Last-run status per job is kept for a week so a missed night is still visible. */
+const LAST_RUN_TTL_SECONDS = 7 * 24 * 3600;
+
+const JOB_NAMES = ['retention', 'outbox', 'webhooks', 'proactive', 'scheduled', 'followups'] as const;
+export type SchedulerJobName = (typeof JOB_NAMES)[number];
+
+export interface SchedulerJobLastRun {
+  at: string;
+  ran: boolean;
+  duration_ms: number;
+  error?: string;
+  result?: unknown;
+}
 
 export interface SchedulerJobResult {
   ran: boolean;
@@ -40,7 +54,12 @@ export interface SchedulerJobResult {
 
 export interface SchedulerTickReport {
   ran_at: string;
-  jobs: Record<'retention' | 'outbox' | 'webhooks' | 'proactive' | 'scheduled' | 'followups', SchedulerJobResult>;
+  jobs: Record<SchedulerJobName, SchedulerJobResult>;
+}
+
+export interface SchedulerStatusReport {
+  checked_at: string;
+  jobs: Record<SchedulerJobName, { last: SchedulerJobLastRun | null; locked: boolean }>;
 }
 
 @Injectable()
@@ -55,6 +74,7 @@ export class SchedulerService {
     private readonly proactive: ProactiveService,
     private readonly execution: PlanExecutionService,
     private readonly followups: FollowupService,
+    private readonly metrics: MetricsService,
   ) {}
 
   async tick(): Promise<SchedulerTickReport> {
@@ -71,10 +91,45 @@ export class SchedulerService {
     };
   }
 
+  /**
+   * What the last tick did, per job, plus whether a lock is still held.
+   *
+   * The journal line is for a human reading logs; this is for monitoring: a job
+   * that has not succeeded for hours, or one whose lock is still held (a run
+   * that died mid-sweep — the lock expires after LOCK_TTL_MS and the next tick
+   * retries) is visible without grepping.
+   */
+  async status(): Promise<SchedulerStatusReport> {
+    const jobs = {} as SchedulerStatusReport['jobs'];
+    for (const name of JOB_NAMES) {
+      jobs[name] = { last: await this.lastRun(name), locked: await this.isLocked(`scheduler:tick:${name}`) };
+    }
+    return { checked_at: new Date().toISOString(), jobs };
+  }
+
+  private async lastRun(name: SchedulerJobName): Promise<SchedulerJobLastRun | null> {
+    try {
+      const raw = await this.redis.client.get(`scheduler:last:${name}`);
+      return raw ? (JSON.parse(raw) as SchedulerJobLastRun) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Persist the last run (best effort: a Redis hiccup must not fail the job). */
+  private async rememberLastRun(name: SchedulerJobName, entry: SchedulerJobLastRun): Promise<void> {
+    try {
+      await this.redis.client.set(`scheduler:last:${name}`, JSON.stringify(entry), 'EX', LAST_RUN_TTL_SECONDS);
+    } catch (error) {
+      this.logger.warn(`scheduler last-run write failed for ${name}: ${(error as Error).message}`);
+    }
+  }
+
   /** Run one job under its own Redis lock; never throws into the caller. */
-  private async runLocked(name: string, job: () => Promise<unknown>): Promise<SchedulerJobResult> {
+  private async runLocked(name: SchedulerJobName, job: () => Promise<unknown>): Promise<SchedulerJobResult> {
     const key = `scheduler:tick:${name}`;
     const token = randomUUID();
+    const started = Date.now();
     let acquired: string | null = null;
     try {
       acquired = await this.redis.client.set(key, token, 'PX', LOCK_TTL_MS, 'NX');
@@ -84,12 +139,30 @@ export class SchedulerService {
       this.logger.warn(`scheduler lock unavailable for ${name}: ${(error as Error).message}`);
     }
     if (acquired === null && (await this.isLocked(key))) {
+      // Another tick (or a run that died mid-sweep and still holds the lock)
+      // owns this job; it will be retried once the lock expires.
+      this.metrics.schedulerJobRuns.inc({ job: name, outcome: 'skipped' });
       return { ran: false };
     }
     try {
-      return { ran: true, result: await job() };
+      const result = await job();
+      const duration = Date.now() - started;
+      this.metrics.schedulerJobRuns.inc({ job: name, outcome: 'ran' });
+      this.metrics.schedulerJobDuration.observe({ job: name }, duration / 1000);
+      this.metrics.schedulerLastSuccess.set({ job: name }, Math.floor(Date.now() / 1000));
+      await this.rememberLastRun(name, { at: new Date().toISOString(), ran: true, duration_ms: duration, result });
+      return { ran: true, result };
     } catch (error) {
+      const duration = Date.now() - started;
+      this.metrics.schedulerJobRuns.inc({ job: name, outcome: 'failed' });
+      this.metrics.schedulerJobDuration.observe({ job: name }, duration / 1000);
       this.logger.warn(`scheduler job ${name} failed: ${(error as Error).message}`);
+      await this.rememberLastRun(name, {
+        at: new Date().toISOString(),
+        ran: true,
+        duration_ms: duration,
+        error: (error as Error).message,
+      });
       return { ran: true, error: (error as Error).message };
     } finally {
       await this.release(key, token);

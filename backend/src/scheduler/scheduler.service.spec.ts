@@ -29,6 +29,11 @@ describe('SchedulerService (A5 background tick)', () => {
         return 0;
       }),
     };
+    const metrics = {
+      schedulerJobRuns: { inc: jest.fn() },
+      schedulerJobDuration: { observe: jest.fn() },
+      schedulerLastSuccess: { set: jest.fn() },
+    };
     const service = new SchedulerService(
       { client } as never,
       jobs.retention as never,
@@ -37,8 +42,9 @@ describe('SchedulerService (A5 background tick)', () => {
       jobs.proactive as never,
       jobs.execution as never,
       jobs.followups as never,
+      metrics as never,
     );
-    return { service, jobs, client, store };
+    return { service, jobs, client, store, metrics };
   };
 
   it('runs all four jobs once and reports their counts', async () => {
@@ -83,6 +89,52 @@ describe('SchedulerService (A5 background tick)', () => {
     await service.tick();
 
     expect([...store.keys()].filter((key) => key.startsWith('scheduler:tick:'))).toEqual([]);
+  });
+
+  it('records a metric per outcome and marks the last success only when the job succeeded', async () => {
+    const { service, jobs, metrics } = makeService();
+    jobs.retention.sweep.mockRejectedValue(new Error('db down'));
+
+    await service.tick();
+
+    const outcomes = Object.fromEntries(
+      (metrics.schedulerJobRuns.inc.mock.calls as Array<[{ job: string; outcome: string }]>).map(([labels]) => [labels.job, labels.outcome]),
+    );
+    expect(outcomes.retention).toBe('failed');
+    expect(outcomes.outbox).toBe('ran');
+    expect(metrics.schedulerLastSuccess.set).toHaveBeenCalledWith({ job: 'outbox' }, expect.any(Number));
+    expect(metrics.schedulerLastSuccess.set).not.toHaveBeenCalledWith({ job: 'retention' }, expect.anything());
+    expect(metrics.schedulerJobDuration.observe).toHaveBeenCalledTimes(6);
+  });
+
+  it('records a skipped outcome when the lock is held by another tick', async () => {
+    const store = new Map([['scheduler:tick:webhooks', 'someone-else']]);
+    const { service, metrics } = makeService(store);
+
+    await service.tick();
+
+    expect(metrics.schedulerJobRuns.inc).toHaveBeenCalledWith({ job: 'webhooks', outcome: 'skipped' });
+  });
+
+  it('remembers the last run per job and reports it with the lock state', async () => {
+    const { service, jobs, store } = makeService();
+    jobs.retention.sweep.mockRejectedValue(new Error('db down'));
+
+    await service.tick();
+    store.set('scheduler:tick:webhooks', 'a-run-that-died-mid-sweep');
+    const status = await service.status();
+
+    expect(status.jobs.retention.last).toMatchObject({ ran: true, error: 'db down' });
+    expect(status.jobs.retention.last?.duration_ms).toBeGreaterThanOrEqual(0);
+    expect(status.jobs.outbox.last).toMatchObject({ ran: true, result: { sent: 0, failed: 0 } });
+    expect(status.jobs.webhooks.locked).toBe(true);
+    expect(status.jobs.retention.locked).toBe(false);
+  });
+
+  it('reports a job with no recorded run as null instead of inventing one', async () => {
+    const { service } = makeService();
+    const status = await service.status();
+    expect(status.jobs.retention).toEqual({ last: null, locked: false });
   });
 
   it('runs the job even when Redis refuses the lock', async () => {

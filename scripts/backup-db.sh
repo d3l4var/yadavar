@@ -22,7 +22,7 @@ on_error() {
 }
 trap on_error ERR
 
-incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; pg_dump -h 127.0.0.1 -U \$PGUSER -d yadavar --no-owner --clean --if-exists | gzip -9 > /tmp/${FILE}"
+incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh backup; pg_dump -h 127.0.0.1 -U \$PGUSER -d yadavar --no-owner --clean --if-exists | gzip -9 > /tmp/${FILE}"
 incus file pull "$C/tmp/${FILE}" "$DEST/${FILE}" >/dev/null
 incus exec "$C" -- rm -f "/tmp/${FILE}"
 # Checksum on the host, where the file lives.

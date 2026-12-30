@@ -104,10 +104,10 @@ PostgreSQL/Redis واقعی، ۱۸۳ Playwright، smoke با ۱۰۸ بررسی �
 |---|---|---|---|
 | OAuth 2.0 (Authorization Code) | `oauth_clients`، `oauth_tokens` | `probe-live-integrations` ۱۵/۱۵ | آماده؛ نیازمند ثبت اپ توسط کاربر |
 | وب‌هوک خروجی | `webhook_subscriptions`، `webhook_deliveries` | e2e وب‌هوک + SSRF guard | آماده؛ نیازمند اشتراک |
-| Discovery (منابع بیرونی) | `discovery_ingestion_logs` | ۱۲ منبع تعریف‌شده، `probe-p31` | آماده؛ نیازمند تنظیم منابع |
+| Discovery (منابع بیرونی) | — (جدول `discovery_ingestion_logs` در `0030_drop_dormant_tables` حذف شد) | ۱۸ منبع تعریف‌شده، `probe-p31` | منابع فعال؛ لاگ ingestion نویسنده ندارد و حذف شد |
 | پروژه‌ها و وابستگی‌ها | `projects`، `task_dependencies` | مدل و API | آماده؛ استفادهٔ محصولی ندارد |
-| زمان‌بندی و تکرار | `schedules`، `recurring_task_instances` | `recurrence_patterns` ۱۱۲ ردیف فعال | تکرار فعال است؛ `schedules` بلااستفاده |
-| سلامت provider | `ai_provider_health` | `probe-llm-health` | آماده؛ جدولش هنوز نوشته نمی‌شود |
+| زمان‌بندی و تکرار | — (`schedules` و `recurring_task_instances` در `0030_drop_dormant_tables` حذف شدند) | `recurrence_patterns` فعال | تکرار فعال است؛ دو جدول بلااستفاده حذف شدند |
+| سلامت provider | `ai_provider_health` | `probe-llm-health` | جدولش خوانده می‌شود (`resolver-v2`) ولی نویسنده ندارد — گاف ثبت‌شده |
 
 ## معماری و فناوری
 

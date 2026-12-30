@@ -28,7 +28,7 @@
 | F-004 | تراکنش‌های Task Start/Assist | تغییر وضعیت بدون رویداد | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `tasks-lifecycle.e2e-spec.ts`، `tasks-start-paths.e2e-spec.ts` |
 | F-005 | اتمیک‌سازی Schedule/Unschedule | وظیفهٔ زمان‌بندی‌شده بدون بلوک | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `task-schedule-atomicity.e2e-spec.ts`، `audit-schedule-links.mjs` |
 | F-006 | تست هم‌زمانی/rollback روی PostgreSQL واقعی | از دست رفتن تغییر هم‌زمان | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | سه e2e بالا + `tasks-assist-atomicity.e2e-spec.ts` |
-| F-007..F-010 | G1: بازبینی مستقل، ICS واقعی، آسیب‌پذیری زنجیره، `CREATEDB` | بدهی امنیتی | جزئی (ICS ✔) | جزئی (`ics-conformance.spec.ts`) | — | #179، #57 | بازبینی مستقل بیرونی |
+| F-007..F-010 | G1: بازبینی مستقل، ICS واقعی، آسیب‌پذیری زنجیره، `CREATEDB` | بدهی امنیتی | جزئی — نقش‌ها ✔ (چهار نقش)، `npm audit --omit=dev` صفر ✔، probe-pentest ✔، ICS ✔، جدول‌های خاموش ✔؛ بازبینی مستقل و ICS واقعی Google/Apple باز | ✔ `check-db-roles.sh` ۱۳/۱۳، `probe-pentest`، `ics-conformance.spec.ts` | — | #179، #57 | بازبینی مستقل بیرونی + سازگاری ICS واقعی + نویسندهٔ `ai_provider_health` |
 | F-011 | استقلال تست‌های تاریخ از TZ ماشین | CI در TZ دیگر می‌شکند | IMPLEMENTED | ✔ (CI با `TZ=Asia/Hong_Kong`) | ✔ v0.42.0 | — | `agent/intent.spec.ts`، `agent/planner.spec.ts` |
 | F-012 | سینک مستندات/شمارنده‌ها + رجیستری وضعیت | عدد و سند از کد عقب می‌ماند | IMPLEMENTED | ✔ `check-docs-numbers`، `check-openapi-coverage`، `check-i18n-keys` | بعد از v0.42.0 | — | همین سند |
 | F-013 | پایداری Background Jobها و شاخص‌های عملیاتی | Job بی‌صدا می‌میرد؛ پشتیبان کهنه | IMPLEMENTED | ✔ | بعد از v0.42.0 | — | `scheduler.service.spec.ts`، `metrics.module.spec.ts`، `probe-scheduler.mjs` (۲۱/۲۱)، `probe-ops.mjs` (۱۰/۱۰) |

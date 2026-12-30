@@ -79,6 +79,8 @@ export interface Label {
   description: string | null;
   workflow_enabled: boolean;
   is_custom_family?: boolean;
+  /** Present only for labels instantiated from a structured profile template. */
+  template_key?: 'learning' | 'healthcare' | 'exercise' | 'food' | null;
   created_at?: string;
   /** How many entities carry the label — counted by GET /labels. */
   usage_count?: number;
@@ -414,18 +416,27 @@ export interface CaptureResponse {
   entity: Task | Note;
 }
 
+export interface AssistAction {
+  kind: 'progress_step' | 'micro_start';
+  source: 'existing_step' | 'suggested_micro_start';
+  progress_step_id: string | null;
+  title: string;
+  estimated_minutes: number;
+  requires_confirmation: boolean;
+}
+
 export interface StartAssist {
   task_id: string;
-  first_step: string;
-  smaller_version: string;
-  estimated_first_step_minutes: number;
+  state: 'ready' | 'all_complete';
+  action: AssistAction | null;
 }
 
 export interface ContinueAssist {
   task_id: string;
+  state: 'ready' | 'all_complete';
   last_completed_step: string | null;
-  next_step: string;
-  estimated_remaining_minutes: number;
+  next_action: AssistAction | null;
+  estimated_remaining_minutes: number | null;
 }
 
 export interface BreakdownProposal {

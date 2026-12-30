@@ -15,7 +15,11 @@ cd "$(dirname "$0")/.."
 MIGRATIONS_DIR="${MIGRATIONS_DIR:-backend/prisma/migrations}"
 
 PSQL=(psql -v ON_ERROR_STOP=1 -q)
-if [ -n "${DATABASE_URL:-}" ]; then
+if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+  # DDL runs as the migration role (it owns the schema); the runtime role is
+  # DML-only since #179 item 4.
+  PSQL+=(--dbname "${MIGRATION_DATABASE_URL%%\?*}")
+elif [ -n "${DATABASE_URL:-}" ]; then
   # Prisma appends ?schema=public, which libpq rejects.
   PSQL+=(--dbname "${DATABASE_URL%%\?*}")
 else
@@ -42,7 +46,10 @@ if [ "$has_ledger" = "t" ]; then
   applied=$("${PSQL[@]}" -tAc 'SELECT count(*) FROM schema_migrations')
   if [ "$applied" = "0" ] && [ "$tables" -gt 0 ]; then
     echo "==> existing schema detected — recording 0001_init as applied"
-    "${PSQL[@]}" -c "INSERT INTO schema_migrations (version, name) VALUES ('0001_init','0001_init')
+    # Record the checksum too: a ledger row without one cannot be compared with
+    # the file later (the live DB had 0001_init with checksum NULL).
+    checksum=$(sha256sum "${MIGRATIONS_DIR}/0001_init/migration.sql" | cut -c1-64)
+    "${PSQL[@]}" -c "INSERT INTO schema_migrations (version, name, checksum) VALUES ('0001_init','0001_init','${checksum}')
       ON CONFLICT (version) DO NOTHING"
   fi
 fi
@@ -56,7 +63,20 @@ for dir in $(ls -1d "$MIGRATIONS_DIR"/*/ | sort); do
   # Re-check each time: 0001 creates the ledger, so the first iteration on an
   # empty database starts before it exists.
   if [ "$("${PSQL[@]}" -tAc "SELECT to_regclass('public.schema_migrations') IS NOT NULL")" = "t" ]; then
-    if [ "$("${PSQL[@]}" -tAc "SELECT 1 FROM schema_migrations WHERE version='$name'")" = "1" ]; then
+    state=$("${PSQL[@]}" -tAc "SELECT count(*) || '|' || coalesce(max(checksum),'') FROM schema_migrations WHERE version='$name'")
+    if [ "${state%%|*}" = "1" ]; then
+      recorded="${state#*|}"
+      actual=$(sha256sum "$file" | cut -c1-64)
+      if [ -z "$recorded" ]; then
+        # Ledger rows recorded before checksums existed (0001_init on an
+        # existing schema): backfill so the row can be compared from now on.
+        "${PSQL[@]}" -c "UPDATE schema_migrations SET checksum='${actual}' WHERE version='$name'" >/dev/null
+        echo "==> backfilled checksum for $name"
+      elif [ "$recorded" != "$actual" ]; then
+        echo "ERROR: migration $name changed after it was applied (ledger $recorded, file $actual)" >&2
+        echo "       migration files are immutable; add a new migration instead" >&2
+        exit 1
+      fi
       continue
     fi
   fi

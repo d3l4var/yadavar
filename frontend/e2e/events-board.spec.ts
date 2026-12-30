@@ -280,6 +280,293 @@ test.describe('events board', () => {
     await request.delete(`${API}/events/${id}`, { headers: auth(session) });
   });
 
+  test('preparation and follow-up templates can be enabled, added by name and disabled', async ({ page, request }) => {
+    const start = new Date(Date.now() + 6 * 86_400_000);
+    const end = new Date(start.getTime() + 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد قالب ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    const templates = page.getByTestId('event-templates');
+    await expect(templates).toBeVisible({ timeout: 20_000 });
+
+    // One click enables a suggested template; a custom name goes through the input.
+    await page.getByTestId('prep-suggest-CHECKLIST').click();
+    await expect(page.getByTestId('prep-enabled-CHECKLIST')).toContainText('چک‌لیست', { timeout: 10_000 });
+    await page.getByTestId('prep-input').fill('budget');
+    await page.getByTestId('prep-add').click();
+    await expect(page.getByTestId('prep-enabled-BUDGET')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('followup-suggest-THANK_YOU').click();
+    await expect(page.getByTestId('followup-enabled-THANK_YOU')).toContainText('تشکر', { timeout: 10_000 });
+
+    let listed = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    let data = (await listed.json()).data as {
+      event_preparations?: Array<{ template_type: string; is_enabled: boolean }>;
+      event_followups?: Array<{ template_type: string; is_enabled: boolean }>;
+    };
+    expect(data.event_preparations?.map((item) => item.template_type).sort()).toEqual(['BUDGET', 'CHECKLIST']);
+    expect(data.event_preparations?.every((item) => item.is_enabled)).toBe(true);
+    expect(data.event_followups?.some((item) => item.template_type === 'THANK_YOU' && item.is_enabled)).toBe(true);
+
+    // Disabling keeps the row but flips is_enabled; the chip turns into a dashed "+".
+    await page.getByTestId('prep-toggle-CHECKLIST').click();
+    await expect(page.getByTestId('prep-enabled-CHECKLIST')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByTestId('prep-toggle-CHECKLIST')).toContainText('چک‌لیست');
+    listed = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    data = (await listed.json()).data as { event_preparations?: Array<{ template_type: string; is_enabled: boolean }> };
+    expect(data.event_preparations?.find((item) => item.template_type === 'CHECKLIST')?.is_enabled).toBe(false);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
+  test('cancelling an event releases its calendar block and refuses rescheduling', async ({ page, request }) => {
+    const start = new Date(Date.now() + 7 * 86_400_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد لغو ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+    const attached = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(attached.ok(), await attached.text()).toBeTruthy();
+    const entryId = (await attached.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('event-cancel').click();
+
+    // The drawer turns read-only for the event, and the slot is handed back.
+    await expect(page.getByTestId('event-cancel')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId('event-confirm')).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+        return (await fetched.json()).data.calendar_entry_id;
+      })
+      .toBeNull();
+
+    const gone = await request.get(`${API}/calendar/entries/${entryId}`, { headers: auth(session) });
+    expect(gone.status()).toBe(404);
+    const again = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(again.status()).toBe(400);
+
+    // Back on the board the event stays visible, struck through.
+    await page.goto('/events');
+    const card = page.getByTestId(`event-card-${id}`);
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.line-through')).toBeVisible();
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
+  test('editing the mirrored block from the calendar updates the event', async ({ page, request }) => {
+    const start = new Date(Date.now() + 2 * 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد آینه ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+        location: 'اتاق الف',
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+    const attached = await request.post(`${API}/events/${id}/add-to-calendar`, { headers: auth(session), data: {} });
+    expect(attached.ok(), await attached.text()).toBeTruthy();
+    const entryId = (await attached.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/calendar');
+    await page.getByTestId(`cal-entry-${entryId}`).first().click();
+    await expect(page.getByTestId('entry-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('entry-edit').click();
+    await page.getByTestId('entry-all-day').check();
+    const location = page.getByRole('textbox', { name: /^مکان/ });
+    await location.fill('اتاق بلوک');
+    await page.getByTestId('entry-save').click();
+    await expect(page.getByText('تغییرات ذخیره شد.').first()).toBeVisible({ timeout: 15_000 });
+
+    const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+    const event = (await fetched.json()).data as { location: string | null; all_day: boolean };
+    expect(event.location).toBe('اتاق بلوک');
+    expect(event.all_day).toBe(true);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
+  test('the drawer adds an event to the calendar and a timeless event offers no add action', async ({
+    page,
+    request,
+  }) => {
+    const start = new Date(Date.now() + 8 * 86_400_000);
+    const scheduled = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد افزودن ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      },
+    });
+    expect(scheduled.ok(), await scheduled.text()).toBeTruthy();
+    const scheduledId = (await scheduled.json()).data.id as string;
+
+    // A timed event gets a block at creation. Delete that block from the calendar
+    // side, then edit the event: the edit drops the dead link, which is exactly
+    // the state where "add to calendar" has to come back.
+    const firstEntry = (await scheduled.json()).data.calendar_entry_id as string | null;
+    expect(firstEntry).toBeTruthy();
+    const removed = await request.delete(`${API}/calendar/entries/${firstEntry}`, { headers: auth(session) });
+    expect(removed.ok(), await removed.text()).toBeTruthy();
+    const edited = await request.patch(`${API}/events/${scheduledId}`, {
+      headers: auth(session),
+      data: { title: `رویداد افزودن ${stamp} (باز)` },
+    });
+    expect(edited.ok(), await edited.text()).toBeTruthy();
+    expect((await edited.json()).data.calendar_entry_id).toBeNull();
+
+    // A timeless event (the API refuses a single end) has no block and no action.
+    const timeless = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد بی‌زمان ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+      },
+    });
+    expect(timeless.ok(), await timeless.text()).toBeTruthy();
+    const timelessId = (await timeless.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    await expect(page.getByTestId(`event-calendar-${timelessId}`)).toHaveCount(0, { timeout: 20_000 });
+    await page.getByTestId(`event-open-${timelessId}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('event-add-calendar')).toHaveCount(0);
+
+    // A fresh visit closes the drawer reliably before opening the scheduled event.
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${scheduledId}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    // The board row offers it again now that the link is gone.
+    await expect(page.getByTestId(`event-calendar-${scheduledId}`)).toBeVisible();
+    const addButton = page.getByTestId('event-add-calendar');
+    await addButton.click();
+    await expect(page.getByText('به تقویم اضافه شد.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('event-add-calendar')).toHaveCount(0, { timeout: 10_000 });
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/events/${scheduledId}`, { headers: auth(session) });
+        return ((await fetched.json()).data as { calendar_entry_id: string | null }).calendar_entry_id;
+      })
+      .not.toBeNull();
+
+    await request.delete(`${API}/events/${scheduledId}`, { headers: auth(session) });
+    await request.delete(`${API}/events/${timelessId}`, { headers: auth(session) });
+  });
+
+  test('an undated event still reaches the board through its own window', async ({ page, request }) => {
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد بی‌تاریخ ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    await signIn(page);
+    await page.goto('/events');
+    const card = page.getByTestId(`event-card-${id}`);
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('event-group-later')).toContainText(`رویداد بی‌تاریخ ${stamp}`);
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
+  test('an event can be made timeless from the edit modal and its calendar block is released', async ({ page, request }) => {
+    const start = new Date(Date.now() + 6 * 86_400_000 + 3_600_000);
+    const created = await request.post(`${API}/events`, {
+      headers: auth(session),
+      data: {
+        title: `رویداد بی‌زمان ${stamp}`,
+        event_type: 'MEETING',
+        origin: 'PERSONAL',
+        commitment_status: 'TENTATIVE',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const createdData = (await created.json()).data as { id: string; calendar_entry_id: string | null };
+    const id = createdData.id;
+    const entryId = createdData.calendar_entry_id;
+    expect(entryId).toBeTruthy();
+
+    await signIn(page);
+    await page.goto('/events');
+    await page.getByTestId(`event-open-${id}`).click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('event-edit-page').click();
+
+    // Empty both datetime-local inputs: the event becomes timeless.
+    const timeInputs = page.locator('input[type="datetime-local"]');
+    await expect(timeInputs).toHaveCount(2);
+    await timeInputs.nth(0).fill('');
+    await timeInputs.nth(1).fill('');
+    await page.getByTestId('event-save').click();
+    await expect(page.getByText('رویداد ویرایش شد.')).toBeVisible({ timeout: 15_000 });
+
+    await expect
+      .poll(async () => {
+        const fetched = await request.get(`${API}/events/${id}`, { headers: auth(session) });
+        const data = (await fetched.json()).data as { start_at: string | null; end_at: string | null; calendar_entry_id: string | null };
+        return [data.start_at, data.end_at, data.calendar_entry_id].join('|');
+      })
+      .toBe('||');
+
+    const gone = await request.get(`${API}/calendar/entries/${entryId as string}`, { headers: auth(session) });
+    expect(gone.status()).toBe(404);
+
+    // The drawer now shows no time and no add-to-calendar action.
+    await page.goto('/events');
+    await expect(page.getByTestId(`event-card-${id}`)).toBeVisible({ timeout: 20_000 });
+
+    await request.delete(`${API}/events/${id}`, { headers: auth(session) });
+  });
+
   test.afterAll(async ({ request }) => {
     for (const id of Object.values(ids)) {
       await request.delete(`${API}/events/${id}`, { headers: auth(session) });

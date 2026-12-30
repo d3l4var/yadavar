@@ -22,6 +22,12 @@ export const fmtDate = (iso?: string | null): string =>
 export const fmtDateTime = (iso?: string | null): string =>
   iso ? `${fmtDate(iso)}${currentLang() === 'en' ? ', ' : '، '}${fmtTime(iso)}` : '—';
 
+/** Calendar/API day key in the browser's local timezone (never UTC ISO date). */
+export const localDateKey = (date: Date): string => {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
 export const fmtWeekday = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { weekday: 'long' }).format(date);
 
 export const fmtDayNumber = (date: Date): string => new Intl.DateTimeFormat(intlLocale(), { day: 'numeric' }).format(date);

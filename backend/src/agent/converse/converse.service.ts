@@ -198,7 +198,7 @@ export class ConverseService {
   private async decide(
     user: { userId: string; scopes: string[] },
     request: ConverseRequest,
-    startedAt: number,
+    _startedAt: number,
   ) {
     const kinds = this.toolKinds(user.scopes);
     const catalogue: CatalogueTool[] = [...kinds.entries()].map(([name, kind]) => {

@@ -21,8 +21,15 @@ describe('RuleBasedPlanner.plan', () => {
     expect(plan.intent).toBe('TODAY');
     expect(plan.calls.map((call) => call.tool)).toEqual(['calendar.entries', 'tasks.list']);
     // The window is one day, and it is the caller's day — not a hardcoded range.
+    // Compared in the local calendar: the planner resolves the caller's local
+    // midnight, so the UTC hour of that instant depends on the machine's zone.
     const window = plan.calls[0].input as { start_date: string; end_date: string };
-    expect(new Date(window.start_date).getUTCHours()).toBeLessThanOrEqual(9);
+    const localDay = (instant: string) => {
+      const d = new Date(instant);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+    expect(localDay(window.start_date)).toBe(localDay(NOW.toISOString()));
     expect(new Date(window.end_date).getTime() - new Date(window.start_date).getTime()).toBeGreaterThanOrEqual(23 * 3600 * 1000);
   });
 

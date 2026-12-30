@@ -140,6 +140,8 @@ const DYNAMIC_PREFIXES = [
   'family.',
   'feedbackReasons.',
   'insight.days.',
+  'labels.profileFields.',
+  'labels.profileOptions.',
   'method.hint.',
   'method.type.',
   'nextAction.confidenceLevels.',
@@ -162,6 +164,7 @@ const DYNAMIC_PREFIXES = [
   'timeOfDay.',
   'trigger.',
   'weather.',
+  'weekly.energyLevel.',
 ];
 
 const walkFrontend = (dir, out = []) => {

@@ -10,6 +10,17 @@
 set -euo pipefail
 C="${CONTAINER:-yadavar}"
 DEST="${1:-$HOME/backups/yadavar}"
+
+# The drill's outcome is what turns "a backup exists" into "a backup restores"
+# (#182): record it in Redis for /metrics, and record a failure on any exit path
+# that is not the success line at the bottom.
+record_drill() {
+  incus exec "$C" -- redis-cli SET backup:last_drill "{\"at\":\"$(date -u +%FT%TZ)\",\"ok\":$1}" EX 2592000 >/dev/null 2>&1 || true
+}
+on_error() {
+  record_drill false
+}
+trap on_error ERR
 SCRATCH_DB="${SCRATCH_DB:-yadavar_restore_check}"
 TABLES="users tasks notes calendar_entries planning_profiles change_sets note_ai_analysis ranking_snapshots"
 
@@ -26,8 +37,8 @@ echo "==> restoring into $SCRATCH_DB"
 bash "$(dirname "$0")/restore-db.sh" "$DUMP"
 
 echo "==> comparing row counts (live vs restored)"
-live_counts="$(incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; for t in $TABLES; do printf '%s %s\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U yadavar -d yadavar -tAc \"select count(*) from \$t\")\"; done")"
-restored_counts="$(incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; for t in $TABLES; do printf '%s %s\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U yadavar -d $SCRATCH_DB -tAc \"select count(*) from \$t\")\"; done")"
+live_counts="$(incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; for t in $TABLES; do printf '%s %s\\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U \$PGUSER -d yadavar -tAc \"select count(*) from \$t\")\"; done")"
+restored_counts="$(incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh app; for t in $TABLES; do printf '%s %s\\n' \"\$t\" \"\$(psql -h 127.0.0.1 -U \$PGUSER -d $SCRATCH_DB -tAc \"select count(*) from \$t\")\"; done")"
 
 fail=0
 while read -r table live; do
@@ -46,10 +57,12 @@ while read -r table live; do
 done <<< "$live_counts"
 
 echo "==> dropping $SCRATCH_DB"
-incus exec "$C" -- bash -lc "export PGPASSWORD=yadavar_dev_pw; psql -h 127.0.0.1 -U yadavar -d postgres -c 'DROP DATABASE IF EXISTS $SCRATCH_DB' >/dev/null"
+incus exec "$C" -- bash -lc ". /srv/yadavar/scripts/db-creds.sh ops; psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'DROP DATABASE IF EXISTS $SCRATCH_DB' >/dev/null"
 
 if [ "$fail" -ne 0 ]; then
+  record_drill false
   echo "DRILL FAILED" >&2
   exit 1
 fi
+record_drill true
 echo "DRILL OK — $DUMP restores into $SCRATCH_DB"

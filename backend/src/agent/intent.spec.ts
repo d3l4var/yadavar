@@ -11,6 +11,20 @@ import { normalizeFa, matchScore, MATCH_THRESHOLD } from './agent-ask.service';
 
 const NOW = new Date('2026-12-13T09:00:00.000Z'); // a Sunday
 
+/**
+ * The date part of an instant in the *local* calendar — the same calendar the
+ * module resolves days in. Asserting on `toISOString()` pinned these tests to a
+ * UTC machine: on a host in another zone the same local midnight is a different
+ * instant, so the suite went red for a reason that had nothing to do with the
+ * code (#180). A date answer is a local date, so that is what is compared.
+ */
+const localDay = (iso: string | null) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 describe('classifyIntent — actions', () => {
   it('reads a reschedule as UPDATE with the record and the date', () => {
     const result = classifyIntent('کار گزارش رو به پنجشنبه ببر', NOW);
@@ -76,23 +90,23 @@ describe('classifyIntent — actions', () => {
 
 describe('extractDate — only what it can resolve exactly', () => {
   it('resolves the relative days', () => {
-    expect(extractDate('فردا', NOW)).toBe(new Date('2026-12-14T00:00:00.000Z').toISOString());
-    expect(extractDate('پس‌فردا', NOW)).toBe(new Date('2026-12-15T00:00:00.000Z').toISOString());
-    expect(extractDate('امروز', NOW)).toBe(new Date('2026-12-13T00:00:00.000Z').toISOString());
+    expect(localDay(extractDate('فردا', NOW))).toBe('2026-12-14');
+    expect(localDay(extractDate('پس‌فردا', NOW))).toBe('2026-12-15');
+    expect(localDay(extractDate('امروز', NOW))).toBe('2026-12-13');
   });
 
   it('resolves "N days from now"', () => {
-    expect(extractDate('3 روز دیگر', NOW)).toBe(new Date('2026-12-16T00:00:00.000Z').toISOString());
+    expect(localDay(extractDate('3 روز دیگر', NOW))).toBe('2026-12-16');
   });
 
   it('resolves an ISO date as given', () => {
-    expect(extractDate('2026-12-20', NOW)).toBe(new Date('2026-12-20T00:00:00.000Z').toISOString());
+    expect(localDay(extractDate('2026-12-20', NOW))).toBe('2026-12-20');
   });
 
   it('resolves a weekday to the next occurrence, never today', () => {
     // NOW is a Sunday; "یکشنبه" must mean next Sunday, not today.
-    expect(nextWeekday(NOW, 0).toISOString()).toBe(new Date('2026-12-20T00:00:00.000Z').toISOString());
-    expect(nextWeekday(NOW, 4).toISOString()).toBe(new Date('2026-12-17T00:00:00.000Z').toISOString());
+    expect(localDay(nextWeekday(NOW, 0).toISOString())).toBe('2026-12-20');
+    expect(localDay(nextWeekday(NOW, 4).toISOString())).toBe('2026-12-17');
   });
 
   it('returns null rather than guessing at a Persian calendar date', () => {

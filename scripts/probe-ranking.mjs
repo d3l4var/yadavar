@@ -81,7 +81,10 @@ async function main() {
   const blocked = await createTask(a.token, { title: 'probe blocked' });
   await call('PATCH', `/tasks/${blocked.id}`, { status: 'BLOCKED' }, a.token);
   const done = await createTask(a.token, { title: 'probe done' });
-  await call('PATCH', `/tasks/${done.id}`, { status: 'COMPLETED' }, a.token);
+  // Completing goes through the lifecycle route: PATCH refuses COMPLETED (a
+  // field edit must not finish a task — see task-lifecycle.ts).
+  const completed = await call('POST', `/tasks/${done.id}/complete`, {}, a.token);
+  check('a task can be completed through its route', completed.status === 201, `status ${completed.status}`);
 
   const ranked = await call('GET', '/tasks/next-actions?limit=10', null, a.token);
   const ids = (ranked.json?.data?.next_actions ?? []).map((item) => item.id);

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import type { z } from 'zod';
 import {
   BreakdownSchema,
+  AssistStartSchema,
   ProgressStepCreateSchema,
   ProgressStepUpdateSchema,
   ScheduleTaskSchema,
@@ -142,5 +143,15 @@ export class TasksController {
   @Get(':id/continue-assist')
   continueAssist(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.tasks.continueAssist(user.userId, id);
+  }
+
+  @Scopes('tasks.write')
+  @Post(':id/assist/start')
+  startFromAssist(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(AssistStartSchema)) body: z.infer<typeof AssistStartSchema>,
+  ) {
+    return this.tasks.startFromAssist(user.userId, id, body);
   }
 }

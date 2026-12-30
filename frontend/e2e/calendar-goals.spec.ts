@@ -112,6 +112,35 @@ test.describe('calendar goals', () => {
     expect(await ringed.count()).toBeGreaterThanOrEqual(3);
   });
 
+  test('an all-day entry from before the goal contract is still a goal', async ({ request }) => {
+    const headers = { authorization: `Bearer ${current.token}` };
+    const calendars = await request.get(`${API}/calendar/calendars`, { headers });
+    const calendarId = (await calendars.json()).data[0].id as string;
+
+    // An ordinary all-day entry in a past month: no goal flag, no new column —
+    // the same shape entries had before the Goal contract existed.
+    const created = await request.post(`${API}/calendar/entries`, {
+      headers,
+      data: {
+        calendar_id: calendarId,
+        entry_type: 'FLEXIBLE_ACTIVITY',
+        title: `هدف قدیمی ${Date.now()}`,
+        all_day: true,
+        start_at: new Date('2024-06-10T00:00:00+03:30'),
+        end_at: new Date('2024-06-12T23:59:59+03:30'),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    // The goals read is "every all-day entry in the period", so the old entry is
+    // shown as a goal instead of being ignored.
+    const goals = await request.get(`${API}/calendar/goals?view=month&anchor=2024-06-15`, { headers });
+    expect(goals.ok(), await goals.text()).toBeTruthy();
+    const ids = ((await goals.json()).data.goals as Array<{ id: string }>).map((goal) => goal.id);
+    expect(ids).toContain(id);
+  });
+
   test('a period without goals says so instead of showing an empty area', async ({ page }) => {
     await signIn(page, current);
     await page.goto('/calendar');
@@ -119,5 +148,94 @@ test.describe('calendar goals', () => {
 
     await expect(page.getByTestId('goal-section')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('goal-section')).toContainText(/هدف/);
+  });
+
+
+
+  test('converting a timed block to a Goal previews the change and can restore its original clock times', async ({ page }) => {
+    await signIn(page, current);
+    await page.goto('/calendar');
+    await page.getByTestId('calendar-create-block').click();
+    await page.getByTestId('entry-title').fill('Goal conversion undo');
+    const start = page.getByTestId('entry-time-start');
+    const end = page.getByTestId('entry-time-end');
+    const originalStart = await start.inputValue();
+    const originalEnd = await end.inputValue();
+
+    await page.getByTestId('entry-all-day').check();
+    await expect(page.getByTestId('goal-conversion-preview')).toBeVisible();
+    await expect(page.getByTestId('entry-goal-start')).toBeVisible();
+    await page.getByTestId('goal-conversion-undo').click();
+
+    await expect(page.getByTestId('entry-all-day')).not.toBeChecked();
+    await expect(page.getByTestId('entry-time-start')).toHaveValue(originalStart);
+    await expect(page.getByTestId('entry-time-end')).toHaveValue(originalEnd);
+    await expect(page.getByTestId('goal-conversion-preview')).toHaveCount(0);
+  });
+
+
+  test('a block that crosses midnight restores its end date after a Goal round-trip', async ({ page }) => {
+    // The default block times are derived from "now", so this case only showed up
+    // in CI after 22:00 Tehran (23:00 → 00:00 next day). Pin the times so the
+    // regression is covered at every hour.
+    await signIn(page, current);
+    await page.goto('/calendar');
+    await page.getByTestId('calendar-create-block').click();
+    await page.getByTestId('entry-title').fill('Midnight goal round-trip');
+    const { day, next } = await page.evaluate(() => {
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date());
+      const [y, m, d] = day.split('-').map(Number);
+      return { day, next: new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10) };
+    });
+    await page.getByTestId('entry-time-start').fill(`${day}T23:00`);
+    await page.getByTestId('entry-time-end').fill(`${next}T00:00`);
+
+    await page.getByTestId('entry-all-day').check();
+    await expect(page.getByTestId('goal-conversion-preview')).toBeVisible();
+    await page.getByTestId('goal-conversion-undo').click();
+
+    await expect(page.getByTestId('entry-time-start')).toHaveValue(`${day}T23:00`);
+    await expect(page.getByTestId('entry-time-end')).toHaveValue(`${next}T00:00`);
+  });
+
+
+  test('date-only goals use calendar-local midnight across 23-hour and 25-hour DST days', async ({ page, request }) => {
+    const headers = { authorization: `Bearer ${current.token}` };
+    const calendarName = `DST goals ${Date.now()}`;
+    const createdCalendar = await request.post(`${API}/calendar/calendars`, {
+      headers,
+      data: { name: calendarName, timezone: 'Europe/Berlin' },
+    });
+    expect(createdCalendar.ok(), await createdCalendar.text()).toBeTruthy();
+
+    await signIn(page, current);
+    await page.goto('/calendar');
+
+    const cases = [
+      { date: '2026-03-29', expectedHours: 23, expectedStart: '2026-03-28T23:00:00.000Z', expectedEnd: '2026-03-29T22:00:00.000Z' },
+      { date: '2026-10-25', expectedHours: 25, expectedStart: '2026-10-24T22:00:00.000Z', expectedEnd: '2026-10-25T23:00:00.000Z' },
+    ];
+
+    for (const [index, item] of cases.entries()) {
+      await page.getByTestId('calendar-create-block').click();
+      await page.getByTestId('entry-title').fill(`DST goal ${index}`);
+      const calendarSelect = page.getByTestId('entry-calendar-select');
+      await calendarSelect.selectOption({ label: calendarName });
+      await page.getByTestId('entry-all-day').check();
+      await page.getByTestId('entry-goal-start').fill(item.date);
+      await page.getByTestId('entry-goal-end').fill(item.date);
+
+      const responsePromise = page.waitForResponse((response) =>
+        response.url().includes('/calendar/entries') && response.request().method() === 'POST',
+      );
+      await page.locator('button.btn-primary').last().click();
+      const response = await responsePromise;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const payload = (await response.json()).data as { start_at: string; end_at: string; all_day: boolean };
+      expect(payload.all_day).toBe(true);
+      expect(payload.start_at).toBe(item.expectedStart);
+      expect(payload.end_at).toBe(item.expectedEnd);
+      expect((new Date(payload.end_at).getTime() - new Date(payload.start_at).getTime()) / 3_600_000).toBe(item.expectedHours);
+    }
   });
 });

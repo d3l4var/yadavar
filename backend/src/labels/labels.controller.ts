@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   LabelsService,
   LabelAssignSchema,
@@ -9,12 +9,13 @@ import {
 } from './labels.service';
 import type { z } from 'zod';
 import type { labeled_entity } from '@prisma/client';
+import { LabelProfilesService } from './label-profiles.service';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 
 @Controller('labels')
 export class LabelsController {
-  constructor(private readonly labels: LabelsService) {}
+  constructor(private readonly labels: LabelsService, private readonly profiles: LabelProfilesService) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query('family') family?: string, @Query('search') search?: string) {
@@ -24,6 +25,16 @@ export class LabelsController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(LabelCreateSchema)) body: z.infer<typeof LabelCreateSchema>) {
     return this.labels.create(user.userId, body);
+  }
+
+  @Get('templates')
+  templates() {
+    return this.profiles.listTemplates();
+  }
+
+  @Post('templates/:templateKey/instantiate')
+  instantiateTemplate(@CurrentUser() user: AuthUser, @Param('templateKey') templateKey: string) {
+    return this.profiles.instantiate(user.userId, templateKey);
   }
 
   @Get(':id')
@@ -43,6 +54,35 @@ export class LabelsController {
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.labels.remove(user.userId, id);
+  }
+
+  @Get(':id/profile')
+  getProfile(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.profiles.getProfile(user.userId, id);
+  }
+
+  @Put(':id/profile')
+  updateProfile(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.profiles.updateProfile(user.userId, id, body);
+  }
+
+  @Get(':id/profile/consents')
+  listProfileConsents(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.profiles.listConsents(user.userId, id);
+  }
+
+  @Post(':id/profile/consents')
+  grantProfileConsent(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.profiles.grantConsent(user.userId, id, body);
+  }
+
+  @Delete(':id/profile/consents/:consentId')
+  revokeProfileConsent(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('consentId') consentId: string,
+  ) {
+    return this.profiles.revokeConsent(user.userId, id, consentId);
   }
 
   @Post(':id/assign')

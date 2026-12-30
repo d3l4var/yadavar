@@ -11,12 +11,18 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  timeout: 45_000,
+  // 90s, not 45s: registerAccount() waits out the /auth/* rate limit (10/min per
+  // IP) for 61s, and a beforeAll hook that registers a throwaway account has to
+  // survive that wait — at 45s the hook timed out and the failure looked like a
+  // product bug. Test bodies still fail fast through expect's 10s timeout.
+  timeout: 90_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/results.json' }]]
+    : [['list']],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:4173',
     locale: 'fa-IR',

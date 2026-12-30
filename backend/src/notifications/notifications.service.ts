@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { resolveLimit } from '../common/pagination';
+import { MetricsService } from '../metrics/metrics.module';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AppError } from '../common/http/app-error';
@@ -26,7 +27,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly metrics: MetricsService,
+  ) {}
 
   onModuleInit() {
     // Lightweight in-process dispatcher: marks due reminders as SENT (F06 MVP).
@@ -40,10 +44,22 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   async dispatchDue() {
     try {
-      const res = await this.prisma.notifications.updateMany({
+      const due = await this.prisma.notifications.findMany({
         where: { status: 'PENDING', scheduled_at: { lte: new Date() } },
-        data: { status: 'SENT', sent_at: new Date() },
+        select: { id: true, notification_type: true, scheduled_at: true },
       });
+      if (!due.length) return;
+      const now = new Date();
+      const res = await this.prisma.notifications.updateMany({
+        where: { id: { in: due.map((row) => row.id) }, status: 'PENDING' },
+        data: { status: 'SENT', sent_at: now },
+      });
+      // How late a due reminder was actually dispatched — the metric that tells
+      // a stalled dispatcher apart from a quiet day (#182).
+      for (const row of due) {
+        const delay = Math.max(0, (now.getTime() - new Date(row.scheduled_at).getTime()) / 1000);
+        this.metrics.notificationDispatchDelay.observe({ type: row.notification_type }, delay);
+      }
       if (res.count) this.logger.log(`dispatched ${res.count} due notification(s)`);
     } catch (e) {
       this.logger.warn(`dispatch failed: ${e.message}`);

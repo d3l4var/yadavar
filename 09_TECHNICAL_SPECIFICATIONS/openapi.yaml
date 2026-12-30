@@ -25,7 +25,7 @@ info:
     - **F02 Brain Dump** → بدون endpoint اختصاصی؛ از `POST /capture` + تبدیل گروهی Note/Task استفاده می‌کند
     - **F05 Focus Mode** → سمت کلاینت؛ ثبت مدت واقعی با `POST /tasks/{id}/start` + progress-steps
     - **F07 Replanning** → `POST /planning/generate-change-set` + approve/reject/undo
-    - **F08 Start/Continue Assist** → `GET /tasks/{id}/start-assist` ، `GET /tasks/{id}/continue-assist` (فاز ۲)
+    - **F08 Start/Continue Assist** → `GET /tasks/{id}/start-assist` ، `GET /tasks/{id}/continue-assist` ، `POST /tasks/{id}/assist/start`
     - **F10 Daily Review** → بدون endpoint اختصاصی؛ از `GET /notes/daily/{date}` و نمای Today استفاده می‌کند
     - سایر قابلیت‌ها با شناسه F در summary مربوطه علامت‌گذاری شده‌اند
   contact:
@@ -506,9 +506,14 @@ paths:
       tags: [Tasks]
       summary: حذف یا تغییر وضعیت گروهی
       description: |
-        برای انتخاب چندتایی در لیست وظایف. یک دستور، یک تراکنش: یا همهٔ ردیف‌های
-        مجاز تغییر می‌کنند یا هیچ‌کدام. شناسه‌ای که مال کاربر نباشد بی‌اثر است و
-        در `affected` شمرده نمی‌شود.
+        برای انتخاب چندتایی در لیست وظایف. مسیر `status` یک تراکنش است: هر وظیفه
+        با قفل ردیف (`SELECT … FOR UPDATE`) و نوشتن محافظت‌شده (`status = وضعیت خوانده‌شده`)
+        جابه‌جا می‌شود و برای هر تغییر واقعی یک رویداد اجرا در `task_execution_events`
+        ثبت می‌شود (→ COMPLETED: `COMPLETED`، → IN_PROGRESS: `STARTED`، → BLOCKED/STUCK:
+        `BLOCKED`، → CANCELED: `ABANDONED`، خروج از IN_PROGRESS: `PAUSED`).
+        `affected` فقط تغییرات واقعی را می‌شمارد: وظیفه‌ای که از قبل در وضعیت مقصد است
+        نوشته و شمرده نمی‌شود، پس تکرار همان درخواست بی‌اثر است. شناسه‌ای که مال کاربر
+        نباشد بی‌اثر است و در `affected` شمرده نمی‌شود.
       operationId: bulkTasks
       requestBody:
         required: true
@@ -656,7 +661,16 @@ paths:
     patch:
       tags: [Tasks]
       summary: ویرایش وظیفه
-      description: status و scheduled_slot_id مستقل‌اند؛ تغییر یکی دیگری را تغییر نمی‌دهد.
+      description: |
+        status و scheduled_slot_id مستقل‌اند؛ تغییر یکی دیگری را تغییر نمی‌دهد.
+        `status` در این مسیر می‌تواند `INBOX`/`READY` (بازگشایی) و وضعیت‌های بدون مسیر
+        اختصاصی (`BLOCKED`، `STUCK`، `CANCELED`، `ARCHIVED`) باشد؛ همه از گذار چرخهٔ
+        عمر می‌روند، پس رویداد اجرای متناظر ثبت می‌شود (خروج از `IN_PROGRESS` →
+        `PAUSED`، → `BLOCKED`/`STUCK` → `BLOCKED`، → `CANCELED` → `ABANDONED`).
+        `IN_PROGRESS`، `COMPLETED` و `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند و
+        باید از مسیر اختصاصی خود بروند: `POST /tasks/{id}/start`،
+        `POST /tasks/{id}/complete`، `POST /tasks/{id}/assist/start` یا
+        `POST /tasks/{id}/schedule`.
       operationId: updateTask
       requestBody:
         required: true
@@ -671,6 +685,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
     delete:
       tags: [Tasks]
       summary: حذف نرم
@@ -684,6 +700,11 @@ paths:
     post:
       tags: [Tasks]
       summary: تکمیل وظیفه
+      description: |
+        گذار چرخهٔ عمر به `COMPLETED`: نوشتن محافظت‌شده + رویداد اجرای `COMPLETED`
+        در یک تراکنش، و انتشار رویداد دامنه پس از commit. تکمیل دوبارهٔ وظیفهٔ
+        تکمیل‌شده بی‌اثر است (نه نوشتن تازه، نه رویداد دوم). وظیفهٔ `CANCELED` یا
+        `ARCHIVED` با ۴۰۰ رد می‌شود.
       operationId: completeTask
       responses:
         '200':
@@ -692,13 +713,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /tasks/{id}/start:
     parameters:
       - $ref: '#/components/parameters/taskId'
     post:
       tags: [Tasks]
       summary: شروع وظیفه (status → IN_PROGRESS)
-      description: مبنای ثبت Actual Duration برای Time Awareness (F04).
+      description: |
+        گذار چرخهٔ عمر به `IN_PROGRESS`: نوشتن محافظت‌شده + رویداد اجرای `STARTED`
+        در یک تراکنش (مبنای Actual Duration برای Time Awareness — F04 و تاریخچهٔ
+        اجرا برای رتبه‌بندی و تخمین). شروع دوبارهٔ وظیفهٔ در حال اجرا بی‌اثر است و
+        رویداد دوم نمی‌سازد. وظیفهٔ `COMPLETED`، `BLOCKED`، `STUCK`، `CANCELED` یا
+        `ARCHIVED` با ۴۰۰ رد می‌شود.
       operationId: startTask
       responses:
         '200':
@@ -707,6 +735,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/ConflictStatus'
   /tasks/{id}/schedule:
@@ -931,16 +961,17 @@ paths:
   /tasks/{id}/start-assist:
     get:
       tags: [Tasks]
-      summary: پیشنهاد شروع وظیفه (F08 — فاز ۲)
+      summary: دریافت اقدام پیشنهادی برای شروع وظیفه
       description: |
-        **قاعده:** وقتی تسک Stuck است یا مدت‌ها شروع نشده، سیستم گام اول کوچک،
-        نسخه کوچک‌تر و مدت تخمینی گام اول را پیشنهاد می‌دهد (اصل P7 — رسیدن به اقدام).
+        گام بعدیِ تکمیل‌نشده را برمی‌گرداند. اگر گامی ثبت نشده باشد، یک micro-start
+        پیشنهادی با source=suggested_micro_start نمایش داده می‌شود و تا تأیید کاربر
+        به داده‌های وظیفه اضافه نمی‌شود. اگر همه گام‌ها کامل باشند state=all_complete است.
       operationId: getStartAssist
       parameters:
         - $ref: '#/components/parameters/taskId'
       responses:
         '200':
-          description: پیشنهاد شروع
+          description: اقدام شروع یا وضعیت تکمیل همه گام‌ها
           content:
             application/json:
               schema:
@@ -954,30 +985,29 @@ paths:
                       task_id:
                         type: string
                         format: uuid
-                      first_step:
+                      state:
                         type: string
-                        description: "گام اول کوچک (مثال: «فقط فایل‌های هزینه را باز کن»)"
-                      smaller_version:
-                        type: string
-                        description: نسخه کوچک‌تر وظیفه
-                      estimated_first_step_minutes:
-                        type: integer
-                        description: مدت تخمینی گام اول
+                        enum: [ready, all_complete]
+                      action:
+                        allOf:
+                          - $ref: '#/components/schemas/AssistAction'
+                        nullable: true
         '404':
           $ref: '#/components/responses/NotFound'
   /tasks/{id}/continue-assist:
     get:
       tags: [Tasks]
-      summary: پیشنهاد ادامه وظیفه (F08 — فاز ۲)
+      summary: دریافت نقطه بازگشت برای ادامه وظیفه
       description: |
-        **قاعده:** وقتی کاربر به تسک In Progress برمی‌گردد، آخرین گام انجام‌شده،
-        گام بعدی و زمان تخمینی باقی‌مانده نمایش داده می‌شود («کجا بودم؟»).
+        آخرین گام تکمیل‌شده و اقدام بعدی را نمایش می‌دهد. اگر کاربر قبلاً از کارت
+        Assist شروع کرده باشد، گام ثبت‌شده در execution history تا زمانی که کامل
+        نشده باشد به‌عنوان نقطه بازگشت حفظ می‌شود.
       operationId: getContinueAssist
       parameters:
         - $ref: '#/components/parameters/taskId'
       responses:
         '200':
-          description: پیشنهاد ادامه
+          description: نقطه بازگشت وظیفه
           content:
             application/json:
               schema:
@@ -991,19 +1021,63 @@ paths:
                       task_id:
                         type: string
                         format: uuid
+                      state:
+                        type: string
+                        enum: [ready, all_complete]
                       last_completed_step:
                         type: string
                         nullable: true
-                        description: آخرین گام انجام‌شده
-                      next_step:
-                        type: string
-                        description: گام بعدی پیشنهادی
+                      next_action:
+                        allOf:
+                          - $ref: '#/components/schemas/AssistAction'
+                        nullable: true
                       estimated_remaining_minutes:
                         type: integer
                         nullable: true
-                        description: زمان تخمینی باقی‌مانده
         '404':
           $ref: '#/components/responses/NotFound'
+  /tasks/{id}/assist/start:
+    post:
+      tags: [Tasks]
+      summary: شروع یا ادامه وظیفه از اقدام پیشنهادی
+      description: |
+        برای گام ثبت‌شده، progress_step_id ارسال می‌شود. برای micro-start پیشنهادی،
+        کاربر باید confirm_micro_start=true را صریحاً ارسال کند. سپس وظیفه شروع/ادامه
+        می‌یابد و شناسه گام انتخاب‌شده در execution history ثبت می‌شود.
+      operationId: startTaskFromAssist
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistStartRequest'
+      responses:
+        '201':
+          description: وظیفه شروع شد یا ادامه یافت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      task:
+                        $ref: '#/components/schemas/Task'
+                      started_step_id:
+                        type: string
+                        format: uuid
+                        nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictStatus'
   # ============================================================
   # NOTES
   # ============================================================
@@ -1503,6 +1577,27 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: event_type
+          in: query
+          schema:
+            type: string
+          description: فیلتر نوع رویداد (MEETING، CLASS، …)
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: جست‌وجوی متنی در عنوان/توضیح/مکان (نامشخص به بزرگی و کوچکی حروف)
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: ترتیب بر اساس زمان شروع؛ desc برای پنجرهٔ گذشته (جدیدترین اول)
+        - name: timeless
+          in: query
+          schema:
+            type: boolean
+          description: فقط رویدادهای بدون زمان شروع
       responses:
         '200':
           description: لیست رویدادها
@@ -1524,7 +1619,8 @@ paths:
       summary: ایجاد رویداد
       description: |
         **قاعده طلایی Events v1.0:** یک Event باید همیشه به‌سادگی یک رویداد
-        در تقویم سنتی قابل ثبت باشد. Event بدون زمان نیز مجاز است (start_at = null).
+        در تقویم سنتی قابل ثبت باشد. Event بدون زمان نیز مجاز است (بدون start_at و end_at)؛
+        یک سر زمان به‌تنهایی پذیرفته نمی‌شود (۴۰۰) و مانند PATCH باید هر دو یا هیچ‌کدام باشند.
       operationId: createEvent
       requestBody:
         required: true
@@ -1807,6 +1903,186 @@ paths:
                 $ref: '#/components/schemas/Label'
         '409':
           $ref: '#/components/responses/ConflictStatus'
+  /labels/templates:
+    get:
+      tags: [Labels]
+      summary: فهرست قالب‌های ساختاریافته لیبل
+      operationId: listLabelProfileTemplates
+      responses:
+        '200':
+          description: چهار قالب پایه و فیلدهای قابل استفاده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, name, family, schema_version]
+                      properties:
+                        key:
+                          type: string
+                          enum: [learning, healthcare, exercise, food]
+                        name:
+                          type: string
+                        family:
+                          $ref: '#/components/schemas/LabelFamily'
+                        color:
+                          type: string
+                        description:
+                          type: string
+                        schema_version:
+                          type: integer
+  /labels/templates/{templateKey}/instantiate:
+    parameters:
+      - name: templateKey
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [learning, healthcare, exercise, food]
+    post:
+      tags: [Labels]
+      summary: ایجاد یا بازیابی نمونهٔ شخصی از قالب لیبل
+      description: |
+        درخواست تکراری همان لیبل متعلق به کاربر را برمی‌گرداند و سفارشی‌سازی‌های
+        قبلی را بازنویسی نمی‌کند. این نسخه فقط preferences غیرحساس را می‌پذیرد.
+      operationId: instantiateLabelProfileTemplate
+      responses:
+        '201':
+          description: لیبل و پروفایل ساختاریافته ایجاد یا بازیابی شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /labels/{id}/profile:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: دریافت پروفایل غیرحساس لیبل
+      operationId: getLabelProfile
+      responses:
+        '200':
+          description: پروفایل ساختاریافته با نسخهٔ schema
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Labels]
+      summary: به‌روزرسانی بخشی از preferences غیرحساس
+      description: |
+        فیلدها با schema اختصاصی همان template اعتبارسنجی می‌شوند؛ کلیدهای ناشناخته
+        (از جمله داده‌های پزشکی/بدنی/آلرژی) رد می‌شوند. فیلدهای ارسال‌نشده حفظ می‌شوند.
+      operationId: updateLabelProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  properties:
+                    education_level: { type: string, maxLength: 80 }
+                    field: { type: string, maxLength: 100 }
+                    languages: { type: array, maxItems: 10, items: { type: string, maxLength: 40 } }
+                    interests: { type: array, maxItems: 20, items: { type: string, maxLength: 80 } }
+                    study_formats: { type: array, maxItems: 5, items: { type: string, enum: [reading, video, audio, practice, group] } }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    appointment_reminder_style: { type: string, enum: [gentle, standard, advance] }
+                    preferred_contact_method: { type: string, enum: [phone, message, email] }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    preferred_activities: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    experience_level: { type: string, enum: [beginner, intermediate, advanced] }
+                    equipment: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
+                    training_formats: { type: array, maxItems: 5, items: { type: string, enum: [solo, coach, group, class, outdoor] } }
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    cuisines: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    flavor_preferences: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                    cooking_skill: { type: string, enum: [beginner, intermediate, advanced] }
+                    kitchen_equipment: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
+                    budget_band: { type: string, enum: [low, medium, high] }
+                  additionalProperties: false
+      responses:
+        '200':
+          description: پروفایل به‌روزرسانی شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /labels/{id}/profile/consents:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+    get:
+      tags: [Labels]
+      summary: فهرست رضایت‌های هدفمند پروفایل
+      operationId: listLabelProfileConsents
+      responses:
+        '200':
+          description: رضایت‌ها همراه وضعیت فعال، منقضی یا لغوشده
+    post:
+      tags: [Labels]
+      summary: ثبت رضایت صریح و محدود به دامنه
+      description: |
+        فقط متادیتای رضایت ذخیره می‌شود؛ هیچ مقدار حساس در این endpoint دریافت نمی‌شود.
+        دامنه‌ها باید با قالب همان لیبل سازگار باشند و رضایت فعال تکراری رد می‌شود.
+      operationId: grantLabelProfileConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, scopes]
+              properties:
+                purpose:
+                  type: string
+                  enum: [assistant_personalization, reminders, recommendations, planning]
+                scopes:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string }
+                expires_in_days:
+                  type: integer
+                  default: 90
+                  minimum: 1
+                  maximum: 365
+              additionalProperties: false
+      responses:
+        '201':
+          description: رضایت ثبت شد
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: برای این هدف رضایت فعال وجود دارد
+  /labels/{id}/profile/consents/{consentId}:
+    parameters:
+      - $ref: '#/components/parameters/labelId'
+      - name: consentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Labels]
+      summary: لغو رضایت پروفایل
+      operationId: revokeLabelProfileConsent
+      responses:
+        '200':
+          description: رضایت لغو شد و رویداد ممیزی ثبت شد
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: رضایت قبلاً لغو شده است
   /labels/{id}:
     parameters:
       - $ref: '#/components/parameters/labelId'
@@ -5111,6 +5387,64 @@ paths:
           description: توکن نامعتبر یا غایب
         '503':
           description: SCHEDULER_TOKEN تنظیم نشده است
+  /internal/scheduler/status:
+    get:
+      tags: [Internal]
+      summary: وضعیت آخرین اجرای هر Job پس‌زمینه و قفل‌های گرفته‌شده (A5)
+      description: >-
+        همان گارد توکن `tick`. برای هر Job، `last` (زمان، مدت، نتیجه یا خطا؛ نگهداری
+        هفت‌روزه در Redis) و `locked` (قفل هنوز گرفته شده — اجرایی که وسط sweep
+        متوقف شده) را برمی‌گرداند. بیرون از پیشوند /api/v1 و فقط روی 127.0.0.1.
+      security: []
+      operationId: schedulerStatus
+      parameters:
+        - name: x-scheduler-token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: وضعیت هر Job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      checked_at:
+                        type: string
+                        format: date-time
+                      jobs:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          properties:
+                            locked:
+                              type: boolean
+                            last:
+                              type: object
+                              nullable: true
+                              properties:
+                                at:
+                                  type: string
+                                  format: date-time
+                                ran:
+                                  type: boolean
+                                duration_ms:
+                                  type: integer
+                                error:
+                                  type: string
+                                result: {}
+        '403':
+          description: توکن نامعتبر یا غایب
+        '503':
+          description: SCHEDULER_TOKEN تنظیم نشده است
   /health:
     get:
       tags: [Health]
@@ -5376,10 +5710,15 @@ paths:
             default: month
         - name: anchor
           in: query
-          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          description: تاریخ لنگر تقویمی به‌شکل YYYY-MM-DD در منطقهٔ زمانی تقویم؛ timestamp نیز پذیرفته می‌شود. پیش‌فرض اکنون
           schema:
             type: string
-            format: date-time
+        - name: calendar_id
+          in: query
+          description: شناسهٔ تقویم؛ در صورت حذف، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+          schema:
+            type: string
+            format: uuid
         - name: hemisphere
           in: query
           schema:
@@ -5414,6 +5753,16 @@ paths:
                         type: string
                       hemisphere:
                         type: string
+                      calendar_id:
+                        type: string
+                        nullable: true
+                        format: uuid
+                      timezone:
+                        type: string
+                        description: منطقهٔ زمانی IANA مؤثر در این پاسخ
+                      timezone_source:
+                        type: string
+                        enum: [calendar, user, default]
                       range:
                         type: object
                         properties:
@@ -5484,10 +5833,15 @@ paths:
             default: month
         - name: anchor
           in: query
-          description: تاریخ لنگر (ISO)؛ پیش‌فرض اکنون
+          description: تاریخ لنگر تقویمی به‌شکل YYYY-MM-DD در منطقهٔ زمانی تقویم؛ timestamp نیز پذیرفته می‌شود. پیش‌فرض اکنون
           schema:
             type: string
-            format: date-time
+        - name: calendar_id
+          in: query
+          description: شناسهٔ تقویم؛ در صورت حذف، قدیمی‌ترین تقویم کاربر انتخاب می‌شود.
+          schema:
+            type: string
+            format: uuid
         - name: hemisphere
           in: query
           schema:
@@ -5518,6 +5872,15 @@ paths:
                         type: string
                       label:
                         type: string
+                      calendar_id:
+                        type: string
+                        nullable: true
+                        format: uuid
+                      timezone:
+                        type: string
+                      timezone_source:
+                        type: string
+                        enum: [calendar, user, default]
                       range:
                         type: object
                         properties:
@@ -5962,6 +6325,149 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DailyReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}/join:
+    post:
+      tags: [Focus]
+      summary: پیوستن به اتاق تمرکز (v0.40، ADR-BD-001) — فقط حضور، بدون محتوای حساب
+      operationId: focusJoin
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum: [focusing, break]
+                minutes:
+                  type: integer
+                  enum: [25, 50]
+      responses:
+        '201':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: اتاق پر است (حداکثر ۱۲ نفر)
+  /focus/rooms/{code}/heartbeat:
+    post:
+      tags: [Focus]
+      summary: تازه‌سازی حضور (TTL ۱۲۰ ثانیه) — همان پاسخ join
+      operationId: focusHeartbeat
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum: [focusing, break]
+                minutes:
+                  type: integer
+                  enum: [25, 50]
+      responses:
+        '201':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}/leave:
+    post:
+      tags: [Focus]
+      summary: خروج از اتاق تمرکز (حذف فوری حضور)
+      operationId: focusLeave
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      responses:
+        '201':
+          description: خارج شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      left:
+                        type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /focus/rooms/{code}:
+    get:
+      tags: [Focus]
+      summary: وضعیت اتاق تمرکز — فقط برای عضو حاضر (غیرعضو ۴۰۴)
+      operationId: focusRoom
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,32}$'
+      responses:
+        '200':
+          description: اتاق و فهرست همراهان
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FocusRoom'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /planning/weekly-summary:
+    get:
+      tags: [Planning]
+      summary: خلاصهٔ هفتگی (v0.38) — هفت روز اخیر، حقایق + روایت قاعده‌محور بدون لحن سرزنش
+      operationId: weeklySummary
+      parameters:
+        - name: end
+          in: query
+          description: آخرین روز پنجره (پیش‌فرض امروز به منطقهٔ زمانی کاربر)
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: خلاصهٔ هفت روز
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeeklySummary'
         '400':
           $ref: '#/components/responses/BadRequest'
   /planning/daily-review/decisions:
@@ -6572,6 +7078,7 @@ components:
                 - FORBIDDEN
                 - NOT_FOUND
                 - VALIDATION_ERROR
+                - CONFLICT
                 - CONFLICT_TIME
                 - CONFLICT_STATUS
                 - PRIVACY_VIOLATION
@@ -6591,6 +7098,41 @@ components:
         - FLEXIBLE_ACTIVITY
         - PROTECTED_TIME
         - SHARED_COMMITMENT
+    AssistAction:
+      type: object
+      required: [kind, source, title, estimated_minutes, requires_confirmation]
+      properties:
+        kind:
+          type: string
+          enum: [progress_step, micro_start]
+        source:
+          type: string
+          enum: [existing_step, suggested_micro_start]
+        progress_step_id:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        estimated_minutes:
+          type: integer
+          minimum: 1
+        requires_confirmation:
+          type: boolean
+    AssistStartRequest:
+      type: object
+      properties:
+        progress_step_id:
+          type: string
+          format: uuid
+        confirm_micro_start:
+          type: boolean
+      oneOf:
+        - required: [progress_step_id]
+        - required: [confirm_micro_start]
+          properties:
+            confirm_micro_start:
+              enum: [true]
     TaskStatus:
       type: string
       enum:
@@ -7231,7 +7773,13 @@ components:
         description:
           type: string
         status:
-          $ref: '#/components/schemas/TaskStatus'
+          description: |
+            `INBOX`/`READY` (بازگشایی) و `BLOCKED`/`STUCK`/`CANCELED`/`ARCHIVED` مجازند و
+            از گذار چرخهٔ عمر با رویداد اجرا می‌گذرند. `IN_PROGRESS`، `COMPLETED` و
+            `SCHEDULED` با ۴۰۰ `VALIDATION_ERROR` رد می‌شوند؛ مسیر اختصاصی هرکدام در
+            توضیح `PATCH /tasks/{id}` آمده است.
+          allOf:
+            - $ref: '#/components/schemas/TaskStatus'
         user_priority:
           $ref: '#/components/schemas/PriorityLevel'
         estimated_duration_minutes:
@@ -7580,9 +8128,13 @@ components:
         start_at:
           type: string
           format: date-time
+          nullable: true
+          description: null هر دو سر زمان را پاک می‌کند (رویداد بی‌زمان)؛ بلوک تقویم آزاد می‌شود.
         end_at:
           type: string
           format: date-time
+          nullable: true
+          description: null هر دو سر زمان را پاک می‌کند؛ یک سر زمان به‌تنهایی ۴۰۰ می‌دهد.
         all_day:
           type: boolean
         location:
@@ -7727,6 +8279,8 @@ components:
           type: string
         description:
           type: string
+          nullable: true
+          description: null توضیح را پاک می‌کند.
         workflow_enabled:
           type: boolean
     LabelAssignRequest:
@@ -7807,6 +8361,15 @@ components:
               format: uuid
             delay_minutes:
               type: integer
+              minimum: 1
+            energy_level:
+              type: string
+              enum: [LOW, MEDIUM, HIGH]
+            days_ahead:
+              type: integer
+              minimum: 1
+              maximum: 31
+              description: Rolling planning horizon in days; month scope sends 30.
     ChangeSet:
       type: object
       properties:
@@ -8535,6 +9098,107 @@ components:
         note:
           type: string
           nullable: true
+    FocusRoom:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            room:
+              type: string
+            participant_id:
+              type: string
+            participants:
+              type: array
+              items:
+                type: object
+                properties:
+                  participant_id:
+                    type: string
+                  name:
+                    type: string
+                    nullable: true
+                  state:
+                    type: string
+                    enum: [focusing, break]
+                  minutes:
+                    type: integer
+                    enum: [25, 50]
+                  joined_at:
+                    type: string
+                    format: date-time
+                  ends_at:
+                    type: string
+                    format: date-time
+    WeeklySummary:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            period:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                timezone:
+                  type: string
+            stats:
+              type: object
+              properties:
+                completed:
+                  type: integer
+                created:
+                  type: integer
+                overdue_open:
+                  type: integer
+                checkins:
+                  type: integer
+                avg_energy:
+                  type: string
+                  nullable: true
+                  enum: [LOW, MEDIUM, HIGH]
+                calendar_entries:
+                  type: integer
+                best_day:
+                  type: object
+                  nullable: true
+                  properties:
+                    date:
+                      type: string
+                      format: date
+                    completed:
+                      type: integer
+            days:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  completed:
+                    type: integer
+                  checkins:
+                    type: integer
+            narrative:
+              type: array
+              items:
+                type: object
+                properties:
+                  message_key:
+                    type: string
+                  params:
+                    type: object
+                    additionalProperties: true
     DailyReview:
       type: object
       properties:

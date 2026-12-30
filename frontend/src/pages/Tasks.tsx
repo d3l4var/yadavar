@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import BlockLabelFields from '../components/BlockLabelFields';
 import { RelationsPanel } from '../components/RelationsPanel';
 import { DailyReviewPanel } from '../components/review/DailyReviewPanel';
+import WeeklySummaryCard from '../components/review/WeeklySummaryCard';
 import {
   CalendarCheck,
   Check,
@@ -49,6 +50,7 @@ import type {
   BreakdownResult,
   Calendar,
   CalendarEntry,
+  AssistAction,
   ContinueAssist,
   EnergyLevel,
   NextActionsResponse,
@@ -109,6 +111,7 @@ export default function Tasks() {
   // A task is scheduled one of two ways: a due date, or a block with a start and
   // an end. One control switches between them; the server keeps the two apart.
   const [scheduleMode, setScheduleMode] = useState<'due' | 'window'>('due');
+  const [dismissedAssistFor, setDismissedAssistFor] = useState<string | null>(null);
   const [scheduleForm, setScheduleForm] = useState({ calendar_id: '', start_at: '', end_at: '' });
   const [newTask, setNewTask] = useState({
     title: '',
@@ -137,14 +140,24 @@ export default function Tasks() {
     queryFn: () => get<Task>(`/tasks/${selectedId}`),
     enabled: !!selectedId,
   });
+  const ASSIST_INELIGIBLE = ['IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELED', 'ARCHIVED'];
   const startAssist = useQuery({
     queryKey: ['start-assist', selectedId],
     queryFn: () => get<StartAssist>(`/tasks/${selectedId}/start-assist`),
-    enabled: !!selectedId && detail.data?.status !== 'IN_PROGRESS' && detail.data?.status !== 'COMPLETED',
+    // A task that is BLOCKED, CANCELED or ARCHIVED cannot be started (the API
+    // answers 400), so the card must not offer the action. Waiting for the
+    // detail also stops the query from firing before the status is known.
+    enabled: !!selectedId && !!detail.data && !ASSIST_INELIGIBLE.includes(detail.data.status),
   });
   const continueAssist = useQuery({
     queryKey: ['continue-assist', selectedId],
     queryFn: () => get<ContinueAssist>(`/tasks/${selectedId}/continue-assist`),
+    enabled: !!selectedId && detail.data?.status === 'IN_PROGRESS',
+  });
+
+  const executionEvents = useQuery({
+    queryKey: ['task-execution-events', selectedId],
+    queryFn: () => get<{ events: Array<{ kind: string }> }>(`/tasks/${selectedId}/execution-events`),
     enabled: !!selectedId && detail.data?.status === 'IN_PROGRESS',
   });
 
@@ -180,6 +193,7 @@ export default function Tasks() {
   }, [searchParams]);
 
   const openTask = (id: string) => {
+    setDismissedAssistFor(null);
     setSelectedId(id);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -242,6 +256,30 @@ export default function Tasks() {
     onSuccess: () => {
       void invalidate();
       notify(t('tasks.startedToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  const startFromAssist = useMutation({
+    mutationFn: ({ taskId, action }: { taskId: string; action: AssistAction }) =>
+      post<{ task: Task; started_step_id: string | null }>(`/tasks/${taskId}/assist/start`,
+        action.kind === 'progress_step'
+          ? { progress_step_id: action.progress_step_id }
+          : { confirm_micro_start: true }),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.startedToast'), 'success');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // Pausing is an execution event, not a task-status change: the task remains
+  // IN_PROGRESS so Continue Assist can resume the same attempt later.
+  const pause = useMutation({
+    mutationFn: (id: string) => post(`/tasks/${id}/execution-events`, { kind: 'PAUSED' }),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.pausedToast'), 'info');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -517,7 +555,8 @@ export default function Tasks() {
       </div>
 
       {reviewOpen && (
-        <div className="mb-4">
+        <div className="mb-4 space-y-4">
+          <WeeklySummaryCard />
           <DailyReviewPanel />
         </div>
       )}
@@ -890,9 +929,21 @@ export default function Tasks() {
 
             {task.status !== 'COMPLETED' && (
               <div className="flex flex-wrap gap-2">
-                <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
-                  <Play size={15} /> {t('tasks.startBtn')}
-                </button>
+                {task.status !== 'IN_PROGRESS' ? (
+                  <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
+                    <Play size={15} /> {t('tasks.startBtn')}
+                  </button>
+                ) : executionEvents.data?.events[0]?.kind !== 'PAUSED' ? (
+                  <button
+                    className="btn-soft"
+                    data-testid="task-pause"
+                    onClick={() => pause.mutate(task.id)}
+                    disabled={pause.isPending || executionEvents.isLoading}
+                    type="button"
+                  >
+                    {t('tasks.pauseBtn')}
+                  </button>
+                ) : null}
                 <button className="btn-primary" onClick={() => complete.mutate(task.id)} type="button">
                   <CheckCircle2 size={15} /> {t('tasks.doneBtn')}
                 </button>
@@ -904,23 +955,65 @@ export default function Tasks() {
               </div>
             )}
 
-            {(startAssist.data || continueAssist.data) && (
-              <div className="rounded-xl bg-primary-50 p-3 text-xs leading-6 text-primary-900">
+            {(startAssist.data || continueAssist.data) && dismissedAssistFor !== task.id && (
+              <div className="rounded-xl bg-primary-50 p-3 text-xs leading-6 text-primary-900" data-testid="task-assist-card">
                 {startAssist.data && (
                   <>
                     <p className="font-medium">{t('tasks.easyStart')}</p>
-                    <p>{startAssist.data.first_step}</p>
-                    <p className="text-primary-700">
-                      {startAssist.data.smaller_version} · {minutesLabel(startAssist.data.estimated_first_step_minutes)}
-                    </p>
+                    {startAssist.data.state === 'all_complete' ? (
+                      <p>{t('tasks.assistAllComplete')}</p>
+                    ) : startAssist.data.action ? (
+                      <>
+                        <p>{startAssist.data.action.kind === 'micro_start' ? t('tasks.assistMicroStart') : startAssist.data.action.title}</p>
+                        {startAssist.data.action.requires_confirmation && (
+                          <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
+                        )}
+                        <p className="text-primary-700">{minutesLabel(startAssist.data.action.estimated_minutes)}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button
+                            className="btn-primary px-3 py-1.5 text-xs"
+                            onClick={() => startFromAssist.mutate({ taskId: task.id, action: startAssist.data!.action! })}
+                            disabled={startFromAssist.isPending}
+                            type="button"
+                          >
+                            {t('tasks.assistStartAction')}
+                          </button>
+                          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDismissedAssistFor(task.id)} type="button">
+                            {t('tasks.assistNotNow')}
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 )}
                 {continueAssist.data && (
                   <>
                     <p className="font-medium">{t('tasks.whereWereYou')}</p>
                     <p>{t('tasks.lastStep', { step: continueAssist.data.last_completed_step ?? '—' })}</p>
-                    <p>{t('tasks.nextStep', { step: continueAssist.data.next_step })}</p>
-                    <p className="text-primary-700">{t('tasks.remaining', { value: minutesLabel(continueAssist.data.estimated_remaining_minutes) })}</p>
+                    {continueAssist.data.state === 'all_complete' ? (
+                      <p>{t('tasks.assistAllComplete')}</p>
+                    ) : continueAssist.data.next_action ? (
+                      <>
+                        <p>{t('tasks.nextStep', { step: continueAssist.data.next_action.kind === 'micro_start' ? t('tasks.assistMicroStart') : continueAssist.data.next_action.title })}</p>
+                        {continueAssist.data.next_action.requires_confirmation && (
+                          <p className="text-primary-700">{t('tasks.assistSuggestionHint')}</p>
+                        )}
+                        <p className="text-primary-700">{t('tasks.remaining', { value: minutesLabel(continueAssist.data.estimated_remaining_minutes) })}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button
+                            className="btn-primary px-3 py-1.5 text-xs"
+                            onClick={() => startFromAssist.mutate({ taskId: task.id, action: continueAssist.data!.next_action! })}
+                            disabled={startFromAssist.isPending}
+                            type="button"
+                          >
+                            {t('tasks.assistResumeAction')}
+                          </button>
+                          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDismissedAssistFor(task.id)} type="button">
+                            {t('tasks.assistNotNow')}
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -1230,13 +1323,15 @@ export default function Tasks() {
                         if (dropWindow) unschedule.mutate();
                         update.mutate({
                           title: edit.title,
-                          description: edit.description || undefined,
-                          user_priority: edit.user_priority || undefined,
-                          energy_level: edit.energy_level || undefined,
-                          context: edit.context || undefined,
+                          // null clears; undefined ("not sent") kept the old value,
+                          // so emptying a field in the drawer did nothing.
+                          description: edit.description.trim() ? edit.description : null,
+                          user_priority: edit.user_priority || null,
+                          energy_level: edit.energy_level || null,
+                          context: edit.context.trim() ? edit.context.trim() : null,
                           estimated_duration_minutes: edit.estimated_duration_minutes
                             ? Number(edit.estimated_duration_minutes)
-                            : undefined,
+                            : null,
                           ...(scheduleMode === 'due'
                             ? { due_date: edit.due_date ? new Date(edit.due_date).toISOString() : null }
                             : {}),

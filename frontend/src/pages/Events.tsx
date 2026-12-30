@@ -110,9 +110,24 @@ export default function Events() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [calendarId, setCalendarId] = useState('');
 
+  // One `limit=100` ascending query meant that after a hundred events only the
+  // oldest ones ever loaded and today/tomorrow went empty. Read three windows
+  // instead: upcoming (soonest first), recent past (newest first) and undated.
+  const dayStartIso = new Date(startOfDay(new Date())).toISOString();
   const events = useQuery({
-    queryKey: ['events', statusFilter],
-    queryFn: () => get<Event[]>(`/events${qs({ status: statusFilter, limit: 100 })}`),
+    queryKey: ['events', statusFilter, dayStartIso],
+    queryFn: async () => {
+      const base = { status: statusFilter, limit: 100 };
+      const [upcoming, past, undated] = await Promise.all([
+        get<Event[]>(`/events${qs({ ...base, start_date: dayStartIso })}`),
+        get<Event[]>(`/events${qs({ ...base, end_date: dayStartIso, sort: 'desc' })}`),
+        get<Event[]>(`/events${qs({ ...base, timeless: 'true' })}`),
+      ]);
+      // An event sitting exactly on midnight matches both ranges; keep one.
+      const merged = new Map<string, Event>();
+      for (const event of [...upcoming, ...past, ...undated]) merged.set(event.id, event);
+      return [...merged.values()];
+    },
   });
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: () => get<Calendar[]>('/calendar/calendars') });
 
@@ -152,8 +167,9 @@ export default function Events() {
         title: editForm.title,
         event_type: editForm.event_type,
         commitment_status: editForm.commitment_status,
-        ...(editForm.start_at ? { start_at: new Date(editForm.start_at).toISOString() } : {}),
-        ...(editForm.end_at ? { end_at: new Date(editForm.end_at).toISOString() } : {}),
+        // null clears both ends (timeless event, block released); undefined kept them.
+        start_at: editForm.start_at ? new Date(editForm.start_at).toISOString() : null,
+        end_at: editForm.end_at ? new Date(editForm.end_at).toISOString() : null,
         all_day: editForm.all_day,
         // null clears the field; `undefined` means "not sent" and the old value stayed.
         location: editForm.location.trim() ? editForm.location.trim() : null,
@@ -508,7 +524,7 @@ export default function Events() {
                                   <Check size={12} /> {t('events.approve')}
                                 </button>
                               )}
-                              {!event.calendar_entry_id && event.start_at && (
+                              {!event.calendar_entry_id && event.start_at && event.end_at && (
                                 <button
                                   className="btn-soft px-2 py-1 text-xs"
                                   onClick={() => openAddToCalendar(event)}

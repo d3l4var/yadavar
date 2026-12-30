@@ -249,23 +249,32 @@ describe('RankingService', () => {
     it('completes the task and fills actual_duration_minutes', async () => {
       prisma.tasks.findFirst.mockResolvedValue({ id: TASK, status: 'READY', actual_duration_minutes: null, completed_at: null });
       prisma.task_execution_events.create.mockResolvedValue({ id: 'ev-1' });
+      prisma.tasks.findMany.mockResolvedValue([{ id: TASK }]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
 
       await service.addExecutionEvent(USER, TASK, { kind: 'COMPLETED', minutes: 45 });
 
-      const data = prisma.tasks.update.mock.calls[0][0].data;
+      // The status move is the shared lifecycle transition (guarded write), and
+      // the endpoint's own event is the only event recorded.
+      const data = prisma.tasks.updateMany.mock.calls[0][0].data;
       expect(data.status).toBe('COMPLETED');
       expect(data.actual_duration_minutes).toBe(45);
       expect(data.completed_at).toBeInstanceOf(Date);
+      expect(prisma.task_execution_events.create).toHaveBeenCalledTimes(1);
     });
 
     it('does not overwrite an existing actual duration', async () => {
       prisma.tasks.findFirst.mockResolvedValue({ id: TASK, status: 'READY', actual_duration_minutes: 20, completed_at: null });
       prisma.task_execution_events.create.mockResolvedValue({ id: 'ev-1' });
+      prisma.tasks.findMany.mockResolvedValue([{ id: TASK }]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'READY' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
 
       await service.addExecutionEvent(USER, TASK, { kind: 'COMPLETED', minutes: 45 });
 
-      expect(prisma.tasks.update.mock.calls[0][0].data.actual_duration_minutes).toBeUndefined();
-      expect(prisma.tasks.update.mock.calls[0][0].data.status).toBe('COMPLETED');
+      expect(prisma.tasks.updateMany.mock.calls[0][0].data.actual_duration_minutes).toBeUndefined();
+      expect(prisma.tasks.updateMany.mock.calls[0][0].data.status).toBe('COMPLETED');
     });
 
     it('summarises the attempts without calling them failures', async () => {

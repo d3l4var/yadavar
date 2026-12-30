@@ -70,6 +70,12 @@ test.describe('core journey — one task through every surface', () => {
     await capture.press('Enter');
     await expect(capture).toBeHidden({ timeout: 10_000 });
 
+    // Today answers «what matters now»: the captured task is the next action,
+    // named on the card — not a feature list.
+    await page.reload();
+    await expect(page.getByTestId('next-action-card')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('next-action-title')).toContainText(title, { timeout: 20_000 });
+
     const listed = await request.get(`${API}/tasks?limit=100`, { headers: auth(current.token) });
     const task = ((await listed.json()).data as Array<{ id: string; title: string }>).find((row) => row.title === title);
     expect(task?.id, 'the captured task is listed').toBeTruthy();

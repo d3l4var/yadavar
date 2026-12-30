@@ -48,14 +48,14 @@ incus file push "$DUMP" "$C/tmp/restore.sql.gz" >/dev/null
 incus exec "$C" -- bash -lc "
   set -euo pipefail
   # Creating/dropping a database is an ops action: the app role has no CREATEDB
-  # (#59). The scratch database is owned by the app role so the restore can run
-  # as the app role; the live database is never recreated here.
+  # (#59). The scratch database is owned by the migration role so the restore
+  # (DDL) can run as that role; the live database is never recreated here.
   if [ '$TARGET' != '$LIVE_DB' ]; then
     . /srv/yadavar/scripts/db-creds.sh ops
     psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'DROP DATABASE IF EXISTS $TARGET' >/dev/null
-    psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'CREATE DATABASE $TARGET OWNER yadavar' >/dev/null
+    psql -h 127.0.0.1 -U \$PGUSER -d postgres -c 'CREATE DATABASE $TARGET OWNER yadavar_migrate' >/dev/null
   fi
-  . /srv/yadavar/scripts/db-creds.sh app
+  . /srv/yadavar/scripts/db-creds.sh migrate
   gunzip -c /tmp/restore.sql.gz | psql -h 127.0.0.1 -U \$PGUSER -d $TARGET -q -v ON_ERROR_STOP=0 > /tmp/restore.log 2>&1
   grep -c '^ERROR' /tmp/restore.log || true
 "

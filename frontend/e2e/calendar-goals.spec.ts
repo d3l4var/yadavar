@@ -112,6 +112,35 @@ test.describe('calendar goals', () => {
     expect(await ringed.count()).toBeGreaterThanOrEqual(3);
   });
 
+  test('an all-day entry from before the goal contract is still a goal', async ({ request }) => {
+    const headers = { authorization: `Bearer ${current.token}` };
+    const calendars = await request.get(`${API}/calendar/calendars`, { headers });
+    const calendarId = (await calendars.json()).data[0].id as string;
+
+    // An ordinary all-day entry in a past month: no goal flag, no new column —
+    // the same shape entries had before the Goal contract existed.
+    const created = await request.post(`${API}/calendar/entries`, {
+      headers,
+      data: {
+        calendar_id: calendarId,
+        entry_type: 'FLEXIBLE_ACTIVITY',
+        title: `هدف قدیمی ${Date.now()}`,
+        all_day: true,
+        start_at: new Date('2024-06-10T00:00:00+03:30'),
+        end_at: new Date('2024-06-12T23:59:59+03:30'),
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const id = (await created.json()).data.id as string;
+
+    // The goals read is "every all-day entry in the period", so the old entry is
+    // shown as a goal instead of being ignored.
+    const goals = await request.get(`${API}/calendar/goals?view=month&anchor=2024-06-15`, { headers });
+    expect(goals.ok(), await goals.text()).toBeTruthy();
+    const ids = ((await goals.json()).data.goals as Array<{ id: string }>).map((goal) => goal.id);
+    expect(ids).toContain(id);
+  });
+
   test('a period without goals says so instead of showing an empty area', async ({ page }) => {
     await signIn(page, current);
     await page.goto('/calendar');

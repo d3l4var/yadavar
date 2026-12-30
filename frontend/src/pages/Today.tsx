@@ -105,7 +105,7 @@ export default function Today() {
         )}
       </section>
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="mb-5 grid gap-3 sm:grid-cols-3" data-testid="today-summary-stats">
         <div className="card p-4">
           <p className="text-xs text-ink-500">{t('today.freeTime')}</p>
           <p className="mt-1 text-2xl font-bold">

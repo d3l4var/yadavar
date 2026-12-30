@@ -37,7 +37,8 @@ async function statusOf(request: APIRequestContext, token: string, id: string): 
 
 async function eventKinds(request: APIRequestContext, token: string, id: string): Promise<string[]> {
   const res = await request.get(`${API}/tasks/${id}/execution-events`, { headers: auth(token) });
-  return ((await res.json()).data.events as Array<{ kind: string }>).map((event) => event.kind);
+  // API returns newest-first; normalize to chronological order for the lifecycle contract.
+  return ((await res.json()).data.events as Array<{ kind: string }>).map((event) => event.kind).reverse();
 }
 
 test.describe('core journey — one task through every surface', () => {

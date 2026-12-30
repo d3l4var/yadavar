@@ -267,6 +267,17 @@ export default function Tasks() {
     onError: (error) => notify(errorMessage(error), 'error'),
   });
 
+  // Pausing is an execution event, not a task-status change: the task remains
+  // IN_PROGRESS so Continue Assist can resume the same attempt later.
+  const pause = useMutation({
+    mutationFn: (id: string) => post(`/tasks/${id}/execution-events`, { kind: 'PAUSED' }),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('tasks.pausedToast'), 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
   const update = useMutation({
     mutationFn: (body: Record<string, unknown>) => patch<Task>(`/tasks/${selectedId}`, body),
     onSuccess: () => {
@@ -912,9 +923,21 @@ export default function Tasks() {
 
             {task.status !== 'COMPLETED' && (
               <div className="flex flex-wrap gap-2">
-                <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
-                  <Play size={15} /> {t('tasks.startBtn')}
-                </button>
+                {task.status !== 'IN_PROGRESS' ? (
+                  <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
+                    <Play size={15} /> {t('tasks.startBtn')}
+                  </button>
+                ) : (
+                  <button
+                    className="btn-soft"
+                    data-testid="task-pause"
+                    onClick={() => pause.mutate(task.id)}
+                    disabled={pause.isPending}
+                    type="button"
+                  >
+                    {t('tasks.pauseBtn')}
+                  </button>
+                )}
                 <button className="btn-primary" onClick={() => complete.mutate(task.id)} type="button">
                   <CheckCircle2 size={15} /> {t('tasks.doneBtn')}
                 </button>

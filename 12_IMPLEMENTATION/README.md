@@ -10,8 +10,8 @@
 |---|---|
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۳۸ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۶ Playwright (۵۰ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| تست | ۱۴۴۳ unit (۹۶ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۴ Playwright (۵۰ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۳۸ unit (۹۵ suite)
+npm run build && npx jest            # ۱۴۴۳ unit (۹۶ suite)
 npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,13 +134,13 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۳۸/۱۴۳۸ (۹۵ suite) |
+| `npm test` | ۱۴۴۳/۱۴۴۳ (۹۶ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۷۶/۱۷۶ (۵۰ فایل) |
+| `npx playwright test` | ۱۸۴/۱۸۴ (۵۰ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
-| `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۳۰ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
+| `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
@@ -522,7 +522,7 @@ i18n 685 کلید × ۳ زبان · openapi سبز (۱۱۸ مسیر سرو‌ش�
 |---|---|---|
 | پشتیبان | `pg_dump` + نگهداری ۳۰ روز، **هرگز بازیابی نشده** | `sha256` کنار هر دامپ + `scripts/backup-drill.sh` که در پایگاه دادهٔ موقت بازمی‌گرداند و ردیف‌ها را مقایسه می‌کند |
 | بازیابی | نداشت | `scripts/restore-db.sh`؛ بازنویسی زنده فقط با `--to-live` + `CONFIRM_RESTORE=yes` |
-| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | نقش اپ `yadavar` بدون `CREATEDB`؛ نقش `yadavar_ops` (LOGIN CREATEDB، عضو `yadavar`) فقط برای `CREATE/DROP DATABASE`؛ اعتبارنامه‌ها در `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
+| نقش‌های DB | نقش اپ `yadavar` با `CREATEDB` (برای DB موقت drill) | چهار نقش جدا (#179 بند ۴): `yadavar_migrate` مالک schema (DDL)، `yadavar` فقط DML بدون `CREATEDB`/`CREATE`، `yadavar_backup` فقط `SELECT`، `yadavar_ops` فقط `CREATE/DROP DATABASE`؛ `scripts/db-roles-split.sh` + `scripts/check-db-roles.sh` (۱۳ چک)؛ اعتبارنامه‌ها در `backend/.env` و `/etc/yadavar/ops.env` (root-only) و `scripts/db-creds.sh` — هیچ رمزی در اسکریپت هاردکد نیست |
 | زمان‌بندی | نداشت | `yadavar-backup.timer` روزانه ۰۳:۳۰ با `Persistent=true` |
 | سقف نرخ | حافظهٔ پروسه (ضرب در تعداد نمونه) | `RedisThrottlerStorage` — شمارندهٔ مشترک در Redis، fail-open در قطع کش |
 
@@ -667,6 +667,12 @@ heartbeat هر ۳۰ ثانیه است؛ بدون جدول و مایگریشن. �
 مرجع: #153، #131 (پروفایل ساختاریافته)، #132 (ADR-SEC-002).
 
 ---
+
+## v0.43 — پایش، کمینه‌سازی دسترسی و اثبات هستهٔ تجربه
+
+پایش Jobهای پس‌زمینه و وابستگی‌ها (#192، #197)، سفر هستهٔ تجربه در Playwright (#193،
+#199)، رجیستری وضعیت قابلیت‌ها (#200) و تفکیک چهار نقش دیتابیس + حذف سه جدول خاموش
+(#201). یادداشت کامل: `12_IMPLEMENTATION/RELEASE_NOTES_0.43.0.md`.
 
 ## v0.42 — تثبیت: چرخهٔ عمر وظیفه، تقویم منطقه‌ای، اتمیک‌سازی زمان‌بندی
 
@@ -859,3 +865,40 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 
 تاریخچهٔ اجرای همان وظیفه در پایان `STARTED, PAUSED, RESUMED, COMPLETED` است — هر سطح
 همان وضعیتی را می‌خواند که سطح قبلی جا گذاشته است.
+
+### شاخص‌های عملیاتی: وضعیت وابستگی‌ها و تازگی پشتیبان (ادامهٔ #182)
+
+- **`yadavar_dependency_up{name="postgres"|"redis"}`** — در زمان scrape با ping واقعی
+  (مهلت ۱٫۵ ثانیه) مقدار ۱ یا ۰ می‌گیرد؛ `/health` هم همان وضعیت db/cache را گزارش می‌کند.
+- **اسکریپت‌های پشتیبان نتیجه را در Redis ثبت می‌کنند** و `/metrics` آن‌ها را به
+  timestamp تبدیل می‌کند:
+  `yadavar_backup_last_success_timestamp_seconds`،
+  `yadavar_backup_last_failure_timestamp_seconds` و
+  `yadavar_backup_last_drill_timestamp_seconds{result="ok"|"failed"}`.
+  `scripts/backup-db.sh` (روی هاست، تایمر روزانهٔ ۰۳:۳۰) با `trap ERR` شکست را ثبت
+  می‌کند و در موفقیت فایل/sha256/اندازه را؛ `scripts/backup-drill.sh` نتیجهٔ تمرین
+  بازیابی را در هر دو مسیر موفق/ناموفق ثبت می‌کند.
+- **`scripts/probe-ops.mjs`** — ۱۰ probe زنده: ping هر دو وابستگی، توافق `/health`، وجود
+  پشتیبان موفق و تازگی آن (بیش از ۲۶ ساعت = هشدار)، تازگی تمرین بازیابی (بیش از ۸ روز =
+  هشدار)، و اینکه هیچ شکستی بعد از آخرین موفقیت ثبت نشده باشد.
+
+### سه شکاف باقی‌ماندهٔ #183
+
+- **«امروز» پاسخ می‌دهد:** در همان سفر هسته، پس از ثبت سریع، کارت اقدام بعدی در صفحهٔ
+  امروز همان وظیفه را نام می‌برد (`next-action-card` / `next-action-title`) — نه فهرست
+  امکانات.
+- **سازگاری دادهٔ قدیمی:** خواندن `/calendar/goals` «هر entry تمام‌روز در بازه» است، پس
+  entryای که پیش از قرارداد Goal ساخته شده هم به‌عنوان Goal دیده می‌شود؛ تست
+  `calendar-goals.spec.ts` یک entry تمام‌روز در ماه گذشته می‌سازد و حضورش را در
+  `goals` تأیید می‌کند.
+- **سه زبان:** گیت سلامت UI (`ui-audit.spec.ts`) حالا هر هفت صفحه را در `fa`، `en` و
+  `ar` می‌راند — جهت و `lang`، نبود کلید خام/undefined/NaN، نبود سرریز افقی در ۳۷۵px و
+  نبود کلاس جهت فیزیکی؛ عربی هم RTL است ولی رشته‌هایش بلندترند.
+
+## رجیستری وضعیت قابلیت‌ها (#181)
+
+[`CAPABILITY_STATUS_REGISTRY_v1.0.md`](./CAPABILITY_STATUS_REGISTRY_v1.0.md) برای هر قابلیت
+چهار حالت مستقل را ثبت می‌کند — PLANNED → IMPLEMENTED → VERIFIED → RELEASED — همراه با
+مشکل کاربر، وابستگی، معیار پذیرش و شاهد اجراشدنی (نام تست/probe). هر PR که رفتار قابلیتی
+را تغییر دهد همان ردیف را به‌روز می‌کند؛ «کد نوشته شد» با «اثبات شد» و «منتشر شد» یکی
+گرفته نمی‌شود.

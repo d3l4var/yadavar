@@ -23,7 +23,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MIGRATIONS="${ROOT}/backend/prisma/migrations"
 
-BASE_URL="${DATABASE_URL:?DATABASE_URL must be set}"
+BASE_URL="${MIGRATION_DATABASE_URL:-${DATABASE_URL:?DATABASE_URL must be set}}"
 # libpq rejects Prisma's ?schema=public query parameter.
 BASE_URL="${BASE_URL%%\?*}"
 SERVER_URL="${BASE_URL%/*}"
@@ -35,7 +35,7 @@ TMPDIR="$(mktemp -d)"
 # Creating/dropping a database needs CREATEDB, which the app role no longer has
 # (#59). Use the ops role when it is configured (container: /etc/yadavar/ops.env),
 # otherwise the DATABASE_URL role (CI's postgres user is superuser). The scratch
-# database is owned by the app role so migrate.sh can create tables in it.
+# database is owned by the migration role so migrate.sh can create tables in it.
 admin_psql() {
   if [ -r /etc/yadavar/ops.env ] && [ -f "${ROOT}/scripts/db-creds.sh" ]; then
     ( set -a; . "${ROOT}/scripts/db-creds.sh" ops; psql -h 127.0.0.1 -U "${PGUSER}" -d postgres -q "$@" )
@@ -52,7 +52,7 @@ trap cleanup EXIT
 
 echo "==> scratch database ${SCRATCH_DB}"
 if [ -r /etc/yadavar/ops.env ] && [ -f "${ROOT}/scripts/db-creds.sh" ]; then
-  admin_psql -c "CREATE DATABASE \"${SCRATCH_DB}\" OWNER yadavar;"
+  admin_psql -c "CREATE DATABASE \"${SCRATCH_DB}\" OWNER yadavar_migrate;"
 else
   admin_psql -c "CREATE DATABASE \"${SCRATCH_DB}\";"
 fi
@@ -71,7 +71,7 @@ for name in "${ALL[@]:0:${#ALL[@]}-1}"; do
   cp -r "${MIGRATIONS}/${name}" "${TMPDIR}/migrations/"
 done
 
-DATABASE_URL="${SCRATCH_URL}" MIGRATIONS_DIR="${TMPDIR}/migrations" bash "${ROOT}/scripts/migrate.sh" >/dev/null
+MIGRATION_DATABASE_URL="${SCRATCH_URL}" DATABASE_URL="${SCRATCH_URL}" MIGRATIONS_DIR="${TMPDIR}/migrations" bash "${ROOT}/scripts/migrate.sh" >/dev/null
 
 echo "==> inserting representative data"
 psql "${SCRATCH_URL}" -v ON_ERROR_STOP=1 -q <<'SQL'
@@ -100,7 +100,7 @@ BEFORE=$(psql "${SCRATCH_URL}" -tAc "SELECT (SELECT count(*) FROM users)||'/'||(
 
 echo "==> applying ${LAST} on top of that data"
 cp -r "${MIGRATIONS}/${LAST}" "${TMPDIR}/migrations/"
-DATABASE_URL="${SCRATCH_URL}" MIGRATIONS_DIR="${TMPDIR}/migrations" bash "${ROOT}/scripts/migrate.sh" >/dev/null
+MIGRATION_DATABASE_URL="${SCRATCH_URL}" DATABASE_URL="${SCRATCH_URL}" MIGRATIONS_DIR="${TMPDIR}/migrations" bash "${ROOT}/scripts/migrate.sh" >/dev/null
 
 AFTER=$(psql "${SCRATCH_URL}" -tAc "SELECT (SELECT count(*) FROM users)||'/'||(SELECT count(*) FROM tasks)||'/'||(SELECT count(*) FROM notes)||'/'||(SELECT count(*) FROM calendar_entries)")
 

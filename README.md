@@ -40,7 +40,7 @@
 
 ## وضعیت فعلی پروژه
 
-وضعیت زیر مربوط به شاخهٔ `main` در نسخهٔ **v0.42.0** است. وجود کد، اتصال آن به
+وضعیت زیر مربوط به شاخهٔ `main` در نسخهٔ **v0.43.0** است. وجود کد، اتصال آن به
 رابط کاربری، آزموده‌شدن و آمادگی انتشار چهار موضوع جداگانه‌اند. تنها کپی کاری مخزن،
 `/srv/yadavar` داخل کانتینر `yadavar` است (git و gh داخل کانتینر)؛ توسعه، تست،
 commit و push همان‌جا انجام می‌شود و دایرکتوری محلی روی هاست وجود ندارد.
@@ -52,7 +52,7 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | P3.1 Discovery و یکپارچگی | پیاده‌سازی شده؛ SSRF، رتبه‌بندی، صفحه‌بندی و دوام Audit رفع شده‌اند |
 | AI محلی | Provider محلی و پردازش استخراجی با رضایت کاربر |
 | رجیستری مدل و Model Revision (PS1) | در main؛ Resolver نسخهٔ Revision پشت پرچم `AI_REGISTRY_V2_ENABLED` (پیش‌فرض خاموش) |
-| رابط کاربری: کشوی مطالعهٔ بلوک/رویداد، رنگ لیبل، پنج رنگ خنثی، حالت انتخاب گروهی، مدیریت موقعیت مکانی، سال شمسی | پیاده‌سازی و تست شده (۱۷۶ تست Playwright) |
+| رابط کاربری: کشوی مطالعهٔ بلوک/رویداد، رنگ لیبل، پنج رنگ خنثی، حالت انتخاب گروهی، مدیریت موقعیت مکانی، سال شمسی | پیاده‌سازی و تست شده (۱۸۴ تست Playwright) |
 | P3.2 وب‌هوک خروجی | پیاده‌سازی و تست شده — امضای HMAC-SHA256، کلید رمزنگاری‌شده، گارد SSRF، تلاش دوبارهٔ مستند، بخش تنظیمات |
 | P3.3 شفافیت و کنترل هر ماژول | پیاده‌سازی و تست شده — کلید جدا برای هر ماژول، گیت سمت سرور، داشبورد حریم خصوصی |
 | P3.4 OAuth 2.0 (Authorization Code) | پیاده‌سازی و تست شده — ثبت اپ، تأیید، تبادل کد، rotation، اجرای scope روی API |
@@ -77,8 +77,8 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | اپلیکیشن موبایل React Native | وجود ندارد؛ کلاینت اجرایی وب است |
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
-خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۴۳۸ unit، ۲۳۳ e2e روی
-PostgreSQL/Redis واقعی، ۱۷۶ Playwright، smoke با ۱۰۸ بررسی و ۱۹۰ پروب HTTP
+خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۴۴۳ unit، ۲۳۳ e2e روی
+PostgreSQL/Redis واقعی، ۱۸۴ Playwright، smoke با ۱۰۸ بررسی و ۱۹۰ پروب HTTP
 (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector).
 
 **دروازه‌های انتشار (Release Gate):**
@@ -104,10 +104,10 @@ PostgreSQL/Redis واقعی، ۱۷۶ Playwright، smoke با ۱۰۸ بررسی �
 |---|---|---|---|
 | OAuth 2.0 (Authorization Code) | `oauth_clients`، `oauth_tokens` | `probe-live-integrations` ۱۵/۱۵ | آماده؛ نیازمند ثبت اپ توسط کاربر |
 | وب‌هوک خروجی | `webhook_subscriptions`، `webhook_deliveries` | e2e وب‌هوک + SSRF guard | آماده؛ نیازمند اشتراک |
-| Discovery (منابع بیرونی) | `discovery_ingestion_logs` | ۱۲ منبع تعریف‌شده، `probe-p31` | آماده؛ نیازمند تنظیم منابع |
+| Discovery (منابع بیرونی) | — (جدول `discovery_ingestion_logs` در `0030_drop_dormant_tables` حذف شد) | ۱۸ منبع تعریف‌شده، `probe-p31` | منابع فعال؛ لاگ ingestion نویسنده ندارد و حذف شد |
 | پروژه‌ها و وابستگی‌ها | `projects`، `task_dependencies` | مدل و API | آماده؛ استفادهٔ محصولی ندارد |
-| زمان‌بندی و تکرار | `schedules`، `recurring_task_instances` | `recurrence_patterns` ۱۱۲ ردیف فعال | تکرار فعال است؛ `schedules` بلااستفاده |
-| سلامت provider | `ai_provider_health` | `probe-llm-health` | آماده؛ جدولش هنوز نوشته نمی‌شود |
+| زمان‌بندی و تکرار | — (`schedules` و `recurring_task_instances` در `0030_drop_dormant_tables` حذف شدند) | `recurrence_patterns` فعال | تکرار فعال است؛ دو جدول بلااستفاده حذف شدند |
+| سلامت provider | `ai_provider_health` | `probe-llm-health` | جدولش خوانده می‌شود (`resolver-v2`) ولی نویسنده ندارد — گاف ثبت‌شده |
 
 ## معماری و فناوری
 
@@ -192,14 +192,14 @@ npm run dev
 # Backend — از پوشه backend
 npm run typecheck
 npm run lint          # ESLint نوع‌آگاه؛ باید بدون خروجی باشد
-npm test              # ۱۴۳۸ تست واحد
+npm test              # ۱۴۴۳ تست واحد
 npm run test:e2e      # ۲۳۳ تست یکپارچه روی PostgreSQL و Redis واقعی
 npm run build
 
 # Frontend — از پوشه frontend
 npm run typecheck
 npm run build
-npx playwright test   # ۱۷۶ سفر کاربری + گیت سلامت UI در ۳۷۵px
+npx playwright test   # ۱۸۴ سفر کاربری + گیت سلامت UI در ۳۷۵px
 ~~~
 
 برای Gateهای تکمیلی، اسکریپت‌های Smoke، Edge Case، هم‌زمانی و OpenAPI را مطابق [راهنمای پیاده‌سازی](./12_IMPLEMENTATION/README.md) اجرا کنید.

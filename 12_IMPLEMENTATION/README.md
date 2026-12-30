@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۵ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۰ مایگریشن از 0001_init تا 0029_task_schedule_link_unique؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۳۸ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۴ Playwright (۴۸ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۳۸ unit (۹۵ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۷۵ Playwright (۴۹ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -137,7 +137,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `npm test` | ۱۴۳۸/۱۴۳۸ (۹۵ suite) |
 | `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۷۴/۱۷۴ (۴۸ فایل) |
+| `npx playwright test` | ۱۷۵/۱۷۵ (۴۹ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۵ جدول · ۶۴ enum · ۳۰ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۸ جدول بدون ردیف |
@@ -839,3 +839,23 @@ Continue Assist است؛ وضعیتی که بدون رویداد عوض شود،
 
 تست واحد: `scheduler.service.spec.ts` — ثبت outcomeها (ran/failed/skipped)، آخرین موفقیت
 فقط روی موفقیت، ذخیرهٔ آخرین اجرا و خواندن آن با وضعیت قفل، و `null` برای Job بدون سابقه.
+
+## سفر هستهٔ تجربه (issue #183)
+
+یک سناریوی سرتاسری ثبت‌شده در Playwright — `frontend/e2e/core-journey.spec.ts` — که
+Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثبات می‌کند: یک وظیفه از لحظهٔ ثبت
+تا بسته‌شدن روز:
+
+1. **ثبت سریع** با `Ctrl+K` (Quick Capture) — وظیفه در فهرست ظاهر می‌شود.
+2. **خردکردن** در کشوی وظیفه: دو گام واقعی اضافه می‌شود و گام اول تیک می‌خورد.
+3. **برنامه‌ریزی درون تقویم**: حالت «شروع و پایان» با بلوک ۴۵ دقیقه‌ای؛ وضعیت `SCHEDULED`.
+4. **شروع با Assist**: کارت گام ناقص («نوشتن پیش‌نویس») را پیشنهاد می‌دهد و «شروع این گام»
+   رویداد `STARTED` را ثبت می‌کند.
+5. **وقفه**: رویداد `PAUSED` (وضعیت همان `IN_PROGRESS` می‌ماند).
+6. **بازگشت با Continue Assist**: کارت همان گام را نشان می‌دهد و «ادامه از این گام» رویداد
+   `RESUMED` را ثبت می‌کند.
+7. **تکمیل** از کشو: رویداد `COMPLETED` و وضعیت `COMPLETED`.
+8. **مرور روزانه**: پنل بازبینی در صفحهٔ وظایف، شمارندهٔ «انجام‌شده» را ۱ نشان می‌دهد.
+
+تاریخچهٔ اجرای همان وظیفه در پایان `STARTED, PAUSED, RESUMED, COMPLETED` است — هر سطح
+همان وضعیتی را می‌خواند که سطح قبلی جا گذاشته است.

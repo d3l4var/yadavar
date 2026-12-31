@@ -6,6 +6,7 @@ import { AppError } from '../../common/http/app-error';
 import { ModelResolverService, type ResolvedModel } from './resolver.service';
 import { ModelResolverServiceV2 } from './resolver-v2.service';
 import { ModelCapabilityRegistryService } from './registry.service';
+import { ProviderHealthWriter } from './provider-health.writer';
 import {
   ModelAdapterError,
   estimateTokens,
@@ -22,9 +23,8 @@ import type { AiCapability, AiDataClass } from './resolver';
  * provider or an adapter; it takes a capability and a data class and returns an
  * answer plus the accounting that proves what happened.
  *
- * The ledger write is fire-and-forget in the same spirit as the audit trail: a
- * broken counter must not fail a user's request, but it is logged loudly because
- * a missing row means a quota that under-counts.
+ * The ledger write is best-effort: a broken counter must not fail a user's
+ * request, but it is logged because a missing row means a quota that under-counts.
  */
 
 export interface OrchestrationRequest {
@@ -56,6 +56,7 @@ export class AiOrchestratorService {
     private readonly resolverV2: ModelResolverServiceV2,
     private readonly registry: ModelCapabilityRegistryService,
     private readonly config: ConfigService,
+    private readonly providerHealth: ProviderHealthWriter,
   ) {}
 
   /**
@@ -86,11 +87,9 @@ export class AiOrchestratorService {
       estimated_input_tokens: estimateTokens(`${request.input.title ?? ''} ${request.input.text}`),
     });
 
-    // The revision resolver knows which immutable revision answered; the rule
-    // resolver does not. Recording it when present is what makes the ledger
-    // usable for the model-version display and for the parity window.
+    // Only the revision resolver returns an immutable revision identifier.
+    // Legacy routing must not fabricate a health row for an unknown revision.
     const revisionId = (resolved as { revision_id?: string }).revision_id ?? null;
-
     const deadline = this.timeoutMs();
     const started = Date.now();
 
@@ -112,6 +111,18 @@ export class AiOrchestratorService {
         trace_id: request.trace_id,
         funding_source: resolved.entitlement.funding_source ?? 'SUBSCRIPTION',
       });
+
+      if (revisionId) {
+        // Health is telemetry, not part of the user-facing critical path.
+        // ProviderHealthWriter catches persistence errors; deliberately do not await it.
+        void this.providerHealth.record({
+          provider_id: resolved.model.provider_id,
+          model_revision_id: revisionId,
+          state: 'HEALTHY',
+          reason: 'INVOCATION_SUCCEEDED',
+          observed_at: new Date(),
+        });
+      }
 
       return {
         output: result.output,
@@ -139,6 +150,17 @@ export class AiOrchestratorService {
         error_code: code,
         funding_source: resolved.entitlement.funding_source ?? 'SUBSCRIPTION',
       });
+
+      if (revisionId) {
+        // Keep failure telemetry off the response path as well.
+        void this.providerHealth.record({
+          provider_id: resolved.model.provider_id,
+          model_revision_id: revisionId,
+          state: 'DEGRADED',
+          reason: code,
+          observed_at: new Date(),
+        });
+      }
 
       // 5xx responses never echo internal messages (error-contract rule).
       this.logger.warn(`model ${resolved.model.model_code} failed (${code}) after ${latency}ms`);

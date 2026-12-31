@@ -200,7 +200,12 @@ rotate() { # role file key  (file/key depend on the role)
   local old
   old="$( (grep -m1 "^${key}=" "$file" || true) | cut -d= -f2- )"
   if [ "$file" != "$OPS_ENV" ] && [ -n "$old" ]; then old="$(pw_from_url "$old")"; fi
-  [ -n "$old" ] || old="$(gen_pw)"   # first-time config: nothing to preserve
+  # Rotation must be reversible. Never invent a "previous" password when the
+  # consumer config is missing: it would make rollback restore an unknown secret.
+  [ -n "$old" ] || {
+    echo "refusing: previous credential for $role is missing from $file ($key); restore the known credential before rotation" >&2
+    return 1
+  }
 
   printf '%s\t%s\n' "$role" "$old" >> "$STASH"
   local new; new="$(gen_pw)"

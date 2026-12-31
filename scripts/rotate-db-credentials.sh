@@ -71,6 +71,12 @@ set_url_pw() { # file key user new_pw
   fi
 }
 
+# Extract the password from a postgresql://user:pw@host URL (the stash stores
+# the previous password, not the whole URL, so rollback can write it back).
+pw_from_url() { # url -> password
+  printf "%s" "$1" | sed -E "s|^postgresql://[^:@]*:([^@]*)@.*$|\\1|"
+}
+
 set_env() {
   local file="$1" key="$2" value="$3"
   if grep -q "^${key}=" "$file" 2>/dev/null; then
@@ -115,6 +121,7 @@ if [ "$SELF_TEST" -eq 1 ]; then
   grep -q "^OPS_PGPASSWORD=def$" "$T/ops" || { echo "FAIL set_env update"; exit 1; }
   set_env "$T/ops" OPS_PGUSER "yadavar_ops"
   grep -q "^OPS_PGUSER=yadavar_ops$" "$T/ops" || { echo "FAIL set_env append"; exit 1; }
+  [ "$(pw_from_url "postgresql://yadavar:abc123@127.0.0.1:5432/yadavar?schema=public")" = "abc123" ] || { echo "FAIL pw_from_url"; exit 1; }
   P="$(gen_pw)"
   [ "${#P}" -eq 48 ] || { echo "FAIL generated length"; exit 1; }
   printf '%s' "$P" | grep -Eq '^[0-9a-f]+$' || { echo "FAIL generated charset"; exit 1; }
@@ -172,6 +179,7 @@ rotate() { # role user file key...  (file/key depend on the role)
   current_step="rotate $role: read current config"
   local old
   old="$( (grep -m1 "^${key}=" "$file" || true) | cut -d= -f2- )"
+  if [ "$file" != "$OPS_ENV" ] && [ -n "$old" ]; then old="$(pw_from_url "$old")"; fi
   [ -n "$old" ] || old="$(gen_pw)"   # first-time config: nothing to preserve
 
   printf '%s\t%s\n' "$role" "$old" >> "$STASH"

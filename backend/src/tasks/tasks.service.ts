@@ -439,11 +439,8 @@ export class TasksService {
   async bulk(userId: string, dto: z.infer<typeof TaskBulkSchema>) {
     const ids = [...new Set(dto.ids)];
     if (dto.action === 'delete') {
-      const { count } = await this.prisma.tasks.updateMany({
-        where: { id: { in: ids }, user_id: userId, deleted_at: null },
-        data: { deleted_at: new Date() },
-      });
-      return { action: 'delete' as const, requested: ids.length, affected: count };
+      const affected = await this.prisma.$transaction((tx) => this.deleteTasksWithClient(tx, userId, ids));
+      return { action: 'delete' as const, requested: ids.length, affected };
     }
 
     const status = dto.status!;
@@ -477,9 +474,8 @@ export class TasksService {
   }
 
   async remove(userId: string, id: string) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    await this.prisma.tasks.update({ where: { id }, data: { deleted_at: new Date() } });
+    const affected = await this.prisma.$transaction((tx) => this.deleteTasksWithClient(tx, userId, [id]));
+    if (affected === 0) throw AppError.notFound('Task', id);
     return { deleted: true };
   }
 

@@ -747,7 +747,9 @@ export class CalendarService {
   }
 
   async deleteEntry(userId: string, id: string) {
-    return this.deleteEntryWithClient(this.prisma, userId, id);
+    // Public deletes must be atomic across the entry, event/task links and history.
+    // Internal callers that already own a transaction use deleteEntryWithClient.
+    return this.prisma.$transaction((tx) => this.deleteEntryWithClient(tx, userId, id));
   }
 
   async history(userId: string, entryId: string) {

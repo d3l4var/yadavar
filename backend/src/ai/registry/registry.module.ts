@@ -5,6 +5,7 @@ import { ModelCapabilityRegistryService } from './registry.service';
 import { ModelResolverService } from './resolver.service';
 import { ModelResolverServiceV2 } from './resolver-v2.service';
 import { AiOrchestratorService } from './orchestrator.service';
+import { ProviderHealthWriter } from './provider-health.writer';
 import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
 
 /**
@@ -21,6 +22,7 @@ import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
     ModelCapabilityRegistryService,
     ModelResolverService,
     ModelResolverServiceV2,
+    ProviderHealthWriter,
     AiOrchestratorService,
     {
       provide: ModelAdapterRegistry,
@@ -36,6 +38,7 @@ import { LocalExtractiveAdapter } from './adapters/local-extractive.adapter';
     ModelResolverService,
     ModelResolverServiceV2,
     ModelAdapterRegistry,
+    ProviderHealthWriter,
     AiOrchestratorService,
   ],
 })

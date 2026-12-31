@@ -2859,6 +2859,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContextSnapshot'
+  /learning/lessons:
+    get:
+      tags: [learning]
+      summary: دروس کوتاه متناسب با وضعیت امروز (A-009 — Learning Center)
+      description: |
+        حداکثر دو درس کوتاه از روی سیگنال‌های واقعی امروز: نوع‌های اختلال
+        (`OVERLOAD`، `MISSED_BLOCK`، `CAPACITY_DROP`، `OVERDUE_TASKS`،
+        `UNPLANNED_TIME`)، انرژی چک‌این، و تعداد کارهای باز. حساب تازه (کمتر از
+        سه کار باز) درس «از کجا شروع کنم؟» می‌گیرد؛ روزی که سیگنالی ندارد و
+        حساب جاافتاده است فهرست خالی برمی‌گردد. هر درس `title_key`/`body_key`/
+        `step_key` (کلیدهای i18n در fa/en/ar)، `action_path` و `minutes` دارد.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: فهرست درس‌ها همراه سیگنال‌ها و تاریخ محلی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      lessons:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            topic: { type: string, enum: [first_steps, overload, missed_block, low_energy, overdue, unplanned_time] }
+                            title_key: { type: string }
+                            body_key: { type: string }
+                            step_key: { type: string }
+                            action_path: { type: string }
+                            minutes: { type: integer }
+                      signals:
+                        type: object
+                        properties:
+                          kinds: { type: array, items: { type: string } }
+                          energy: { type: string, nullable: true }
+                          open_task_count: { type: integer }
+                      context:
+                        type: object
+                        properties:
+                          local_date: { type: string }
+                          timezone: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /planning/reentry:
     get:
       tags: [Planning]

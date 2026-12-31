@@ -18,6 +18,7 @@ import { EventsModule } from './events/events.module';
 import { LabelsModule } from './labels/labels.module';
 import { RelationsModule } from './relations/relations.module';
 import { PlanningModule } from './planning/planning.module';
+import { LearningModule } from './learning/learning.module';
 import { scaled } from './common/http/throttle';
 import { RedisThrottlerStorage } from './common/http/redis-throttler.storage';
 import { RetryAfterThrottlerGuard } from './common/http/retry-after-throttler.guard';
@@ -87,6 +88,7 @@ import { FocusModule } from './focus/focus.module';
     LabelsModule,
     RelationsModule,
     PlanningModule,
+    LearningModule,
     NotificationsModule,
     CaptureModule,
     MetricsModule,

@@ -142,6 +142,7 @@ const DYNAMIC_PREFIXES = [
   'insight.days.',
   'labels.profileFields.',
   'labels.profileOptions.',
+  'learning.lessons.',
   'method.hint.',
   'method.type.',
   'nextAction.confidenceLevels.',

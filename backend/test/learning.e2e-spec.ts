@@ -5,6 +5,7 @@ import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
 import { PrismaService } from '../src/common/prisma/prisma.service';
+import { dateKeyAt, zonedStartOfDay } from '../src/calendar/calendar-timezone';
 
 /**
  * A-009 — Learning Center on a real PostgreSQL.
@@ -60,7 +61,12 @@ describe('Learning Center (e2e)', () => {
       .set(auth())
       .send({ energy: 'MEDIUM', minutes_available: 60 })
       .expect(201);
-    const start = new Date(Date.now() + 2 * 36e5);
+    // Anchor the block inside today's *local* day (Asia/Tehran), not "now + 2h":
+    // after ~22:00 Tehran the fixed offset crosses local midnight and the block
+    // lands on tomorrow, so OVERLOAD (which counts today's blocks) vanished and
+    // this test failed late in the evening. Local 01:00–04:00 is always today
+    // and the schedule endpoint accepts a block earlier in the day.
+    const start = new Date(zonedStartOfDay(dateKeyAt(new Date(), 'Asia/Tehran'), 'Asia/Tehran').getTime() + 36e5);
     const end = new Date(start.getTime() + 3 * 36e5);
     for (const title of ['کار اول', 'کار دوم', 'کار سوم']) {
       const created = await request(http)

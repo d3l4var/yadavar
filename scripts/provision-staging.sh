@@ -7,12 +7,16 @@
 # scheduler token, all database roles), removes the deployment's LLM key, seeds
 # demo data and redeploys.
 #
-# Run it as root INSIDE the staging container (a copy of the live one):
+# Run it as root INSIDE the staging container (a copy of the live one). This
+# is destructive — it drops databases and rotates secrets — so two independent
+# guards apply and neither has a force flag to bypass:
 #
-#   sudo bash scripts/provision-staging.sh
+#   1. CONFIRM_TARGET must name the machine this process is running on
+#      (an explicit, typed confirmation, not a generic override);
+#   2. a machine whose hostname equals the live container's name is refused
+#      outright — a staging copy must carry its own identity.
 #
-# It refuses to run in the live container (hostname "yadavar") unless
-# STAGING_FORCE=1 is set, because it drops databases and rotates secrets.
+#   sudo CONFIRM_TARGET="$(hostname)" bash scripts/provision-staging.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,8 +24,13 @@ cd "$ROOT"
 
 LIVE_NAME="${LIVE_CONTAINER:-yadavar}"
 HOST="$(hostname)"
-if [ "$HOST" = "$LIVE_NAME" ] && [ "${STAGING_FORCE:-}" != "1" ]; then
-  echo "refusing to reset the live container '$HOST' — run this inside the staging copy (or set STAGING_FORCE=1)" >&2
+if [ "${CONFIRM_TARGET:-}" != "$HOST" ]; then
+  HINT='sudo CONFIRM_TARGET="$(hostname)" bash scripts/provision-staging.sh'
+  echo "refusing: this reset drops databases and rotates secrets — run: $HINT" >&2
+  exit 1
+fi
+if [ "$HOST" = "$LIVE_NAME" ]; then
+  echo "refusing: hostname '$HOST' is the live container ('$LIVE_NAME') — provisioning runs on a staging copy with its own identity" >&2
   exit 1
 fi
 

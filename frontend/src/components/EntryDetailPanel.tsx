@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Clock, ListTodo, MapPin, Pencil, StickyNote, Trash2 } from 'lucide-react';
-import { del, errorMessage, get, patch } from '../lib/api';
+import { Clock, ListTodo, MapPin, Pencil, RotateCcw, StickyNote, Trash2 } from 'lucide-react';
+import { del, errorMessage, get, patch, post } from '../lib/api';
 import { Badge, Drawer, ErrorState, LoadingBlock, Modal, useToast } from './ui';
 import EntryFields, { type EntryDraft } from './EntryFields';
 import { EventHistory } from './EventHistory';
@@ -90,6 +90,17 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
     onError: (err) => setError(errorMessage(err)),
   });
 
+  // C-010 — undo the last change to this block (the server restores the
+  // previous state from schedule_history and records the undo itself).
+  const undo = useMutation({
+    mutationFn: () => post<CalendarEntry>(`/calendar/entries/${id}/undo`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries();
+      notify(t('calendar.undoToast'), 'success');
+    },
+    onError: (err) => notify(errorMessage(err), 'error'),
+  });
+
   const remove = useMutation({
     mutationFn: () => del(`/calendar/entries/${id}`),
     onSuccess: () => {
@@ -126,6 +137,15 @@ export default function EntryDetailPanel({ id, onClose }: { id: string; onClose:
             <div className="flex flex-wrap gap-2">
               <button className="btn-soft" onClick={openEdit} disabled={data.all_day && !timeZone} type="button" data-testid="entry-edit">
                 <Pencil size={15} /> {t('entryDetail.edit')}
+              </button>
+              <button
+                className="btn-ghost"
+                onClick={() => undo.mutate()}
+                disabled={undo.isPending}
+                type="button"
+                data-testid="entry-undo"
+              >
+                <RotateCcw size={15} /> {t('entryDetail.undo')}
               </button>
               <button
                 className="btn-danger"

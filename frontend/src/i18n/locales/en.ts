@@ -76,6 +76,43 @@ const en = {
     body: '{{count}} days since your last activity. You do not have to catch up — start with one small task.',
     dismiss: 'Not now',
   },
+  learning: {
+    title: 'Short lessons',
+    dismiss: 'Not now',
+    action: 'Do it',
+    lessons: {
+      first_steps: {
+        title: 'Where do I start?',
+        body: 'Three places matter here: Today shows the next action, Tasks is where you create and sort, Calendar holds the time blocks.',
+        step: 'Create your first task in Tasks, then come back to Today to see the next suggestion.',
+      },
+      overload: {
+        title: "Today's plan asks for more than the day has",
+        body: 'When the scheduled minutes add up to more than the real time today, the plan fails — not your willpower.',
+        step: 'In the rebuild card, move the biggest task to tomorrow or make it smaller.',
+      },
+      missed_block: {
+        title: 'A block that passed without starting',
+        body: 'Long blocks are hard to start; the mind responds better to a small beginning.',
+        step: 'Shorten the block to 20–30 minutes and attach one small task to it.',
+      },
+      low_energy: {
+        title: 'A low-energy day',
+        body: 'Low energy is data, not a verdict; a lighter plan rescues the same day.',
+        step: 'Fill in today’s check-in with low energy and your real minutes so the plan lightens itself.',
+      },
+      overdue: {
+        title: 'Overdue work is pressure, not failure',
+        body: 'A past due date means the task is no longer scheduled properly — not that you fell short.',
+        step: 'Open one overdue task and move its date to a day that really has room.',
+      },
+      unplanned_time: {
+        title: 'Do not fill the free time',
+        body: 'Unplanned time is not rest unless you choose it; that is exactly where a small task fits.',
+        step: 'Put one small task in the free window, or consciously count it as rest.',
+      },
+    },
+  },
   today: {
     title: 'Today',
     continued: 'Continued',

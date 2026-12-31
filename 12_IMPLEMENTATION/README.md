@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۶۶ unit (۹۷ suite) + ۲۳۴ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۷۲ unit (۹۸ suite) + ۲۳۵ e2e (PostgreSQL/Redis واقعی) + ۱۸۹ Playwright (۵۳ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۶۶ unit (۹۷ suite)
-npm run test:e2e                     # ۲۳۴ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۴۷۲ unit (۹۸ suite)
+npm run test:e2e                     # ۲۳۵ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,10 +134,10 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۶۶/۱۴۶۶ (۹۷ suite) |
-| `npm run test:e2e` | ۲۳۴/۲۳۴ (۷ suite) |
+| `npm test` | ۱۴۷۲/۱۴۷۲ (۹۸ suite) |
+| `npm run test:e2e` | ۲۳۵/۲۳۵ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۸۸/۱۸۸ (۵۲ فایل) |
+| `npx playwright test` | ۱۸۹/۱۸۹ (۵۳ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
 | `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
@@ -977,3 +977,24 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
   در ۱٫۵ برابر، بازگشت به ظرفیت تطبیقی بدون چک‌این) و
   `test/overload-detection.e2e-spec.ts` روی PostgreSQL واقعی (چک‌این ۶۰ دقیقه و دو کار
   ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۰ دقیقه → پرچم برداشته می‌شود).
+
+## مرکز آموزش (A-009 — Learning Center)
+
+قابلیت مرحلهٔ سه: آموزش کوتاه در لحظهٔ نیاز، مستقل از مسیر درمانی. درس از روی
+سیگنال‌های واقعی امروز انتخاب می‌شود (نوع‌های اختلال، انرژی چک‌این، تعداد کارهای باز)
+و حداکثر دو درس در کارت «آموزش کوتاه» صفحهٔ امروز می‌آید — هر درس یک عنوان، یک توضیح
+دو خطی، یک گام عملی و پیوند به جایی که آن گام انجام می‌شود.
+
+- `learning-rules.ts` (تابع خالص `pickLessons`): حساب تازه (کمتر از سه کار باز) درس
+  «از کجا شروع کنم؟» می‌گیرد؛ سپس به ترتیب `OVERLOAD` → `MISSED_BLOCK` →
+  `CAPACITY_DROP` → `OVERDUE_TASKS` → `UNPLANNED_TIME`؛ انرژی کم بدون افت ظرفیت هم
+  یک درس اضافه می‌کند. روزی که سیگنالی ندارد فهرست خالی است و کارتی دیده نمی‌شود.
+- `GET /learning/lessons` (`LearningService`): خروجی `lessons[]` (با `title_key`/
+  `body_key`/`step_key`، `action_path`، `minutes`)، `signals` و `context`.
+- Frontend: `LearningCard` زیر کارت اختلال‌ها؛ «فعلاً نه» برای همان روز در
+  `localStorage`؛ کلیدهای `learning.*` در fa/en/ar (و `learning.lessons.` در
+  `DYNAMIC_PREFIXES` گیت i18n).
+- OpenAPI: `/learning/lessons` مستند شد.
+- تست: `learning-rules.spec.ts` (۶ تست)، `test/learning.e2e-spec.ts` روی PostgreSQL
+  واقعی (حساب تازه → `first_steps`؛ سه کار و چک‌این ۶۰ دقیقه با دو کار زمان‌بندی‌شده
+  → `overload`)، و `frontend/e2e/learning-center.spec.ts`.

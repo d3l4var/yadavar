@@ -405,6 +405,22 @@ export type FeedbackReason = 'MISFIT' | 'NO_TIME' | 'LOW_ENERGY' | 'BLOCKED' | '
 
 export type ExecutionEventKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
+export interface LearningLesson {
+  id: string;
+  topic: string;
+  title_key: string;
+  body_key: string;
+  step_key: string;
+  action_path: string;
+  minutes: number;
+}
+
+export interface LearningReport {
+  lessons: LearningLesson[];
+  signals: { kinds: string[]; energy: string | null; open_task_count: number };
+  context: { local_date: string; timezone: string };
+}
+
 export interface ReentryReport {
   needs_reentry: boolean;
   days_away: number | null;

@@ -6,6 +6,7 @@ import OnboardingCard from '../components/OnboardingCard';
 import NextActionCard from '../components/NextActionCard';
 import BlockedList from '../components/BlockedList';
 import DisruptionCard from '../components/DisruptionCard';
+import LearningCard from '../components/LearningCard';
 import FocusRoomCard from '../components/FocusRoomCard';
 import InsightCard from '../components/InsightCard';
 import { SuggestionList } from '../components/discovery/SuggestionList';
@@ -170,6 +171,7 @@ export default function Today() {
         <OnboardingCard />
         <CheckinCard />
         <DisruptionCard />
+        <LearningCard />
         <InsightCard />
         <FocusRoomCard />
       </div>

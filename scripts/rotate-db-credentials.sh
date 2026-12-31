@@ -34,7 +34,7 @@
 # hex-only by construction, so no escaping is needed anywhere. No command in
 # this script echoes a credential; psql output is suppressed; the stash file
 # holds previous passwords under 0600 and is deleted on success.
-set -euo pipefail
+set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
 DB="${PGDATABASE:-yadavar}"
@@ -86,9 +86,22 @@ set_env() {
   fi
 }
 
+# Short label (as used on the command line, --only app) → database role name.
+# ALTER ROLE needs the real role name; passing the label was the bug the
+# staging drill caught (ALTER ROLE ops → role "ops" does not exist).
+db_role() {
+  case "$1" in
+    app) echo yadavar;;
+    migrate) echo yadavar_migrate;;
+    backup) echo yadavar_backup;;
+    ops) echo yadavar_ops;;
+    *) return 1;;
+  esac
+}
+
 # One real connection as the role, with the password we just wrote.
-verify_role() { # role user password
-  local role="$1" user="$2" pw="$3"
+verify_role() { # user password
+  local user="$1" pw="$2"
   PGPASSWORD="$pw" psql -h 127.0.0.1 -U "$user" -d "$DB" -Atqc 'SELECT 1' >/dev/null 2>&1
 }
 
@@ -125,6 +138,11 @@ if [ "$SELF_TEST" -eq 1 ]; then
   P="$(gen_pw)"
   [ "${#P}" -eq 48 ] || { echo "FAIL generated length"; exit 1; }
   printf '%s' "$P" | grep -Eq '^[0-9a-f]+$' || { echo "FAIL generated charset"; exit 1; }
+  [ "$(db_role app)" = "yadavar" ] || { echo "FAIL db_role app"; exit 1; }
+  [ "$(db_role migrate)" = "yadavar_migrate" ] || { echo "FAIL db_role migrate"; exit 1; }
+  [ "$(db_role backup)" = "yadavar_backup" ] || { echo "FAIL db_role backup"; exit 1; }
+  [ "$(db_role ops)" = "yadavar_ops" ] || { echo "FAIL db_role ops"; exit 1; }
+  db_role nope >/dev/null 2>&1 && { echo "FAIL db_role unknown"; exit 1; }
   echo "SELF TEST OK (offline helpers only — no database touched)"
   exit 0
 fi
@@ -174,8 +192,9 @@ cleanup_ok() { if [ "$KEEP_STASH" -eq 1 ]; then echo "stash kept at $STASH — d
 current_step="init"
 trap 'echo "ROTATION ABORTED at step: $current_step (stash: $STASH — previous passwords are in there)" >&2' ERR
 
-rotate() { # role user file key...  (file/key depend on the role)
-  local role="$1" user="$2" file="$3" key="$4"
+rotate() { # role file key  (file/key depend on the role)
+  local role="$1" file="$2" key="$3"
+  local user; user="$(db_role "$role")"
   current_step="rotate $role: read current config"
   local old
   old="$( (grep -m1 "^${key}=" "$file" || true) | cut -d= -f2- )"
@@ -186,7 +205,7 @@ rotate() { # role user file key...  (file/key depend on the role)
   local new; new="$(gen_pw)"
 
   current_step="rotate $role: ALTER ROLE"
-  alter_pw "$role" "$new"
+  alter_pw "$user" "$new"
   current_step="rotate $role: write consumers"
   if [ "$file" = "$OPS_ENV" ]; then
     if [ "$role" = "backup" ]; then
@@ -199,12 +218,17 @@ rotate() { # role user file key...  (file/key depend on the role)
     set_url_pw "$file" "$key" "$user" "$new"
   fi
   current_step="rotate $role: verify connection"
-  verify_role "$role" "$user" "$new"
+  if ! verify_role "$user" "$new"; then
+    echo "verify failed for $role — rolling that role back" >&2
+    rollback "$role" "$file" "$key" "$old"
+    return 1
+  fi
 }
 
-rollback() { # role user file key stash_line
-  local role="$1" user="$2" file="$3" key="$4" old="$5"
-  alter_pw "$role" "$old"
+rollback() { # role file key old_pw
+  local role="$1" file="$2" key="$3" old="$4"
+  local user; user="$(db_role "$role")"
+  alter_pw "$user" "$old"
   if [ "$file" = "$OPS_ENV" ]; then
     if [ "$role" = "backup" ]; then
       set_env "$file" BACKUP_PGUSER "$user"; set_env "$file" BACKUP_PGPASSWORD "$old"
@@ -214,16 +238,16 @@ rollback() { # role user file key stash_line
   else
     set_url_pw "$file" "$key" "$user" "$old"
   fi
-  verify_role "$role" "$user" "$old"
+  verify_role "$user" "$old"
 }
 
 APP_ROTATED=0
 for r in "${ROLES[@]}"; do
   case "$r" in
-    app)     rotate "$r" yadavar         "$ENV_FILE" DATABASE_URL; APP_ROTATED=1;;
-    migrate) rotate "$r" yadavar_migrate "$ENV_FILE" MIGRATION_DATABASE_URL;;
-    backup)  rotate "$r" yadavar_backup  "$OPS_ENV"  BACKUP_PGPASSWORD;;
-    ops)     rotate "$r" yadavar_ops     "$OPS_ENV"  OPS_PGPASSWORD;;
+    app)     rotate app "$ENV_FILE" DATABASE_URL; APP_ROTATED=1;;
+    migrate) rotate migrate "$ENV_FILE" MIGRATION_DATABASE_URL;;
+    backup)  rotate backup "$OPS_ENV" BACKUP_PGPASSWORD;;
+    ops)     rotate ops "$OPS_ENV" OPS_PGPASSWORD;;
   esac
   echo "  rotated + verified: $r"
 done
@@ -233,7 +257,7 @@ if [ "$APP_ROTATED" -eq 1 ]; then
   if ! restart_api; then
     echo "health check failed after restart — rolling back the runtime role"
     old="$( (grep -P '^app\t' "$STASH" || true) | cut -f2- )"
-    rollback app yadavar "$ENV_FILE" DATABASE_URL "$old"
+    rollback app "$ENV_FILE" DATABASE_URL "$old"
     systemctl restart "$API_SERVICE"
     exit 1
   fi

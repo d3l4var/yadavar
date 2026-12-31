@@ -511,7 +511,7 @@ export interface ApiErrorBody {
 }
 
 
-export type DisruptionKind = 'OVERDUE_TASKS' | 'MISSED_BLOCK' | 'CAPACITY_DROP' | 'UNPLANNED_TIME';
+export type DisruptionKind = 'OVERDUE_TASKS' | 'MISSED_BLOCK' | 'CAPACITY_DROP' | 'UNPLANNED_TIME' | 'OVERLOAD';
 
 export interface Disruption {
   kind: DisruptionKind;

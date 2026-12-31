@@ -7,7 +7,7 @@
  * verdict. Nothing here counts failures or blames the user.
  */
 
-export type DisruptionKind = 'OVERDUE_TASKS' | 'MISSED_BLOCK' | 'CAPACITY_DROP' | 'UNPLANNED_TIME';
+export type DisruptionKind = 'OVERDUE_TASKS' | 'MISSED_BLOCK' | 'CAPACITY_DROP' | 'UNPLANNED_TIME' | 'OVERLOAD';
 export type Severity = 'low' | 'medium' | 'high';
 
 export interface Disruption {
@@ -117,6 +117,36 @@ export function detectDisruptions(input: DisruptionInput): Disruption[] {
       severity: free >= 120 ? 'medium' : 'low',
       message_key: 'disruption.unplannedTime',
       detail: { free_minutes: free },
+    });
+  }
+
+  // 5. A-011 — the plan itself asks for more than the day has. The system
+  //    built this load, so it is the system that says so first: the minutes
+  //    of the tasks scheduled into today's blocks against the time the user
+  //    actually declared (or the adaptive capacity when there is no check-in).
+  const todayBlocks = new Set(input.blocks.map((block) => block.id));
+  const plannedTasks = input.tasks.filter(
+    (task) => !TERMINAL.has(task.status) && !!task.scheduled_slot_id && todayBlocks.has(task.scheduled_slot_id),
+  );
+  const plannedMinutes = plannedTasks.reduce(
+    (total, task) => total + Math.max(5, task.estimated_duration_minutes ?? 30),
+    0,
+  );
+  const availableMinutes = input.checkin?.minutes_available ?? input.capacity.time_minutes;
+  if (availableMinutes > 0 && plannedMinutes > availableMinutes) {
+    found.push({
+      kind: 'OVERLOAD',
+      severity: plannedMinutes >= availableMinutes * 1.5 ? 'high' : 'medium',
+      message_key: 'disruption.overload',
+      detail: {
+        planned_minutes: plannedMinutes,
+        available_minutes: availableMinutes,
+        over_by_minutes: plannedMinutes - availableMinutes,
+        task_ids: [...plannedTasks]
+          .sort((a, b) => (b.estimated_duration_minutes ?? 30) - (a.estimated_duration_minutes ?? 30))
+          .slice(0, 5)
+          .map((task) => task.id),
+      },
     });
   }
 

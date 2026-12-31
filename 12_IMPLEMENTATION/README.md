@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۶۳ unit (۹۷ suite) + ۲۳۳ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۶۶ unit (۹۷ suite) + ۲۳۴ e2e (PostgreSQL/Redis واقعی) + ۱۸۸ Playwright (۵۲ فایل) + smoke با ۱۰۸ بررسی + ۱۹۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۶۳ unit (۹۷ suite)
-npm run test:e2e                     # ۲۳۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۴۶۶ unit (۹۷ suite)
+npm run test:e2e                     # ۲۳۴ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,8 +134,8 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۶۳/۱۴۶۳ (۹۷ suite) |
-| `npm run test:e2e` | ۲۳۳/۲۳۳ (۷ suite) |
+| `npm test` | ۱۴۶۶/۱۴۶۶ (۹۷ suite) |
+| `npm run test:e2e` | ۲۳۴/۲۳۴ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۸۸/۱۸۸ (۵۲ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
@@ -959,3 +959,21 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - تست: `proactive-rules.spec.ts` (آستانه/پنجره/رفع سکوت با خواندن/ترتیب دلایل) و
   `proactive.service.spec.ts` (سکوت پس از سه خوانده‌نشده، تلاش دوباره پس از ۷۲ ساعت،
   رفع سکوت با خواندن یکی).
+
+## تشخیص اضافه‌بار (A-011 — Overload Detection)
+
+قابلیت مرحلهٔ سه: سیستم خودش بار اضافه نمی‌سازد. اگر مجموع دقیقه‌های کارهای بازِ
+زمان‌بندی‌شده در بلوک‌های امروز از وقتی که کاربر در چک‌این اعلام کرده (یا وقتی چک‌این
+نیست، از ظرفیت تطبیقی `capacity.time_minutes`) بیشتر باشد، `GET /planning/disruptions`
+یک اختلال از نوع `OVERLOAD` برمی‌گرداند — با `planned_minutes`، `available_minutes`،
+`over_by_minutes` و پنج کار بزرگ‌تر. شدت `high` وقتی بار ≥ ۱٫۵ برابر وقت موجود باشد،
+وگرنه `medium`. کارهای زمان‌بندی‌شده در روزهای دیگر در این محاسبه نمی‌آیند.
+
+- `disruption.ts` (تابع خالص `detectDisruptions`): بلوک ۵، پیش از مرتب‌سازی شدت.
+- `DisruptionCard` همان کارت موجود را با پیام `disruption.overload` نشان می‌دهد
+  (کلید در fa/en/ar؛ پارامتر `planned` به کارت اضافه شد).
+- OpenAPI: نوع `OVERLOAD` در enum و توضیح `/planning/disruptions`.
+- تست: `disruption.spec.ts` (بار بیش از وقت، بار سازگار و کار روز دیگر، شدت `high`
+  در ۱٫۵ برابر، بازگشت به ظرفیت تطبیقی بدون چک‌این) و
+  `test/overload-detection.e2e-spec.ts` روی PostgreSQL واقعی (چک‌این ۶۰ دقیقه و دو کار
+  ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۰ دقیقه → پرچم برداشته می‌شود).

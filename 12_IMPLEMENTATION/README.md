@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۹۲ unit (۱۰۱ suite)
+npm run build && npx jest            # ۱۴۹۲ unit (۱۰۰ suite)
 npm run test:e2e                     # ۲۴۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -1076,7 +1076,7 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
   `CONSCIOUS_CHOICE` عمداً بی‌اثرند (یکی وضعیت کار است، دیگری تأیید رتبه‌بندی).
 - `RankingService.rank`: وزن‌های ذخیره‌شدهٔ اپراتور منبع حقیقت می‌مانند؛ نسخهٔ
   تطبیقی فقط برای همان کاربر و همان رتبه‌بندی اعمال می‌شود و نتیجه در
-  `adaptive` (`applied`، `reason`، `adjustments`، `based_on`) برمی‌گرداند.
+  `adaptive` (`applied`، `reason`، `adjustments`، `based_on`) برمی‌گردد.
 - `GET /ranking/feedback/summary`: `stats`، `window_days`، `stored_weights` و
   `adaptive` (وزن‌های تطبیقی + دلیل).
 - OpenAPI: `/ranking/feedback/summary` مستند شد.

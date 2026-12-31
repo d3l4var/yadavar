@@ -7,6 +7,7 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ## [Unreleased]
 
+- **رفع باگ چرخش رمز DB (R-014) از drill واقعی staging** — `scripts/rotate-db-credentials.sh` در `ALTER ROLE` نام کوتاه نقش (`ops`) را می‌فرستاد نه نام واقعی (`yadavar_ops`) و در اولین نقش متوقف می‌شد؛ نام از `db_role()` مشتق می‌شود، شکست `verify` همان نقش را برمی‌گرداند، `set -E` پیام abort و مسیر stash را برای خطاهای داخل تابع چاپ می‌کند و مسیر stash در بازگشت خودکارِ شکست health هم چاپ می‌شود. شاهد staging 2026-12-31: چرخش واقعی ۴ نقش (ops→backup→migrate→app) + `check-db-roles.sh` ۱۳/۱۳ + `backup-drill.sh` با رمزهای تازه + تمرین rollback.
 - **مستندات استقرار (`deploy/README.md`)** — فرمان‌های پشتیبان/بازگردانی با رمز ثابت `yadavar_dev_pw` با اسکریپت‌های واقعی `scripts/backup-db.sh` و `scripts/restore-db.sh` جایگزین شدند (رمز از `scripts/db-creds.sh`)؛ شمارندهٔ دود به ۱۰۸ بررسی / ۲۲۴ عملیات مستند به‌روز شد؛ توضیح `DATABASE_URL` روشن کرد که `yadavar_dev_pw` فقط پیش‌فرض مستند محیط توسعه است.
 - **پاکسازی پیش‌فرض `BASE_URL` در e2e** — ۴۵ spec به‌جای تکرار نشانی شبکهٔ خصوصی اپراتور، `API`/`BASE_URL` را از `frontend/e2e/base-url.ts` می‌خوانند (پیش‌فرض `http://127.0.0.1:4173`، هم‌راستا با `playwright.config.ts` و CI)؛ `frontend/.env.example` و fixture تشخیص IP خصوصی در `geo-weather.spec.ts` هم از نشانی واقعی پاک شدند. نشانی اپراتور فقط در `11_RUNBOOK/Local_Environment_Notes_v1.0.md` می‌ماند.
 - **N-001..N-008 تاریخچهٔ تغییرات یادداشت** — جدول `note_revisions` (مایگریشن `0031_note_revisions`):

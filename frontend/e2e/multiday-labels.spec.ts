@@ -159,3 +159,55 @@ test('an event can be edited and re-labelled', async ({ page, request }) => {
     await deleteEvents(request, (t) => t === title || t === edited);
   }
 });
+
+
+test('the edit modal does not steal focus back to the title while the user is typing', async ({ page, request }) => {
+  // The Modal focuses [data-autofocus] on a 30ms timer. Under CI load that timer
+  // fired between the two fills, so «سالن جلسات» was typed into the title input
+  // (PATCH title = "<edited>سالن جلسات", location = null). The timer must stand
+  // down when focus is already inside the panel.
+  const title = `${EVENT_PREFIX}focus-${Date.now()}`;
+  const edited = `${title} ویرایش‌شده`;
+  await deleteEvents(request, (t) => t.startsWith(EVENT_PREFIX));
+  const auth = await demoAuth(request);
+  expect(auth).not.toBeNull();
+  const created = await request.post('/api/v1/events', {
+    headers: auth!,
+    data: {
+      title,
+      event_type: 'MEETING',
+      commitment_status: 'TENTATIVE',
+      start_at: new Date(Date.now() + 3600e3).toISOString(),
+      end_at: new Date(Date.now() + 7200e3).toISOString(),
+    },
+  });
+  expect(created.ok()).toBe(true);
+
+  try {
+    await page.clock.install();
+    await page.goto('/events');
+    await page.locator('li', { hasText: title }).locator('[data-testid^="event-open-"]').first().click();
+    await expect(page.getByTestId('event-detail')).toBeVisible({ timeout: 15_000 });
+
+    // Freeze the clock only around the modal: React Query notifies through
+    // setTimeout, so the list above could not load with time paused.
+    const pageNow = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(pageNow + 1000);
+    await page.getByTestId('event-edit-page').click();
+    await expect(page.getByText('ویرایش رویداد')).toBeVisible();
+
+    await page.getByLabel('عنوان').fill(edited);
+    await page.getByLabel('مکان').fill('سالن جلسات');
+    await page.clock.runFor(200); // the 30ms autofocus timer fires now
+
+    await expect(page.getByLabel('مکان')).toBeFocused();
+    await expect(page.getByLabel('عنوان')).toHaveValue(edited);
+    await page.clock.resume();
+
+    await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+    await expect(page.getByText(edited, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('سالن جلسات').first()).toBeVisible();
+  } finally {
+    await deleteEvents(request, (t) => t === title || t === edited);
+  }
+});

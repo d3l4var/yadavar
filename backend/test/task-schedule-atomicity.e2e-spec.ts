@@ -40,6 +40,10 @@ describe('Task schedule atomicity (e2e)', () => {
     const start = new Date(Date.now() + 3_600_000);
     return { calendar_id: calendarId, start_at: start.toISOString(), end_at: new Date(start.getTime() + 30 * 60_000).toISOString() };
   };
+  const schedule = async (id: string) => {
+    const result = await request(http).post(`/api/v1/tasks/${id}/schedule`).set(auth()).send(slot()).expect(201);
+    return result.body.data.calendar_entry.id as string;
+  };
   const liveBlocksFor = (taskId: string) =>
     prisma.calendar_entries.findMany({ where: { source_entity_type: 'TASK', source_entity_id: taskId, deleted_at: null } });
 

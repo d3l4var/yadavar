@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۲۳ مسیر؛ ۲۲۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۲ مایگریشن از 0001_init تا 0031_note_revisions؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۵۲۳ unit (۱۰۳ suite) + ۲۵۵ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۵۲۳ unit (۱۰۳ suite) + ۲۵۵ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۲۰۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector + ۹ task-calendar integrity) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -145,6 +145,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
 | `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
+| `node scripts/probe-task-calendar-integrity.mjs` | ۹/۹ — یکپارچگی Task↔Calendar روی HTTP زنده: حذف تسک زمان‌بندی‌شده و بلوک اختصاصی، حذف گروهی، بلوک مشترک، انتقال مالکیت، attach/detach تکراری، بلوک با دو تسک، مرز cross-user |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
 | ورود و ثبت سریع در مرورگر روی محیط داخلی | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |

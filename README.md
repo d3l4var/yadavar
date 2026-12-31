@@ -193,7 +193,7 @@ npm run dev
 npm run typecheck
 npm run lint          # ESLint نوع‌آگاه؛ باید بدون خروجی باشد
 npm test              # ۱۵۱۵ تست واحد
-npm run test:e2e      # ۲۴۷ تست یکپارچه روی PostgreSQL و Redis واقعی
+npm run test:e2e      # ۲۴۶ تست یکپارچه روی PostgreSQL و Redis واقعی
 npm run build
 
 # Frontend — از پوشه frontend

@@ -118,6 +118,7 @@ export class AiOrchestratorService {
           model_revision_id: revisionId,
           state: 'HEALTHY',
           reason: 'INVOCATION_SUCCEEDED',
+          observed_at: new Date(),
         });
       }
 
@@ -154,6 +155,7 @@ export class AiOrchestratorService {
           model_revision_id: revisionId,
           state: 'DEGRADED',
           reason: code,
+          observed_at: new Date(),
         });
       }
 

@@ -23,7 +23,7 @@
 | شناسه | قابلیت | مشکل کاربر | کد | VERIFIED | RELEASED | وابستگی | معیار پذیرش / شاهد |
 |---|---|---|---|---|---|---|---|
 | F-001 | ادغام حساب‌شدهٔ #172/#176 | روزهای تقویم در منطقهٔ اشتباه | IMPLEMENTED | ✔ CI | ✔ v0.42.0 | — | `calendar-timezone.spec.ts`، `calendar-today-timezone.spec.ts` |
-| F-002 | اعتبارسنجی timezone در همهٔ مسیرهای ایجاد/ویرایش | زمان‌بندی در منطقهٔ نادرست | جزئی (تقویم ✔) | — | — | #179 | باقی‌مانده: مسیرهای غیرتقویم |
+| F-002 | اعتبارسنجی timezone در همهٔ مسیرهای ایجاد/ویرایش | زمان‌بندی در منطقهٔ نادرست | IMPLEMENTED — چهار مسیر ورودی (تقویم #176، پروفایل کاربر، ثبت‌نام auth، مکان ذخیره‌شده) همه از اعتبارسنج مشترک `common/validation/iana-timezone.ts` می‌گذرند | ✔ `iana-timezone.spec.ts` (۱۶ تست)، `calendar.service.spec.ts` | — | #179 | بدون مایگریشن؛ مقدار ذخیره‌شدهٔ غلط دیگر با ثبت‌نام/ذخیرهٔ مکان ممکن نیست؛ رفتار خواندن با fallback موجود دست‌نخورده |
 | F-003 | شروع روز در مناطق با پرش نیمه‌شب/DST | روز ۲۳/۲۵ ساعته | IMPLEMENTED | ✔ | ✔ v0.42.0 | F-001 | `calendar/calendar-timezone.spec.ts` |
 | F-004 | تراکنش‌های Task Start/Assist | تغییر وضعیت بدون رویداد | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `tasks-lifecycle.e2e-spec.ts`، `tasks-start-paths.e2e-spec.ts` |
 | F-005 | اتمیک‌سازی Schedule/Unschedule | وظیفهٔ زمان‌بندی‌شده بدون بلوک | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `task-schedule-atomicity.e2e-spec.ts`، `audit-schedule-links.mjs` |
@@ -81,7 +81,7 @@
 | R-005, R-006 | همگام‌سازی آفلاین، تعارض | بدون اینترنت از کار می‌افتد | PLANNED | — | — | — | — |
 | R-007..R-009 | پشتیبان/بازیابی خودکار، اشتراک، پایش محصول | از دست رفتن داده؛ کوری عملیاتی | IMPLEMENTED (پشتیبان/پایش ✔، اشتراک باز) | ✔ | ✔ v0.43.0 | F-013 | `backup-db.sh`، `backup-drill.sh`، `probe-ops.mjs`، متریک‌های `/metrics` |
 | R-010..R-012 | تست کاربری با بزرگسالان ADHD، نگهداشت، دسترس‌پذیری | محصول برای کاربر واقعی ساخته نشده | PLANNED | جزئی (`ui-audit.spec.ts` در fa/en/ar) | — | — | تست کاربری بیرونی |
-| R-013, R-014 | مستندات انتشار، واکنش به رخداد امنیتی | — | IMPLEMENTED | ✔ | ✔ v0.42.0 (R-013) · بعد از v0.43.0 (R-014) | — | `RELEASE_NOTES_0.42.0.md`، `CHANGELOG.md`؛ رویهٔ R-014: `12_IMPLEMENTATION/SECURITY_INCIDENT_RESPONSE_v1.0.md` (شدت SEV1-3، مهار به تفکیک سناریو با دستور واقعی، حفظ شاهد، بازیابی و تأیید، گزارش پس از رخداد) |
+| R-013, R-014 | مستندات انتشار، واکنش به رخداد امنیتی | — | IMPLEMENTED | ✔ | ✔ v0.42.0 (R-013) · بعد از v0.43.0 (R-014) | — | `RELEASE_NOTES_0.42.0.md`، `CHANGELOG.md`؛ رویهٔ R-014: `12_IMPLEMENTATION/SECURITY_INCIDENT_RESPONSE_v1.0.md` (شدت SEV1-3، مهار به تفکیک سناریو با دستور واقعی، حفظ شاهد، بازیابی و تأیید، گزارش پس از رخداد)؛ چرخش رمز چهار نقش DB با `scripts/rotate-db-credentials.sh` (ترتیب ops→backup→migrate→app، آزمون اتصال واقعی هر نقش، ری‌استارت+health نقش runtime، بازگشت خودکار در خطا، بدون راز در لاگ، `--dry-run`/`--self-test`؛ پاک‌سازی عمومی `throttle:*` از رویه حذف شد) |
 
 ## قرارداد توسعهٔ هر قابلیت
 

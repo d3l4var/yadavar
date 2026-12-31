@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۹۲ unit (۱۰۰ suite) + ۲۴۳ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۵۰۸ unit (۱۰۱ suite) + ۲۴۳ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -54,7 +54,7 @@ scripts/                 deploy-local، db-reset، install-api-service، install
 
 ```
 Host (Manjaro)
-└── Incus container `yadavar` (Ubuntu 24.04, 10.39.99.209)
+└── Incus container `yadavar` (Ubuntu 24.04 — نشانی محیط داخلی: 11_RUNBOOK/Local_Environment_Notes_v1.0.md)
     ├── nginx :80  →  /srv/yadavar/frontend/dist  +  proxy /api → 127.0.0.1:3000
     ├── systemd `yadavar-api` → node dist/main.js (User=ubuntu, :3000)
     ├── PostgreSQL 16 (yadavar / yadavar_test)
@@ -76,7 +76,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ./scripts/install-web.sh
 ```
 
-دسترسی: `http://10.39.99.209/` — حساب نمونه `demo@yadavar.app / Demo12345!`
+دسترسی به محیط داخلی و حساب نمونه: [`11_RUNBOOK/Local_Environment_Notes_v1.0.md`](../11_RUNBOOK/Local_Environment_Notes_v1.0.md) — مقادیر اپراتور، فقط برای محیط محلی؛ در مستندات عمومی تکرار نمی‌شوند و حساب نمونه در هیچ استقرار نیمه‌عمومی seed نمی‌شود.
 
 ---
 
@@ -107,7 +107,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۹۲ unit (۱۰۰ suite)
+npm run build && npx jest            # ۱۵۰۸ unit (۱۰۱ suite)
 npm run test:e2e                     # ۲۴۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
@@ -134,7 +134,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۹۲/۱۴۹۲ (۱۰۰ suite) |
+| `npm test` | ۱۵۰۸/۱۵۰۸ (۱۰۱ suite) |
 | `npm run test:e2e` | ۲۴۳/۲۴۳ (۱۳ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۱/۱۹۱ (۵۵ فایل) |
@@ -146,7 +146,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
 | `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
-| ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
+| ورود و ثبت سریع در مرورگر روی محیط داخلی | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |
 
 ---
@@ -201,7 +201,7 @@ status) + متریک‌های پیش‌فرض Node — فقط از داخل کا
 | Search | جست‌وجو نتیجه می‌دهد و یادداشت PRIVATE برنمی‌گردد |
 | Routes | همهٔ مسیرهای اصلی بدون خطای کنسول |
 
-اجرا: `cd frontend && BASE_URL=http://10.39.99.209 npx playwright test`
+اجرا: `cd frontend && BASE_URL=<نشانی محیط داخلی — 11_RUNBOOK/Local_Environment_Notes_v1.0.md> npx playwright test`
 (سه اجرای متوالی: ۸/۸ پایدار، ~۱۹ ثانیه).
 
 نکتهٔ مهم: ورود **یک‌بار** انجام می‌شود چون مسیر `/auth/*` سقف ۱۰ درخواست در دقیقه

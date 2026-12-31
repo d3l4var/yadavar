@@ -45,15 +45,19 @@ HEALTH_URL="${YADAVAR_HEALTH_URL:-http://127.0.0.1:3000/health}"
 API_SERVICE="${YADAVAR_API_SERVICE:-yadavar-api}"
 
 DRY_RUN=0; SELF_TEST=0; ONLY=""; KEEP_STASH=0
-for arg in "$@"; do
-  case "$arg" in
-    --dry-run) DRY_RUN=1;;
-    --self-test) SELF_TEST=1;;
-    --keep-stash) KEEP_STASH=1;;
-    --only) :;;
-    --only=*) ONLY="${arg#--only=}";;
-    app|migrate|backup|ops) ONLY="$arg";;
-    *) echo "unknown argument: $arg (use --dry-run | --only app|migrate|backup|ops | --keep-stash | --self-test)" >&2; exit 2;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift;;
+    --self-test) SELF_TEST=1; shift;;
+    --keep-stash) KEEP_STASH=1; shift;;
+    --only)
+      shift
+      [ "$#" -gt 0 ] || { echo "refusing: --only requires app|migrate|backup|ops" >&2; exit 2; }
+      ONLY="$1"; shift
+      ;;
+    --only=*) ONLY="${1#--only=}"; shift;;
+    app|migrate|backup|ops) ONLY="$1"; shift;;
+    *) echo "unknown argument: $1 (use --dry-run | --only app|migrate|backup|ops | --keep-stash | --self-test)" >&2; exit 2;;
   esac
 done
 
@@ -151,7 +155,12 @@ fi
 # ------------------------------------------------------------- guards ---
 
 ROLES=(ops backup migrate app)
-if [ -n "$ONLY" ]; then ROLES=("$ONLY"); fi
+if [ -n "$ONLY" ]; then
+  case "$ONLY" in
+    app|migrate|backup|ops) ROLES=("$ONLY");;
+    *) echo "refusing: invalid --only role '$ONLY' (use app|migrate|backup|ops)" >&2; exit 2;;
+  esac
+fi
 
 PLAN_NOTE=""
 for r in "${ROLES[@]}"; do

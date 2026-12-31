@@ -113,7 +113,9 @@ export class AiOrchestratorService {
       });
 
       if (revisionId) {
-        await this.providerHealth.record({
+        // Health is telemetry, not part of the user-facing critical path.
+        // ProviderHealthWriter catches persistence errors; deliberately do not await it.
+        void this.providerHealth.record({
           provider_id: resolved.model.provider_id,
           model_revision_id: revisionId,
           state: 'HEALTHY',
@@ -150,7 +152,8 @@ export class AiOrchestratorService {
       });
 
       if (revisionId) {
-        await this.providerHealth.record({
+        // Keep failure telemetry off the response path as well.
+        void this.providerHealth.record({
           provider_id: resolved.model.provider_id,
           model_revision_id: revisionId,
           state: 'DEGRADED',

@@ -46,6 +46,10 @@ export function Modal({
     const timer = window.setTimeout(() => {
       const panel = panelRef.current;
       if (!panel) return;
+      // Never steal focus from a field the user already moved into: under load
+      // this timer fired between two fills and typed the location into the
+      // title input.
+      if (panel.contains(document.activeElement)) return;
       const preferred = panel.querySelector<HTMLElement>('[data-autofocus]');
       const first = panel.querySelector<HTMLElement>(FOCUSABLE);
       (preferred ?? first ?? panel).focus();
@@ -140,7 +144,9 @@ export function Drawer({
     if (!open) return;
     restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const timer = window.setTimeout(() => {
-      panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+      const panel = panelRef.current;
+      if (!panel || panel.contains(document.activeElement)) return;
+      panel.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     }, 30);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();

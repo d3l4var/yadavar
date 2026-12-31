@@ -63,8 +63,19 @@ test.describe('calendar goals', () => {
     }
 
     // The goal itself: an all-day entry in the current month.
-    const today = new Date();
-    const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    // The browser renders the month in the user's calendar timezone, not
+    // the CI runner's local timezone. At UTC month boundaries (e.g. 20:30Z
+    // on the last day in Tehran), host-local getMonth() can target the wrong
+    // month and make a correctly-created goal invisible in the UI.
+    const dateParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const part = (type: string) => dateParts.find((item) => item.type === type)!.value;
+    const month = `${part('year')}-${part('month')}`;
+    const todayInCalendarTimezone = `${month}-${part('day')}`;
     const goal = await request.post(`${API}/calendar/entries`, {
       headers,
       data: {
@@ -72,13 +83,22 @@ test.describe('calendar goals', () => {
         entry_type: 'FIXED_COMMITMENT',
         title: 'هفتهٔ نوشتن پایان‌نامه',
         all_day: true,
-        start_at: new Date(`${month}-03T00:00:00`),
-        end_at: new Date(`${month}-06T23:59:59`),
+        // Persist exact calendar-local day boundaries as ISO instants.
+        start_at: new Date(`${month}-03T00:00:00+03:30`),
+        end_at: new Date(`${month}-06T23:59:59+03:30`),
         label_ids: [labelId],
       },
     });
     expect(goal.ok(), await goal.text()).toBeTruthy();
     const goalId = (await goal.json()).data.id;
+
+    const goalsResponse = await request.get(
+      `${API}/calendar/goals?view=month&anchor=${todayInCalendarTimezone}`,
+      { headers },
+    );
+    expect(goalsResponse.ok(), await goalsResponse.text()).toBeTruthy();
+    const visibleGoalIds = ((await goalsResponse.json()).data.goals as Array<{ id: string }>).map((item) => item.id);
+    expect(visibleGoalIds).toContain(goalId);
 
     // Two tasks live inside the goal block; one is already done. The section
     // must say 1 of 2 — its own arithmetic, not the client's.

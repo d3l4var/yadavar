@@ -14,8 +14,9 @@
 # Rotated least-coupled first, the runtime role last: each role is rotated,
 # written to its consumers, and *verified with a real connection* before the
 # next one starts. The runtime role restarts yadavar-api and must pass
-# /health before the run is called successful. Any failure rolls that role
-# back to its previous password (and reverts the config) and aborts.
+# /health before the run is called successful. A failed role connection check
+# rolls that role back. A later failure is not an all-roles transaction: the
+# 0600 stash is retained for operator-led recovery.
 #
 # Run as root INSIDE the container (it uses `sudo -u postgres`):
 #
@@ -33,7 +34,7 @@
 # Secret hygiene: passwords are generated with `openssl rand -hex 24` and are
 # hex-only by construction, so no escaping is needed anywhere. No command in
 # this script echoes a credential; psql output is suppressed; the stash file
-# holds previous passwords under 0600 and is deleted on success.
+# holds previous passwords under 0600 and is deleted only after final verification.
 set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
@@ -44,15 +45,19 @@ HEALTH_URL="${YADAVAR_HEALTH_URL:-http://127.0.0.1:3000/health}"
 API_SERVICE="${YADAVAR_API_SERVICE:-yadavar-api}"
 
 DRY_RUN=0; SELF_TEST=0; ONLY=""; KEEP_STASH=0
-for arg in "$@"; do
-  case "$arg" in
-    --dry-run) DRY_RUN=1;;
-    --self-test) SELF_TEST=1;;
-    --keep-stash) KEEP_STASH=1;;
-    --only) :;;
-    --only=*) ONLY="${arg#--only=}";;
-    app|migrate|backup|ops) ONLY="$arg";;
-    *) echo "unknown argument: $arg (use --dry-run | --only app|migrate|backup|ops | --keep-stash | --self-test)" >&2; exit 2;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift;;
+    --self-test) SELF_TEST=1; shift;;
+    --keep-stash) KEEP_STASH=1; shift;;
+    --only)
+      shift
+      [ "$#" -gt 0 ] || { echo "refusing: --only requires app|migrate|backup|ops" >&2; exit 2; }
+      ONLY="$1"; shift
+      ;;
+    --only=*) ONLY="${1#--only=}"; shift;;
+    app|migrate|backup|ops) ONLY="$1"; shift;;
+    *) echo "unknown argument: $1 (use --dry-run | --only app|migrate|backup|ops | --keep-stash | --self-test)" >&2; exit 2;;
   esac
 done
 
@@ -143,14 +148,32 @@ if [ "$SELF_TEST" -eq 1 ]; then
   [ "$(db_role backup)" = "yadavar_backup" ] || { echo "FAIL db_role backup"; exit 1; }
   [ "$(db_role ops)" = "yadavar_ops" ] || { echo "FAIL db_role ops"; exit 1; }
   db_role nope >/dev/null 2>&1 && { echo "FAIL db_role unknown"; exit 1; }
-  echo "SELF TEST OK (offline helpers only — no database touched)"
+
+  # Exercise CLI parsing in child processes. Invalid selections must fail
+  # before root/confirmation checks; valid dry-runs must never touch secrets.
+  if "$0" --only >/dev/null 2>&1; then echo "FAIL --only without value"; exit 1; else
+    rc=$?; [ "$rc" -eq 2 ] || { echo "FAIL --only missing value exit=$rc"; exit 1; }
+  fi
+  if "$0" --only=invalid >/dev/null 2>&1; then echo "FAIL invalid --only"; exit 1; else
+    rc=$?; [ "$rc" -eq 2 ] || { echo "FAIL invalid --only exit=$rc"; exit 1; }
+  fi
+  PLAN="$("$0" --only ops --dry-run 2>&1)" || { echo "FAIL valid --only ops dry-run"; exit 1; }
+  printf '%s' "$PLAN" | grep -q 'yadavar_ops' || { echo "FAIL --only ops plan"; exit 1; }
+  printf '%s' "$PLAN" | grep -q 'DRY RUN — nothing was changed' || { echo "FAIL dry-run confirmation"; exit 1; }
+
+  echo "SELF TEST OK (offline helpers + CLI guards — no database touched)"
   exit 0
 fi
 
 # ------------------------------------------------------------- guards ---
 
 ROLES=(ops backup migrate app)
-if [ -n "$ONLY" ]; then ROLES=("$ONLY"); fi
+if [ -n "$ONLY" ]; then
+  case "$ONLY" in
+    app|migrate|backup|ops) ROLES=("$ONLY");;
+    *) echo "refusing: invalid --only role '$ONLY' (use app|migrate|backup|ops)" >&2; exit 2;;
+  esac
+fi
 
 PLAN_NOTE=""
 for r in "${ROLES[@]}"; do
@@ -184,8 +207,8 @@ fi
 command -v openssl >/dev/null && command -v psql >/dev/null || {
   echo "refusing: openssl and psql are required" >&2; exit 1; }
 
-# The stash holds the PREVIOUS passwords for rollback if the operator has to
-# recover mid-run. 0600, one line per role, deleted on success.
+# The stash holds the PREVIOUS passwords for recovery if the operator has to
+# recover mid-run. 0600, one line per role, deleted only after final verification.
 STASH="$(mktemp /tmp/yadavar-pw-stash.XXXXXX)"
 chmod 600 "$STASH"
 cleanup_ok() { if [ "$KEEP_STASH" -eq 1 ]; then echo "stash kept at $STASH — delete it after verification"; else rm -f "$STASH"; fi; }
@@ -199,7 +222,12 @@ rotate() { # role file key  (file/key depend on the role)
   local old
   old="$( (grep -m1 "^${key}=" "$file" || true) | cut -d= -f2- )"
   if [ "$file" != "$OPS_ENV" ] && [ -n "$old" ]; then old="$(pw_from_url "$old")"; fi
-  [ -n "$old" ] || old="$(gen_pw)"   # first-time config: nothing to preserve
+  # Rotation must be reversible. Never invent a "previous" password when the
+  # consumer config is missing: it would make rollback restore an unknown secret.
+  [ -n "$old" ] || {
+    echo "refusing: previous credential for $role is missing from $file ($key); restore the known credential before rotation" >&2
+    return 1
+  }
 
   printf '%s\t%s\n' "$role" "$old" >> "$STASH"
   local new; new="$(gen_pw)"
@@ -264,11 +292,12 @@ if [ "$APP_ROTATED" -eq 1 ]; then
   fi
 fi
 
-trap - ERR
-cleanup_ok
 current_step="final verification"
 bash scripts/check-db-roles.sh || {
-  echo "role attributes changed unexpectedly — check-db-roles.sh failed" >&2; exit 1; }
-echo "ROTATION OK — 4 roles rotated, consumers updated, service healthy.
+  echo "role attributes changed unexpectedly — check-db-roles.sh failed; stash retained at $STASH" >&2; exit 1; }
+trap - ERR
+cleanup_ok
+rotated_count="${#ROLES[@]}"
+echo "ROTATION OK — $rotated_count role(s) rotated, consumers updated, service healthy.
 Next: bash scripts/backup-drill.sh on the host (backup/ops roles exercise the
 new passwords end-to-end) and delete the stash if --keep-stash was used."

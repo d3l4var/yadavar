@@ -363,6 +363,12 @@ const fa = {
     convertedScheduledToast: 'وظیفه ساخته و در تقویم زمان‌بندی شد.',
     attachmentAddedToast: 'پیوست اضافه شد.',
     attachmentRemovedToast: 'پیوست حذف شد.',
+    history: 'تاریخچهٔ تغییرات',
+    readingHistory: 'در حال خواندن تاریخچه…',
+    noHistory: 'هنوز تغییری در این یادداشت ثبت نشده است.',
+    restore: 'بازگردانی',
+    restoreConfirm: 'این نسخه جای متن فعلی را بگیرد؟ متن فعلی در تاریخچه می‌ماند.',
+    restoredToast: 'نسخهٔ قبلی بازگردانی شد.',
   },
   events: {
     title: 'رویدادها',

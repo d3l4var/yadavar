@@ -350,6 +350,7 @@ model notes {
   archived_at                                 DateTime?          @db.Timestamptz(6)
   attachments                                 attachments[]
   note_ai_analysis                            note_ai_analysis[]
+  note_revisions                              note_revisions[]
   note_links_note_links_source_note_idTonotes note_links[]       @relation("note_links_source_note_idTonotes")
   note_links_note_links_target_note_idTonotes note_links[]       @relation("note_links_target_note_idTonotes")
   note_folders                                note_folders?      @relation(fields: [folder_id], references: [id], onUpdate: NoAction)
@@ -359,6 +360,25 @@ model notes {
   @@index([user_id, created_at(sort: Desc)], map: "idx_notes_user_id_created_at")
   @@index([user_id, privacy_level], map: "idx_notes_user_id_privacy_level")
   @@index([user_id, template_type], map: "idx_notes_user_id_template_type")
+}
+
+/// Previous state of a note, written when an edit changes its title or content
+/// (N-001..N-008 — change history). Content is stored in the same form as the
+/// note itself (PRIVATE stays encrypted). The newest 50 per note are kept.
+model note_revisions {
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  note_id       String             @db.Uuid
+  user_id       String             @db.Uuid
+  title         String?            @db.VarChar(500)
+  content       String
+  privacy_level privacy_level      @default(PUBLIC)
+  template_type note_template_type @default(TEXT)
+  created_at    DateTime           @default(now()) @db.Timestamptz(6)
+  notes         notes              @relation(fields: [note_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users         users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([note_id, created_at(sort: Desc)], map: "idx_note_revisions_note")
+  @@index([user_id, created_at(sort: Desc)], map: "idx_note_revisions_owner")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1123,6 +1143,7 @@ model users {
   label_profile_consents label_profile_consents[]
   label_profile_consent_events label_profile_consent_events[]
   note_folders      note_folders[]
+  note_revisions    note_revisions[]
   notes             notes[]
   notifications     notifications[]
   daily_checkins        daily_checkins[]

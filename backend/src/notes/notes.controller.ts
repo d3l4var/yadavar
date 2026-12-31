@@ -129,6 +129,20 @@ export class NotesController {
   }
 
   @Scopes('notes.read')
+  @UseInterceptors(UuidParamsInterceptor)
+  @Get(':id/revisions')
+  revisions(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query() q: Record<string, string | undefined>) {
+    return this.notes.listRevisions(user.userId, id, q);
+  }
+
+  @Scopes('notes.write')
+  @UseInterceptors(UuidParamsInterceptor)
+  @Post(':id/revisions/:revisionId/restore')
+  restoreRevision(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('revisionId') revisionId: string) {
+    return this.notes.restoreRevision(user.userId, id, revisionId);
+  }
+
+  @Scopes('notes.read')
   @Get(':id/attachments')
   attachments(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.notes.listAttachments(user.userId, id);

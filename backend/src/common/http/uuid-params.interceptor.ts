@@ -12,7 +12,7 @@ import { Observable } from 'rxjs';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Path parameters that must always be UUIDs. */
-const UUID_PATH_PARAMS = new Set(['id', 'stepId', 'step_id', 'taskId', 'noteId', 'calendarId', 'labelId']);
+const UUID_PATH_PARAMS = new Set(['id', 'stepId', 'step_id', 'taskId', 'noteId', 'calendarId', 'labelId', 'revisionId']);
 
 @Injectable()
 export class UuidParamsInterceptor implements NestInterceptor {

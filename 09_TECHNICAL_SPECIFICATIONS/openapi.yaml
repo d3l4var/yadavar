@@ -1479,6 +1479,68 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Attachment'
+  /notes/{id}/revisions:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+    get:
+      tags: [Notes]
+      summary: تاریخچهٔ تغییرات یادداشت (N-001..N-008)
+      description: |
+        نسخهٔ پیشین یادداشت که با هر ویرایش عنوان یا متن ثبت می‌شود؛ جدیدترین
+        اول. متن PRIVATE در تاریخچه هم رمزنگاری‌شده ذخیره می‌شود و فقط برای مالک
+        رمزگشایی می‌شود. حداکثر ۵۰ نسخهٔ آخر برای هر یادداشت نگه داشته می‌شود.
+        یادداشت حساب دیگر ۴۰۴ می‌دهد.
+      operationId: listNoteRevisions
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: نسخه‌های پیشین (جدیدترین اول)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteRevision'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /notes/{id}/revisions/{revisionId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/noteId'
+      - name: revisionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Notes]
+      summary: بازگردانی یک نسخهٔ پیشین
+      description: |
+        عنوان و متن آن نسخه را روی یادداشت می‌گذارد و وضعیت فعلی را پیش از آن در
+        تاریخچه ثبت می‌کند، پس بازگردانی خودش هم قابل واگرد است. سطح حریم خصوصی
+        فعلی یادداشت حفظ می‌شود.
+      operationId: restoreNoteRevision
+      responses:
+        '201':
+          description: یادداشت بازگردانی شد
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /notes/daily/{date}:
     get:
       tags: [Notes]
@@ -8121,6 +8183,27 @@ components:
         title:
           type: string
     # ---------- Notes ----------
+    NoteRevision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        note_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          nullable: true
+        content:
+          type: string
+        privacy_level:
+          $ref: '#/components/schemas/PrivacyLevel'
+        template_type:
+          $ref: '#/components/schemas/NoteTemplateType'
+        created_at:
+          type: string
+          format: date-time
     Note:
       type: object
       properties:

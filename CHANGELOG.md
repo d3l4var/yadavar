@@ -5,6 +5,15 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ---
 
+## [Unreleased]
+
+- **N-001..N-008 تاریخچهٔ تغییرات یادداشت** — جدول `note_revisions` (مایگریشن `0031_note_revisions`):
+  هر ویرایشی که عنوان یا متن یادداشت را تغییر دهد وضعیت پیشین را نگه می‌دارد (متن PRIVATE
+  رمزنگاری‌شده می‌ماند؛ حداکثر ۵۰ نسخهٔ آخر هر یادداشت). `GET /notes/:id/revisions` و
+  `POST /notes/:id/revisions/:revisionId/restore` (بازگردانی، خودش هم قابل واگرد؛ حریم خصوصی
+  فعلی حفظ می‌شود) + بخش «تاریخچهٔ تغییرات» در کشوی یادداشت. تست: ۷ تست واحد،
+  `test/note-revisions.e2e-spec.ts`، `frontend/e2e/note-history.spec.ts`.
+
 ## [0.44.0] — 2026-12-31 — مرحلهٔ سهٔ ADHD، مقایسه و واگرد، حلقهٔ بازخورد
 
 **خلاصهٔ انتشار.** مرحلهٔ سهٔ نقشهٔ راه (تجربهٔ اختصاصی ADHD) کامل شد — Learning

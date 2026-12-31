@@ -210,4 +210,108 @@ describe('NotesService', () => {
       expect(prisma.notes.findMany.mock.calls[0][0].where.AND[1].OR).toContainEqual({ is_pinned: false });
     });
   });
+
+  describe('change history (N-001..N-008)', () => {
+    const REV = '66666666-6666-6666-6666-666666666666';
+    let current: any;
+
+    beforeEach(() => {
+      current = {
+        id: NOTE,
+        user_id: USER,
+        title: 'عنوان اول',
+        content: 'متن اول',
+        privacy_level: 'PUBLIC',
+        template_type: 'TEXT',
+        is_pinned: false,
+        created_at: new Date('2026-12-31T08:00:00Z'),
+        updated_at: new Date('2026-12-31T08:00:00Z'),
+      };
+      (labels as unknown as { replaceMany: jest.Mock }).replaceMany = jest.fn().mockResolvedValue(undefined);
+      prisma.note_revisions.findMany.mockResolvedValue([]);
+      prisma.note_revisions.create.mockResolvedValue({ id: REV });
+      prisma.notes.findFirst.mockImplementation(async () => current);
+      prisma.notes.update.mockImplementation(async ({ data }: any) => {
+        current = { ...current, ...data };
+        return current;
+      });
+    });
+
+    it('keeps the previous title and text when an edit changes them', async () => {
+      await service.update(USER, NOTE, { content: 'متن دوم' });
+
+      expect(prisma.note_revisions.create).toHaveBeenCalledTimes(1);
+      expect(prisma.note_revisions.create.mock.calls[0][0].data).toMatchObject({
+        note_id: NOTE,
+        user_id: USER,
+        title: 'عنوان اول',
+        content: 'متن اول',
+        privacy_level: 'PUBLIC',
+        template_type: 'TEXT',
+      });
+      expect(current.content).toBe('متن دوم');
+    });
+
+    it('records nothing when only is_pinned changes', async () => {
+      await service.update(USER, NOTE, { is_pinned: true });
+
+      expect(prisma.note_revisions.create).not.toHaveBeenCalled();
+    });
+
+    it('stores a PRIVATE note revision encrypted, never as plaintext', async () => {
+      current = { ...current, privacy_level: 'PRIVATE', content: 'enc:v1:stub:محرمانه' };
+
+      await service.update(USER, NOTE, { content: 'محرمانهٔ تازه', privacy_level: 'PRIVATE' });
+
+      const data = prisma.note_revisions.create.mock.calls[0][0].data;
+      expect(data.content).toBe('enc:v1:stub:محرمانه');
+      expect(data.privacy_level).toBe('PRIVATE');
+    });
+
+    it('lists revisions newest first and decrypts them for the owner', async () => {
+      prisma.note_revisions.findMany.mockResolvedValue([
+        { id: 'b', note_id: NOTE, user_id: USER, title: 'ت', content: 'enc:v1:stub:تازه', privacy_level: 'PRIVATE', template_type: 'TEXT', created_at: new Date('2026-12-31T10:00:00Z') },
+        { id: 'a', note_id: NOTE, user_id: USER, title: 'ت', content: 'قدیمی', privacy_level: 'PUBLIC', template_type: 'TEXT', created_at: new Date('2026-12-31T09:00:00Z') },
+      ]);
+
+      const page = await service.listRevisions(USER, NOTE, {});
+
+      expect(page.data.map((r: any) => r.content)).toEqual(['تازه', 'قدیمی']);
+      expect(prisma.note_revisions.findMany.mock.calls[0][0]).toMatchObject({
+        where: { note_id: NOTE, user_id: USER },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      });
+    });
+
+    it("answers 404 for another account's note", async () => {
+      prisma.notes.findFirst.mockResolvedValue(null);
+
+      await expect(service.listRevisions('other-user', NOTE, {})).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('restores an old state and records the current one first', async () => {
+      current = { ...current, title: 'عنوان تازه', content: 'متن تازه' };
+      prisma.note_revisions.findFirst.mockResolvedValue({
+        id: REV,
+        note_id: NOTE,
+        user_id: USER,
+        title: 'عنوان اول',
+        content: 'متن اول',
+        privacy_level: 'PUBLIC',
+        template_type: 'TEXT',
+      });
+
+      await service.restoreRevision(USER, NOTE, REV);
+
+      expect(prisma.note_revisions.create.mock.calls[0][0].data).toMatchObject({ title: 'عنوان تازه', content: 'متن تازه' });
+      expect(current.title).toBe('عنوان اول');
+      expect(current.content).toBe('متن اول');
+    });
+
+    it('404s a revision that belongs to another note', async () => {
+      prisma.note_revisions.findFirst.mockResolvedValue(null);
+
+      await expect(service.restoreRevision(USER, NOTE, REV)).rejects.toMatchObject({ status: 404 });
+    });
+  });
 });

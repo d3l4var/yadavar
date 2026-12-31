@@ -8,10 +8,10 @@
 
 | بخش | وضعیت |
 |---|---|
-| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
+| Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۲۳ مسیر؛ ۲۲۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
-| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۵۰۸ unit (۱۰۱ suite) + ۲۴۳ e2e (PostgreSQL/Redis واقعی) + ۱۹۲ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۲ مایگریشن از 0001_init تا 0031_note_revisions؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
+| تست | ۱۵۱۵ unit (۱۰۱ suite) + ۲۴۶ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,9 +107,9 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۵۰۸ unit (۱۰۱ suite)
-npm run test:e2e                     # ۲۴۳ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
-node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
+npm run build && npx jest            # ۱۵۱۵ unit (۱۰۱ suite)
+npm run test:e2e                     # ۲۴۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۲۳ مسیر سرویس (۲۲۴ عملیات مستند در OpenAPI)
 ```
 
 e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، چرخهٔ وظیفه، Quick Wins، Next Actions، Breakdown، رمزنگاری و حذف تحلیل AI یادداشت Private، محافظت تعهد ثابت (AUTONOMY_VIOLATION)، تولید/اعمال/بازگردانی Change Set، لیبل‌ها، رویداد و Capture، تصمیم رویدادهای پیشنهادی (پذیرش/رد/بعداً)، و **جداسازی مالکیت (OWASP API1)**.
@@ -134,13 +134,13 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۵۰۸/۱۵۰۸ (۱۰۱ suite) |
-| `npm run test:e2e` | ۲۴۳/۲۴۳ (۱۳ suite) |
+| `npm test` | ۱۵۱۵/۱۵۱۵ (۱۰۱ suite) |
+| `npm run test:e2e` | ۲۴۶/۲۴۶ (۱۴ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
-| `npx playwright test` | ۱۹۲/۱۹۲ (۵۵ فایل) |
+| `npx playwright test` | ۱۹۳/۱۹۳ (۵۶ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
 | `node scripts/probe-llm-health.mjs` | سلامت provider بیرونی روی استقرار — `llm provider: ok` (GET /models + یک chat/completions با `reasoning_effort: none`)؛ بدون کلید `not_configured` و مسیر قواعد محلی پایدار است |
-| `node scripts/data-census.mjs` | ۷۲ جدول · ۶۴ enum · ۳۱ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
+| `node scripts/data-census.mjs` | ۷۳ جدول · ۶۴ enum · ۳۲ migration · کاربران آزمونی/پروبی متغیر است (آخرین اندازه‌گیری: ۲۲۶۵ از ۲۲۷۶؛ ۱۱ غیرآزمونی) · ۵ جدول بدون ردیف |
 | `probe-edge-cases` / `probe-recovery` / `probe-ax` | ۵۴/۵۴ · ۵۰/۵۰ · ۵۰/۵۰ |
 | `node scripts/probe-multiday-labels.mjs` | ۱۰/۱۰ — پخش بلوک چندروزه در باکت‌های روز، overlap، ویرایش لیبل رویداد (در CI جاب agent) |
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
@@ -925,6 +925,28 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 مشکل کاربر، وابستگی، معیار پذیرش و شاهد اجراشدنی (نام تست/probe). هر PR که رفتار قابلیتی
 را تغییر دهد همان ردیف را به‌روز می‌کند؛ «کد نوشته شد» با «اثبات شد» و «منتشر شد» یکی
 گرفته نمی‌شود.
+
+## تاریخچهٔ تغییرات یادداشت (N-001..N-008)
+
+آخرین بخش «جزئی» یادداشت‌ها بسته شد: ویرایشی که عنوان یا متن را تغییر دهد نسخهٔ پیشین را
+نگه می‌دارد و کاربر می‌تواند آن را بازگردانی کند.
+
+- **Backend:** جدول `note_revisions` (مایگریشن `0031_note_revisions`) با `note_id`/`user_id`
+  (حذف آبشاری)، `title`، `content`، `privacy_level`، `template_type` و `created_at`.
+  `NotesService.update` در همان تراکنش ویرایش، وضعیت پیشین را ثبت می‌کند — فقط وقتی عنوان
+  یا متن عوض شود؛ تغییر `is_pinned`/پوشه/لیبل تاریخچه نمی‌سازد و تغییر صرف `privacy_level`
+  که همان متن را دوباره رمز می‌کند ویرایش محتوا نیست. متن یادداشت PRIVATE در تاریخچه هم
+  رمزنگاری‌شده ذخیره می‌شود و فقط برای مالک رمزگشایی می‌شود. حداکثر ۵۰ نسخهٔ آخر هر یادداشت
+  نگه داشته می‌شود.
+- **API:** `GET /notes/:id/revisions` (جدیدترین اول، `limit` پیش‌فرض ۲۰ و سقف ۱۰۰) و
+  `POST /notes/:id/revisions/:revisionId/restore` — بازگردانی عنوان و متن آن نسخه را
+  می‌گذارد و وضعیت فعلی را پیش از آن ثبت می‌کند، پس خودش هم قابل واگرد است؛ سطح حریم خصوصی
+  فعلی یادداشت حفظ می‌شود. یادداشت یا نسخهٔ حساب دیگر ۴۰۴ و شناسهٔ بدشکل ۴۰۰ است.
+- **Frontend:** بخش «تاریخچهٔ تغییرات» (`note-history`) در کشوی یادداشت: عنوان، بریدهٔ متن،
+  زمان و دکمهٔ «بازگردانی» با تأیید.
+- **تست:** `notes.service.spec.ts` (۷ تست تاریخچه)، `test/note-revisions.e2e-spec.ts` روی
+  PostgreSQL واقعی (ثبت، ترتیب، رمزنگاری PRIVATE، بازگردانی، ۴۰۴/۴۰۰) و
+  `frontend/e2e/note-history.spec.ts`.
 
 ## صفحه‌بندی فهرست‌ها (رفع شکاف P2 ممیزی)
 

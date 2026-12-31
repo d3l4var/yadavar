@@ -44,7 +44,7 @@
 | T-001..T-005 | ثبت سریع، خردکردن، Next Action، اولویت، آمادگی اجرا | «نمی‌دانم از کجا شروع کنم» | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `today-plan.spec.ts`، `core-journey.spec.ts`، `ranking.service.spec.ts` |
 | T-006..T-008 | Start/Pause/Resume/Complete؛ تاریخچهٔ تلاش؛ زمان واقعی | تلاش‌ها گم می‌شوند | IMPLEMENTED | ✔ | ✔ v0.42.0 | F-004 | `task-assist.spec.ts`، `tasks-lifecycle.e2e-spec.ts`، `core-journey.spec.ts` |
 | T-009..T-012 | وظایف مسدود؛ اقدام بعدی؛ مرور روزانه/هفتگی؛ عقب‌افتاده‌ها | مرور روز فراموش می‌شود | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `blocked-and-reject.spec.ts`، `daily-review.spec.ts`، `weekly-summary.spec.ts` |
-| N-001..N-008 | یادداشت: ویرایشگر، جست‌وجو، پیوست، حریم خصوصی AES-GCM | افکار پراکنده | جزئی (تاریخچهٔ تغییرات باز) | ✔ | ✔ v0.42.0 (جزئی) | — | `notes.service.spec.ts`، `entry-pages.spec.ts` |
+| N-001..N-008 | یادداشت: ویرایشگر، جست‌وجو، پیوست، حریم خصوصی AES-GCM، تاریخچهٔ تغییرات | افکار پراکنده | IMPLEMENTED | ✔ `notes.service.spec.ts` (۷ تست تاریخچه)، `test/note-revisions.e2e-spec.ts`، `note-history.spec.ts` | ✔ v0.42.0 (جزئی) · بعد از v0.44.0 (تاریخچه) | — | تاریخچهٔ تغییرات: `note_revisions` (مایگریشن 0031) — هر ویرایش عنوان/متن وضعیت پیشین را نگه می‌دارد (PRIVATE رمزنگاری‌شده، حداکثر ۵۰ نسخه)، `GET /notes/:id/revisions`، `POST /notes/:id/revisions/:revisionId/restore` (بازگردانی، خودش قابل واگرد) و بخش «تاریخچهٔ تغییرات» در کشوی یادداشت |
 | L-001..L-008 | لیبل‌های معنایی/قالب‌دار؛ نمایش یکجا؛ گردش کار | برچسب‌ها بی‌معنا | جزئی (گردش کار تخصصی باز) | ✔ | ✔ v0.42.0 (جزئی) | — | `label-profiles.service.spec.ts`، `labels-board.spec.ts`، `structured-label-profiles.spec.ts`، `multiday-labels.spec.ts` |
 
 ## مرحلهٔ دو — موتور هوشمند برنامه‌ریزی

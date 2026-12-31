@@ -82,6 +82,38 @@ describe('Task lifecycle transitions (e2e)', () => {
     expect(events.map((event) => event.kind)).toEqual(['STARTED']);
   });
 
+  it('starts a SCHEDULED task and refuses to start a canceled or archived one', async () => {
+    const id = await createTask('شروع تسک زمان‌بندی‌شده');
+    const cals = await request(http).get('/api/v1/calendar/calendars').set(auth()).expect(200);
+    let calendarId = Array.isArray(cals.body.data) ? cals.body.data[0]?.id : null;
+    if (!calendarId) {
+      const created = await request(http).post('/api/v1/calendar/calendars').set(auth())
+        .send({ name: `تقویم چرخه ${Date.now()}`, timezone: 'Asia/Tehran' }).expect(201);
+      calendarId = created.body.data.id;
+    }
+    const start = new Date(Date.now() + 3_600_000);
+    await request(http).post(`/api/v1/tasks/${id}/schedule`).set(auth())
+      .send({
+        calendar_id: calendarId,
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 1_800_000).toISOString(),
+      })
+      .expect(201);
+    const scheduled = await request(http).get(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+    expect(scheduled.body.data.status).toBe('SCHEDULED');
+
+    const started = await request(http).post(`/api/v1/tasks/${id}/start`).set(auth()).expect(201);
+    expect(started.body.data.status).toBe('IN_PROGRESS');
+    expect((await eventsFor(id)).map((event) => event.kind)).toEqual(['STARTED']);
+
+    for (const status of ['CANCELED', 'ARCHIVED']) {
+      const closed = await createTask(`شروع تسک ${status}`);
+      await request(http).patch(`/api/v1/tasks/${closed}`).set(auth()).send({ status }).expect(200);
+      const refused = await request(http).post(`/api/v1/tasks/${closed}/start`).set(auth()).expect(400);
+      expect(refused.body.error.code).toBe('VALIDATION_ERROR');
+    }
+  });
+
   it('resolves two racing starts to exactly one STARTED event', async () => {
     const id = await createTask('مسابقهٔ شروع');
 

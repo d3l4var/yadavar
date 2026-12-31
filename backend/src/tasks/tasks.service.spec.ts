@@ -769,6 +769,35 @@ describe('TasksService', () => {
       expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
     });
 
+    it('starts a SCHEDULED task: it owns a block but is still actionable work', async () => {
+      prisma.tasks.findFirst
+        .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'SCHEDULED' })
+        .mockResolvedValue({ id: TASK, title: 'کار', status: 'IN_PROGRESS' });
+      prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'SCHEDULED' }]);
+      prisma.tasks.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.start(USER, TASK);
+
+      expect(result.status).toBe('IN_PROGRESS');
+      expect(prisma.tasks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: TASK, user_id: USER, status: 'SCHEDULED' }),
+        data: expect.objectContaining({ status: 'IN_PROGRESS' }),
+      }));
+      expect(prisma.task_execution_events.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ task_id: TASK, kind: 'STARTED' }),
+      }));
+    });
+
+    it('refuses to start CANCELED or ARCHIVED tasks instead of resurrecting them', async () => {
+      for (const status of ['CANCELED', 'ARCHIVED']) {
+        prisma.tasks.findFirst.mockReset();
+        prisma.tasks.findFirst.mockResolvedValue({ id: TASK, title: 'کار', status });
+        await expect(service.start(USER, TASK)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+      }
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+    });
+
     it('completes a task: COMPLETED event with the measured duration, and is idempotent', async () => {
       prisma.tasks.findFirst
         .mockResolvedValueOnce({ id: TASK, title: 'کار', status: 'IN_PROGRESS', updated_at: new Date(), actual_duration_minutes: null })

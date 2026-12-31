@@ -955,6 +955,7 @@ const en = {
     capacityDrop: 'Today you really have {{minutes}} minutes.',
     lowEnergy: 'Your energy is low today.',
     unplannedTime: '{{minutes}} minutes are still unplanned.',
+    overload: "Today's plan asks for {{planned}} minutes; the day has {{minutes}}.",
   },
   insight: {
     title: 'Your pattern',

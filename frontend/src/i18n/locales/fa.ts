@@ -955,6 +955,7 @@ const fa = {
     capacityDrop: 'امروز {{minutes}} دقیقه وقت واقعی داری.',
     lowEnergy: 'انرژی امروزت کم است.',
     unplannedTime: '{{minutes}} دقیقه بدون برنامه مانده.',
+    overload: 'برنامهٔ امروز {{planned}} دقیقه کار دارد، ولی امروز {{minutes}} دقیقه وقت داری.',
   },
   insight: {
     title: 'الگوی تو',

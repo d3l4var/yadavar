@@ -131,6 +131,64 @@ describe('detectDisruptions', () => {
     const input = baseInput({ tasks: [{ id: 'a', title: 'الف', status: 'READY', due_date: hours(-30) }] });
     expect(detectDisruptions(input)).toEqual(detectDisruptions(input));
   });
+
+  // A-011 — the system built the load, so it is the system that says so first.
+  it('flags a plan that asks for more minutes than the day has', () => {
+    const result = detectDisruptions(
+      baseInput({
+        blocks: [
+          { id: 'b1', title: 'بلوک', start_at: hours(0), end_at: hours(4), entry_type: 'FLEXIBLE_ACTIVITY', attached_task_ids: [] },
+        ],
+        tasks: [
+          { id: 't1', title: 'کار بزرگ', status: 'READY', due_date: null, estimated_duration_minutes: 120, scheduled_slot_id: 'b1' },
+          { id: 't2', title: 'کار دوم', status: 'READY', due_date: null, estimated_duration_minutes: 90, scheduled_slot_id: 'b1' },
+        ],
+        checkin: { minutes_available: 120, energy: 'MEDIUM' },
+      }),
+    );
+    const overload = result.find((item) => item.kind === 'OVERLOAD');
+    expect(overload).toBeDefined();
+    expect(overload?.message_key).toBe('disruption.overload');
+    expect(overload?.severity).toBe('high'); // 210 >= 1.5 × 120
+    expect(overload?.detail.planned_minutes).toBe(210);
+    expect(overload?.detail.available_minutes).toBe(120);
+    expect(overload?.detail.over_by_minutes).toBe(90);
+    expect(overload?.detail.task_ids).toEqual(['t1', 't2']);
+  });
+
+  it('stays quiet when the plan fits, and ignores tasks outside today', () => {
+    const result = detectDisruptions(
+      baseInput({
+        blocks: [
+          { id: 'b1', title: 'بلوک', start_at: hours(0), end_at: hours(4), entry_type: 'FLEXIBLE_ACTIVITY', attached_task_ids: [] },
+        ],
+        tasks: [
+          { id: 't1', title: 'کار', status: 'READY', due_date: null, estimated_duration_minutes: 60, scheduled_slot_id: 'b1' },
+          // Scheduled to another day's block — not part of today's load.
+          { id: 't2', title: 'فردا', status: 'READY', due_date: null, estimated_duration_minutes: 300, scheduled_slot_id: 'other-day' },
+        ],
+        checkin: { minutes_available: 120, energy: 'MEDIUM' },
+      }),
+    );
+    expect(result.find((item) => item.kind === 'OVERLOAD')).toBeUndefined();
+  });
+
+  it('falls back to the adaptive capacity when there is no check-in', () => {
+    const result = detectDisruptions(
+      baseInput({
+        blocks: [
+          { id: 'b1', title: 'بلوک', start_at: hours(0), end_at: hours(4), entry_type: 'FLEXIBLE_ACTIVITY', attached_task_ids: [] },
+        ],
+        tasks: [
+          { id: 't1', title: 'کار', status: 'READY', due_date: null, estimated_duration_minutes: 200, scheduled_slot_id: 'b1' },
+        ],
+        capacity: { time_minutes: 180, source: 'ADAPTIVE' },
+      }),
+    );
+    const overload = result.find((item) => item.kind === 'OVERLOAD');
+    expect(overload?.severity).toBe('medium'); // 200 < 1.5 × 180
+    expect(overload?.detail.available_minutes).toBe(180);
+  });
 });
 
 describe('planRecovery', () => {

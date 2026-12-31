@@ -99,6 +99,7 @@ export default function DisruptionCard() {
               {t(item.message_key, {
                 count: Number(item.detail.count ?? 0),
                 minutes: Number(item.detail.free_minutes ?? item.detail.available_minutes ?? 0),
+                planned: Number(item.detail.planned_minutes ?? 0),
                 defaultValue: t('recovery.unknownDisruption'),
               })}
             </span>

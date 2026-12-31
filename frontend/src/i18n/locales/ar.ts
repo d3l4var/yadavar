@@ -955,6 +955,7 @@ const ar = {
     capacityDrop: 'لديك اليوم {{minutes}} دقيقة فعلية.',
     lowEnergy: 'طاقتك منخفضة اليوم.',
     unplannedTime: 'بقي {{minutes}} دقيقة دون خطة.',
+    overload: 'خطة اليوم تطلب {{planned}} دقيقة، بينما لديك {{minutes}} دقيقة فقط.',
   },
   insight: {
     title: 'نمطك',

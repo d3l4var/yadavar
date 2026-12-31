@@ -2469,7 +2469,9 @@ paths:
       summary: اختلال‌های برنامهٔ امروز
       description: |
         **تشخیص هرگز چیزی را تغییر نمی‌دهد.** چهار نوع اختلال گزارش می‌شود:
-        `OVERDUE_TASKS`، `MISSED_BLOCK`، `CAPACITY_DROP`، `UNPLANNED_TIME`.
+        `OVERDUE_TASKS`، `MISSED_BLOCK`، `CAPACITY_DROP`، `UNPLANNED_TIME`، `OVERLOAD`
+        (`OVERLOAD` = دقیقه‌های کار زمان‌بندی‌شدهٔ امروز از وقت اعلام‌شده در چک‌این — یا
+        ظرفیت تطبیقی وقتی چک‌این نیست — بیشتر است).
         کارهای پایانی گزارش نمی‌شوند و بلوک خالی «از دست رفته» حساب نمی‌شود.
         `message_key` کلید i18n است؛ کلاینت هرگز `kind` خام را نمایش نمی‌دهد.
       operationId: listDisruptions
@@ -6936,7 +6938,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [OVERDUE_TASKS, MISSED_BLOCK, CAPACITY_DROP, UNPLANNED_TIME]
+          enum: [OVERDUE_TASKS, MISSED_BLOCK, CAPACITY_DROP, UNPLANNED_TIME, OVERLOAD]
         severity:
           type: string
           enum: [low, medium, high]

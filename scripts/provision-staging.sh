@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # Provision an isolated staging copy for the independent G1 review.
-#
-# The reviewer's brief says offensive tests run on an isolated staging instance,
-# never on the shared live environment. This script makes that true: it resets
-# the database to a fresh schema, rotates every secret (JWT, note encryption,
-# scheduler token, all database roles), removes the deployment's LLM key, seeds
-# demo data and redeploys.
-#
-# Run it as root INSIDE the staging container (a copy of the live one):
-#
-#   sudo bash scripts/provision-staging.sh
-#
-# It refuses to run in the live container (hostname "yadavar") unless
-# STAGING_FORCE=1 is set, because it drops databases and rotates secrets.
+# Run as root INSIDE the staging container (a copy of live).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,11 +9,11 @@ cd "$ROOT"
 LIVE_NAME="${LIVE_CONTAINER:-yadavar}"
 HOST="$(hostname)"
 if [ "$HOST" = "$LIVE_NAME" ] && [ "${STAGING_FORCE:-}" != "1" ]; then
-  echo "refusing to reset the live container '$HOST' — run this inside the staging copy (or set STAGING_FORCE=1)" >&2
+  echo "refusing to reset the live container '$HOST' — run inside staging" >&2
   exit 1
 fi
 
-say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+say() { printf '\\n\\033[1;36m==> %s\\033[0m\\n' "$*"; }
 ENV_FILE="backend/.env"
 OPS_ENV="/etc/yadavar/ops.env"
 
@@ -42,12 +30,11 @@ BACKUP_PW="$(openssl rand -hex 24)"
 OPS_PW="$(openssl rand -hex 24)"
 
 set_env() {
-  # Rewrites KEY=value in place (or appends); values are hex so no escaping is needed.
   local file="$1" key="$2" value="$3"
-  if grep -q "^${key}=" "$file" 2>/dev/null; then
-    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  if grep -q "^\${key}=" "$file" 2>/dev/null; then
+    sed -i "s|^\${key}=.*|\${key}=\${value}|" "$file"
   else
-    printf '%s=%s\n' "$key" "$value" >> "$file"
+    printf '%s=%s\\n' "$key" "$value" >> "$file"
   fi
 }
 
@@ -60,11 +47,11 @@ sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d postgres <<SQL
 ALTER ROLE yadavar         LOGIN PASSWORD '${APP_PW}';
 ALTER ROLE yadavar_migrate LOGIN PASSWORD '${MIG_PW}';
 ALTER ROLE yadavar_backup  LOGIN PASSWORD '${BACKUP_PW}';
-DO \$\$ BEGIN
+DO \\$\\$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'yadavar_ops') THEN
     EXECUTE 'ALTER ROLE yadavar_ops LOGIN PASSWORD ' || quote_literal('${OPS_PW}');
   END IF;
-END \$\$;
+END \\$\\$;
 SQL
 sudo -u postgres createdb -O yadavar_migrate yadavar
 sudo -u postgres createdb -O yadavar_migrate yadavar_test
@@ -75,7 +62,6 @@ set_env "$ENV_FILE" MIGRATION_DATABASE_URL "postgresql://yadavar_migrate:${MIG_P
 set_env "$ENV_FILE" JWT_SECRET "$JWT_SECRET"
 set_env "$ENV_FILE" NOTES_ENCRYPTION_KEY "$NOTES_KEY"
 set_env "$ENV_FILE" SCHEDULER_TOKEN "$SCHEDULER_TOKEN"
-# Staging must not hold the deployment's provider key or operator allowlist.
 set_env "$ENV_FILE" LLM_API_KEY ""
 set_env "$ENV_FILE" LLM_BASE_URL ""
 set_env "$ENV_FILE" KNOWLEDGE_ADMIN_EMAILS ""
@@ -91,7 +77,6 @@ bash scripts/db-roles-split.sh
 
 say "migrations"
 set -a
-# shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
 bash scripts/migrate.sh
@@ -99,12 +84,14 @@ bash scripts/migrate.sh
 say "deploy"
 runuser -u ubuntu -- bash scripts/deploy-local.sh
 
-say "demo seed"
-node scripts/seed-demo.mjs --base http://127.0.0.1:3000 || echo "seed skipped"
+say "demo seed (required)"
+node scripts/seed-demo.mjs --base http://127.0.0.1:3000
 
 say "verification"
-curl -fsS -m 5 http://127.0.0.1:3000/health; echo
-BASE=http://127.0.0.1:3000 node scripts/smoke-test.mjs | tail -1
-redis-cli --scan --pattern "throttle:*" | xargs -r redis-cli del >/dev/null || true
+curl -fsS -m 5 http://127.0.0.1:3000/health
+echo
+BASE=http://127.0.0.1:3000 node scripts/smoke-test.mjs
 
+# Do not flush throttle:* here. Staging must have its own Redis namespace or
+# instance; clearing broad keys is not an acceptable recovery operation.
 say "staging ready: $HOST — fresh database, rotated secrets, no external LLM key"

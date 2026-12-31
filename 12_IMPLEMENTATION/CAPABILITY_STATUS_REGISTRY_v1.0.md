@@ -23,7 +23,7 @@
 | شناسه | قابلیت | مشکل کاربر | کد | VERIFIED | RELEASED | وابستگی | معیار پذیرش / شاهد |
 |---|---|---|---|---|---|---|---|
 | F-001 | ادغام حساب‌شدهٔ #172/#176 | روزهای تقویم در منطقهٔ اشتباه | IMPLEMENTED | ✔ CI | ✔ v0.42.0 | — | `calendar-timezone.spec.ts`، `calendar-today-timezone.spec.ts` |
-| F-002 | اعتبارسنجی timezone در همهٔ مسیرهای ایجاد/ویرایش | زمان‌بندی در منطقهٔ نادرست | جزئی (تقویم ✔) | — | — | #179 | باقی‌مانده: مسیرهای غیرتقویم |
+| F-002 | اعتبارسنجی timezone در همهٔ مسیرهای ایجاد/ویرایش | زمان‌بندی در منطقهٔ نادرست | IMPLEMENTED — چهار مسیر ورودی (تقویم #176، پروفایل کاربر، ثبت‌نام auth، مکان ذخیره‌شده) همه از اعتبارسنج مشترک `common/validation/iana-timezone.ts` می‌گذرند | ✔ `iana-timezone.spec.ts` (۱۶ تست)، `calendar.service.spec.ts` | — | #179 | بدون مایگریشن؛ مقدار ذخیره‌شدهٔ غلط دیگر با ثبت‌نام/ذخیرهٔ مکان ممکن نیست؛ رفتار خواندن با fallback موجود دست‌نخورده |
 | F-003 | شروع روز در مناطق با پرش نیمه‌شب/DST | روز ۲۳/۲۵ ساعته | IMPLEMENTED | ✔ | ✔ v0.42.0 | F-001 | `calendar/calendar-timezone.spec.ts` |
 | F-004 | تراکنش‌های Task Start/Assist | تغییر وضعیت بدون رویداد | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `tasks-lifecycle.e2e-spec.ts`، `tasks-start-paths.e2e-spec.ts` |
 | F-005 | اتمیک‌سازی Schedule/Unschedule | وظیفهٔ زمان‌بندی‌شده بدون بلوک | IMPLEMENTED | ✔ | ✔ v0.42.0 | — | `task-schedule-atomicity.e2e-spec.ts`، `audit-schedule-links.mjs` |

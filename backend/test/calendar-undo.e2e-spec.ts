@@ -5,6 +5,7 @@ import { AppModule } from '../src/app.module';
 import { ResponseInterceptor } from '../src/common/http/response.interceptor';
 import { AllExceptionsFilter } from '../src/common/http/all-exceptions.filter';
 import { PrismaService } from '../src/common/prisma/prisma.service';
+import { CalendarService } from '../src/calendar/calendar.service';
 
 /**
  * C-010 — Undo a calendar change on a real PostgreSQL.
@@ -160,4 +161,73 @@ describe('Calendar entry undo (e2e)', () => {
       .send({})
       .expect(404);
   });
+
+  it('rolls back public calendar deletion when history persistence fails', async () => {
+    const task = await request(http)
+      .post('/api/v1/tasks')
+      .set(auth())
+      .send({ title: 'حذف اتمیک بلوک' })
+      .expect(201);
+    const taskId = task.body.data.id as string;
+    const start = new Date(Date.now() + 3_600_000);
+    const scheduled = await request(http)
+      .post(`/api/v1/tasks/${taskId}/schedule`)
+      .set(auth())
+      .send({
+        calendar_id: calendarId,
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+      })
+      .expect(201);
+    const entryId = scheduled.body.data.calendar_entry.id as string;
+
+    // DELETE must wrap the entry soft-delete, task slot/lifecycle cleanup and
+    // schedule_history row in one transaction. Fail at the final write.
+    const calendarService = app.get(CalendarService);
+    const servicePrisma = (calendarService as unknown as { prisma: PrismaService }).prisma;
+    const realTransaction = servicePrisma.$transaction.bind(servicePrisma);
+    const wrapTxClient = (tx: unknown): unknown =>
+      new Proxy(tx as object, {
+        get(target, prop) {
+          if (prop === 'schedule_history') {
+            const delegate = Reflect.get(target, prop) as Record<string, unknown>;
+            return new Proxy(delegate, {
+              get(inner, innerProp) {
+                if (innerProp === 'create') return () => Promise.reject(new Error('injected: delete history failed'));
+                const value = Reflect.get(inner, innerProp);
+                return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(inner) : value;
+              },
+            });
+          }
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+    const patchable = servicePrisma as unknown as { $transaction: unknown };
+    patchable.$transaction = (fn: (tx: unknown) => unknown, options?: unknown) =>
+      realTransaction((tx: unknown) => fn(wrapTxClient(tx)), options as never);
+
+    try {
+      const failed = await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth());
+      expect(failed.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      patchable.$transaction = realTransaction as unknown;
+    }
+
+    const afterFailure = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(afterFailure?.deleted_at).toBeNull();
+    const taskAfterFailure = await prisma.tasks.findUnique({ where: { id: taskId } });
+    expect(taskAfterFailure?.scheduled_slot_id).toBe(entryId);
+    expect(taskAfterFailure?.status).toBe('SCHEDULED');
+
+    await request(http).delete(`/api/v1/calendar/entries/${entryId}`).set(auth()).expect(200);
+    const afterSuccess = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(afterSuccess?.deleted_at).not.toBeNull();
+    const taskAfterSuccess = await prisma.tasks.findUnique({ where: { id: taskId } });
+    expect(taskAfterSuccess?.scheduled_slot_id).toBeNull();
+    expect(taskAfterSuccess?.status).toBe('READY');
+    const history = await prisma.schedule_history.findMany({ where: { calendar_entry_id: entryId } });
+    expect(history.filter((row) => row.action === 'DELETE')).toHaveLength(1);
+  });
+
 });

@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۲۳ مسیر؛ ۲۲۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۲ مایگریشن از 0001_init تا 0031_note_revisions؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۵۲۳ unit (۱۰۳ suite) + ۲۴۶ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۵۲۳ unit (۱۰۳ suite) + ۲۴۷ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -108,7 +108,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 # داخل کانتینر
 cd /srv/yadavar/backend
 npm run build && npx jest            # ۱۵۲۳ unit (۱۰۳ suite)
-npm run test:e2e                     # ۲۴۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run test:e2e                     # ۲۴۷ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۲۳ مسیر سرویس (۲۲۴ عملیات مستند در OpenAPI)
 ```
 
@@ -135,7 +135,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
 | `npm test` | ۱۵۲۳/۱۵۲۳ (۱۰۳ suite) |
-| `npm run test:e2e` | ۲۴۶/۲۴۶ (۱۴ suite) |
+| `npm run test:e2e` | ۲۴۷/۲۴۷ (۱۴ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۳/۱۹۳ (۵۶ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |

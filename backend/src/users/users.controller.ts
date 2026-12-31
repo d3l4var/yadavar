@@ -5,19 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AppError } from '../common/http/app-error';
-
-/** A timezone is only accepted if the runtime can actually format with it. */
-const IanaTimezone = z.string().max(50).refine(
-  (zone) => {
-    try {
-      new Intl.DateTimeFormat('en-GB', { timeZone: zone }).format(0);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: 'timezone must be a valid IANA zone (e.g. Asia/Tehran)' },
-);
+import { IanaTimezone } from '../common/validation/iana-timezone';
 
 const UpdateProfileSchema = z.object({
   display_name: z.string().max(100).nullable().optional(),

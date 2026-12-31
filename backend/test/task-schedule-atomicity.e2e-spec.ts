@@ -452,4 +452,17 @@ describe('Task schedule atomicity (e2e)', () => {
       expect(entry?.deleted_at).not.toBeNull();
     }
   });
+
+  it('cleans an owned orphan block even when the task slot back-reference is missing', async () => {
+    const id = await createTask('مالک با پیوند ناقص');
+    const entryId = await schedule(id);
+    await prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: null } });
+
+    await request(http).delete(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+
+    const entry = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(entry?.deleted_at).not.toBeNull();
+    const history = await prisma.schedule_history.findMany({ where: { calendar_entry_id: entryId } });
+    expect(history.filter((row) => row.action === 'DELETE')).toHaveLength(1);
+  });
 });

@@ -40,6 +40,10 @@ describe('Task schedule atomicity (e2e)', () => {
     const start = new Date(Date.now() + 3_600_000);
     return { calendar_id: calendarId, start_at: start.toISOString(), end_at: new Date(start.getTime() + 30 * 60_000).toISOString() };
   };
+  const schedule = async (id: string) => {
+    const result = await request(http).post(`/api/v1/tasks/${id}/schedule`).set(auth()).send(slot()).expect(201);
+    return result.body.data.calendar_entry.id as string;
+  };
   const liveBlocksFor = (taskId: string) =>
     prisma.calendar_entries.findMany({ where: { source_entity_type: 'TASK', source_entity_id: taskId, deleted_at: null } });
 
@@ -261,5 +265,204 @@ describe('Task schedule atomicity (e2e)', () => {
       },
     });
     expect(replacement.id).toBeTruthy();
+  });
+
+  it('deletes a task-owned block with history in the same transaction', async () => {
+    const id = await createTask('حذف بلوک اختصاصی');
+    const entryId = await schedule(id);
+
+    await request(http).delete(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+
+    const task = await prisma.tasks.findUnique({ where: { id } });
+    const entry = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(task?.deleted_at).not.toBeNull();
+    expect(task?.scheduled_slot_id).toBeNull();
+    expect(entry?.deleted_at).not.toBeNull();
+    const history = await prisma.schedule_history.findMany({ where: { calendar_entry_id: entryId } });
+    expect(history.filter((row) => row.action === 'DELETE')).toHaveLength(1);
+  });
+
+  it('preserves a task-owned block as shared while another active task references it', async () => {
+    const ownerId = await createTask('مالک بلوک');
+    const entryId = await schedule(ownerId);
+    const survivorId = await createTask('استفاده‌کنندهٔ دیگر');
+    await prisma.tasks.update({
+      where: { id: survivorId },
+      data: { scheduled_slot_id: entryId, status: 'SCHEDULED' },
+    });
+
+    await request(http).delete(`/api/v1/tasks/${ownerId}`).set(auth()).expect(200);
+
+    const owner = await prisma.tasks.findUnique({ where: { id: ownerId } });
+    const survivor = await prisma.tasks.findUnique({ where: { id: survivorId } });
+    const entry = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(owner?.deleted_at).not.toBeNull();
+    expect(owner?.scheduled_slot_id).toBeNull();
+    expect(survivor?.deleted_at).toBeNull();
+    expect(survivor?.scheduled_slot_id).toBe(entryId);
+    expect(survivor?.status).toBe('SCHEDULED');
+    expect(entry?.deleted_at).toBeNull();
+    expect(entry?.source_entity_type).toBeNull();
+    expect(entry?.source_entity_id).toBeNull();
+  });
+
+  it('deletes bulk tasks and their owned blocks but does not touch foreign tasks', async () => {
+    const firstId = await createTask('حذف گروهی اول');
+    const secondId = await createTask('حذف گروهی دوم');
+    const firstEntryId = await schedule(firstId);
+    const secondEntryId = await schedule(secondId);
+    const foreign = await prisma.users.create({
+      data: { email: `e2e-schedule-foreign-${Date.now()}@yadavar.test`, password_hash: 'x' },
+    });
+    const foreignTask = await prisma.tasks.create({ data: { user_id: foreign.id, title: 'وظیفهٔ بیگانه' } });
+
+    const result = await request(http).post('/api/v1/tasks/bulk').set(auth())
+      .send({ action: 'delete', ids: [firstId, secondId, foreignTask.id] }).expect(201);
+    expect(result.body.data).toMatchObject({ action: 'delete', requested: 3, affected: 2 });
+
+    const [first, second, untouched, firstEntry, secondEntry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id: firstId } }),
+      prisma.tasks.findUnique({ where: { id: secondId } }),
+      prisma.tasks.findUnique({ where: { id: foreignTask.id } }),
+      prisma.calendar_entries.findUnique({ where: { id: firstEntryId } }),
+      prisma.calendar_entries.findUnique({ where: { id: secondEntryId } }),
+    ]);
+    expect(first?.deleted_at).not.toBeNull();
+    expect(second?.deleted_at).not.toBeNull();
+    expect(first?.scheduled_slot_id).toBeNull();
+    expect(second?.scheduled_slot_id).toBeNull();
+    expect(firstEntry?.deleted_at).not.toBeNull();
+    expect(secondEntry?.deleted_at).not.toBeNull();
+    expect(untouched?.deleted_at).toBeNull();
+    await prisma.users.delete({ where: { id: foreign.id } });
+  });
+
+  it('rolls task and block deletion back when schedule history cannot be written', async () => {
+    const id = await createTask('برگشت حذف');
+    const entryId = await schedule(id);
+    const tasksService = app.get(TasksService);
+    const servicePrisma = (tasksService as unknown as { prisma: PrismaService }).prisma;
+    const realTransaction = servicePrisma.$transaction.bind(servicePrisma);
+    const wrapTxClient = (tx: unknown): unknown => new Proxy(tx as object, {
+      get(target, prop) {
+        if (prop === 'schedule_history') {
+          const delegate = Reflect.get(target, prop) as Record<string, unknown>;
+          return new Proxy(delegate, {
+            get(inner, innerProp) {
+              if (innerProp === 'create') return () => Promise.reject(new Error('injected: delete history failed'));
+              const value = Reflect.get(inner, innerProp);
+              return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(inner) : value;
+            },
+          });
+        }
+        const value = Reflect.get(target, prop);
+        return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    const patchable = servicePrisma as unknown as { $transaction: unknown };
+    patchable.$transaction = (fn: (tx: unknown) => unknown, options?: unknown) =>
+      realTransaction((tx: unknown) => fn(wrapTxClient(tx)), options as never);
+
+    try {
+      await expect(tasksService.remove(userId, id)).rejects.toThrow('injected: delete history failed');
+    } finally {
+      patchable.$transaction = realTransaction as unknown;
+    }
+
+    const [taskAfterFailure, entryAfterFailure] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id } }),
+      prisma.calendar_entries.findUnique({ where: { id: entryId } }),
+    ]);
+    expect(taskAfterFailure?.deleted_at).toBeNull();
+    expect(taskAfterFailure?.scheduled_slot_id).toBe(entryId);
+    expect(entryAfterFailure?.deleted_at).toBeNull();
+
+    await request(http).delete(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+    const retry = await prisma.tasks.findUnique({ where: { id } });
+    expect(retry?.deleted_at).not.toBeNull();
+  });
+
+  it('turns a previous task-owned block into a regular block when attaching elsewhere', async () => {
+    const id = await createTask('انتقال به بلوک دیگر');
+    const oldEntryId = await schedule(id);
+    const start = new Date(Date.now() + 4 * 3_600_000);
+    const created = await request(http).post('/api/v1/calendar/entries').set(auth()).send({
+      calendar_id: calendarId,
+      entry_type: 'FLEXIBLE_ACTIVITY',
+      title: 'بلوک مقصد',
+      start_at: start.toISOString(),
+      end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+    }).expect(201);
+    const targetId = created.body.data.id as string;
+
+    await request(http).post(`/api/v1/calendar/entries/${targetId}/attach`).set(auth())
+      .send({ entity_type: 'TASK', entity_id: id }).expect(201);
+
+    const [task, oldEntry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id } }),
+      prisma.calendar_entries.findUnique({ where: { id: oldEntryId } }),
+    ]);
+    expect(task?.scheduled_slot_id).toBe(targetId);
+    expect(oldEntry?.deleted_at).toBeNull();
+    expect(oldEntry?.source_entity_type).toBeNull();
+    expect(oldEntry?.source_entity_id).toBeNull();
+  });
+
+  it('detaches a scheduled task without deleting its calendar block', async () => {
+    const id = await createTask('جدا کردن از بلوک');
+    const entryId = await schedule(id);
+
+    await request(http).delete(`/api/v1/calendar/entries/${entryId}/attach`)
+      .query({ entity_type: 'TASK', entity_id: id }).set(auth()).expect(200);
+
+    const [task, entry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id } }),
+      prisma.calendar_entries.findUnique({ where: { id: entryId } }),
+    ]);
+    expect(task?.scheduled_slot_id).toBeNull();
+    expect(task?.status).toBe('READY');
+    expect(entry?.deleted_at).toBeNull();
+    expect(entry?.source_entity_type).toBeNull();
+    expect(entry?.source_entity_id).toBeNull();
+  });
+
+  it('serializes attach against deletion so no task points at a deleted block', async () => {
+    const ownerId = await createTask('مالک در مسابقه');
+    const entryId = await schedule(ownerId);
+    const joiningId = await createTask('عضو در مسابقه');
+
+    const [deleted, attached] = await Promise.all([
+      request(http).delete(`/api/v1/tasks/${ownerId}`).set(auth()),
+      request(http).post(`/api/v1/calendar/entries/${entryId}/attach`).set(auth())
+        .send({ entity_type: 'TASK', entity_id: joiningId }),
+    ]);
+    expect(deleted.status).toBe(200);
+    expect(attached.status).toBeLessThan(500);
+
+    const [joining, entry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id: joiningId } }),
+      prisma.calendar_entries.findUnique({ where: { id: entryId } }),
+    ]);
+    if (joining?.scheduled_slot_id === entryId) {
+      expect(entry?.deleted_at).toBeNull();
+      expect(entry?.source_entity_type).toBeNull();
+      expect(entry?.source_entity_id).toBeNull();
+    } else {
+      expect(joining?.scheduled_slot_id).toBeNull();
+      expect(entry?.deleted_at).not.toBeNull();
+    }
+  });
+
+  it('cleans an owned orphan block even when the task slot back-reference is missing', async () => {
+    const id = await createTask('مالک با پیوند ناقص');
+    const entryId = await schedule(id);
+    await prisma.tasks.update({ where: { id }, data: { scheduled_slot_id: null } });
+
+    await request(http).delete(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+
+    const entry = await prisma.calendar_entries.findUnique({ where: { id: entryId } });
+    expect(entry?.deleted_at).not.toBeNull();
+    const history = await prisma.schedule_history.findMany({ where: { calendar_entry_id: entryId } });
+    expect(history.filter((row) => row.action === 'DELETE')).toHaveLength(1);
   });
 });

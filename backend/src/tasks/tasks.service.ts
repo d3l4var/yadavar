@@ -351,19 +351,93 @@ export class TasksService {
   }
 
   /**
-   * Delete or re-status a selection. The status path runs one transaction with
-   * a row lock per task, writes only the tasks that actually move, and records
-   * one execution event per real change — so `affected` counts real changes and
-   * repeating the same bulk call is a no-op instead of a second history entry.
+   * Delete tasks and reconcile their calendar memberships in the same transaction.
+   * Task rows are locked in stable id order before any calendar row is touched.
+   * A task-owned block is deleted only when no active task outside this deletion
+   * set still references it; otherwise ownership is cleared and the block becomes
+   * a regular shared calendar block.
+   */
+  private async deleteTasksWithClient(client: Prisma.TransactionClient, userId: string, ids: string[]) {
+    const unique = [...new Set(ids)].sort();
+    if (unique.length === 0) return 0;
+
+    await client.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM tasks
+      WHERE id IN (${Prisma.join(unique)})
+        AND user_id = ${userId}::uuid
+        AND deleted_at IS NULL
+      ORDER BY id
+      FOR UPDATE
+    `;
+
+    const tasks = await client.tasks.findMany({
+      where: { id: { in: unique }, user_id: userId, deleted_at: null },
+      select: { id: true, scheduled_slot_id: true },
+      orderBy: { id: 'asc' },
+    });
+    if (tasks.length === 0) return 0;
+
+    const taskIds = tasks.map((task) => task.id);
+    // Query ownership by its back-reference, not by scheduled_slot_id: this
+    // also repairs a pre-existing orphaned owned block during task deletion.
+    const ownedEntries = await client.calendar_entries.findMany({
+      where: {
+        calendars: { user_id: userId },
+        deleted_at: null,
+        source_entity_type: 'TASK',
+        source_entity_id: { in: taskIds },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+
+    // Lock owned calendar entries after task rows, in the same stable order.
+    if (ownedEntries.length) {
+      const entryIds = ownedEntries.map((entry) => entry.id);
+      await client.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM calendar_entries
+        WHERE id IN (${Prisma.join(entryIds)})
+        ORDER BY id
+        FOR UPDATE
+      `;
+
+      for (const entry of ownedEntries) {
+        const survivingReferences = await client.tasks.count({
+          where: {
+            scheduled_slot_id: entry.id,
+            deleted_at: null,
+            id: { notIn: taskIds },
+          },
+        });
+        if (survivingReferences > 0) {
+          // The block is still in use: relinquish ownership, do not delete it.
+          await client.calendar_entries.update({
+            where: { id: entry.id },
+            data: { source_entity_type: null, source_entity_id: null },
+          });
+        } else {
+          await this.calendar.deleteEntryWithClient(client, userId, entry.id);
+        }
+      }
+    }
+
+    const deleted = await client.tasks.updateMany({
+      where: { id: { in: taskIds }, user_id: userId, deleted_at: null },
+      data: { deleted_at: new Date(), scheduled_slot_id: null },
+    });
+    return deleted.count;
+  }
+
+  /**
+   * Delete or re-status a selection. Both paths are transactional; the status
+   * path records one execution event per real change, while delete reconciles
+   * calendar ownership before soft-deleting the selected tasks.
    */
   async bulk(userId: string, dto: z.infer<typeof TaskBulkSchema>) {
     const ids = [...new Set(dto.ids)];
     if (dto.action === 'delete') {
-      const { count } = await this.prisma.tasks.updateMany({
-        where: { id: { in: ids }, user_id: userId, deleted_at: null },
-        data: { deleted_at: new Date() },
-      });
-      return { action: 'delete' as const, requested: ids.length, affected: count };
+      const affected = await this.prisma.$transaction((tx) => this.deleteTasksWithClient(tx, userId, ids));
+      return { action: 'delete' as const, requested: ids.length, affected };
     }
 
     const status = dto.status!;
@@ -397,9 +471,8 @@ export class TasksService {
   }
 
   async remove(userId: string, id: string) {
-    const task = await this.prisma.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
-    if (!task) throw AppError.notFound('Task', id);
-    await this.prisma.tasks.update({ where: { id }, data: { deleted_at: new Date() } });
+    const affected = await this.prisma.$transaction((tx) => this.deleteTasksWithClient(tx, userId, [id]));
+    if (affected === 0) throw AppError.notFound('Task', id);
     return { deleted: true };
   }
 

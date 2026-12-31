@@ -135,7 +135,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
 | `npm test` | ۱۵۱۵/۱۵۱۵ (۱۰۱ suite) |
-| `npm run test:e2e` | ۲۴۷/۲۴۷ (۱۴ suite) |
+| `npm run test:e2e` | ۲۴۶/۲۴۶ (۱۴ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۳/۱۹۳ (۵۶ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |

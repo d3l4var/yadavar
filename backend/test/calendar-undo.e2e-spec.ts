@@ -93,6 +93,48 @@ describe('Calendar entry undo (e2e)', () => {
     expect(new Date(still.body.data.start_at).toISOString()).toBe('2026-12-20T10:00:00.000Z');
   });
 
+  it('two concurrent undos restore once: one wins, one is refused, one UNDO row', async () => {
+    const created = await request(http)
+      .post('/api/v1/calendar/entries')
+      .set(auth())
+      .send({
+        calendar_id: calendarId,
+        entry_type: 'FLEXIBLE_ACTIVITY',
+        title: 'بلوک هم‌زمان',
+        start_at: new Date('2026-12-22T10:00:00.000Z').toISOString(),
+        end_at: new Date('2026-12-22T11:00:00.000Z').toISOString(),
+      })
+      .expect(201);
+    const id = created.body.data.id as string;
+
+    await request(http)
+      .patch(`/api/v1/calendar/entries/${id}`)
+      .set(auth())
+      .send({
+        start_at: new Date('2026-12-22T12:00:00.000Z').toISOString(),
+        end_at: new Date('2026-12-22T13:00:00.000Z').toISOString(),
+      })
+      .expect(200);
+
+    // The row lock serialises the two undos: the first restores and writes the
+    // UNDO row, the second then sees UNDO as the last change and is refused.
+    const [first, second] = await Promise.all([
+      request(http).post(`/api/v1/calendar/entries/${id}/undo`).set(auth()).send({}),
+      request(http).post(`/api/v1/calendar/entries/${id}/undo`).set(auth()).send({}),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([201, 400]);
+
+    const history = await prisma.schedule_history.findMany({
+      where: { calendar_entry_id: id },
+      orderBy: { created_at: 'desc' },
+    });
+    expect(history.filter((row) => row.action === 'UNDO')).toHaveLength(1);
+    expect(history[0].action).toBe('UNDO');
+
+    const after = await request(http).get(`/api/v1/calendar/entries/${id}`).set(auth()).expect(200);
+    expect(new Date(after.body.data.start_at).toISOString()).toBe('2026-12-22T10:00:00.000Z');
+  });
+
   it('refuses an entry the caller does not own', async () => {
     const stranger = await request(http)
       .post('/api/v1/auth/register')

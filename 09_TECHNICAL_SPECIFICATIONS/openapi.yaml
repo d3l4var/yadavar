@@ -6438,6 +6438,62 @@ paths:
           description: Snapshot پیدا نشد
         '409':
           description: همان idempotency_key با بدنهٔ متفاوت
+  /ranking/feedback/summary:
+    get:
+      tags: [Ranking]
+      summary: خلاصهٔ بازخورد کاربر و تنظیم تطبیقی وزن‌ها (AI-011)
+      description: |
+        بازخورد ۳۰ روز گذشتهٔ خود کاربر خلاصه می‌شود (`stats`) و اگر سیگنالی
+        غالب باشد (≥۳ رد با یک دلیل و ≥۴۰٪ ردها) وزن‌های ذخیره‌شده برای همین
+        کاربر به‌اندازهٔ محدود جابه‌جا می‌شوند: `NO_TIME` → `c`، `LOW_ENERGY` →
+        `e`، `MISFIT` → `p` و `i`، `PRIORITY_CHANGED` → `p`. وزن‌های ذخیره‌شدهٔ
+        اپراتور دست‌نخورده می‌مانند (`stored_weights`) و `adaptive.weights` همیشه
+        جمعاً ۱ است.
+      operationId: getRankingFeedbackSummary
+      responses:
+        '200':
+          description: خلاصهٔ بازخورد و تنظیم تطبیقی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      window_days:
+                        type: integer
+                      stats:
+                        type: object
+                        properties:
+                          total:
+                            type: integer
+                          accepted:
+                            type: integer
+                          rejected:
+                            type: integer
+                          reasons:
+                            type: object
+                            additionalProperties:
+                              type: integer
+                      weights_version:
+                        type: integer
+                      stored_weights:
+                        type: object
+                      adaptive:
+                        type: object
+                        properties:
+                          applied:
+                            type: boolean
+                          reason:
+                            type: string
+                            enum: [feedback_adapted, not_enough_feedback, no_dominant_reason]
+                          adjustments:
+                            type: object
+                          weights:
+                            type: object
   /tasks/{id}/execution-events:
     parameters:
       - $ref: '#/components/parameters/taskId'

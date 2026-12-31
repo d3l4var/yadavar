@@ -16,6 +16,7 @@ import {
   type TaskInput,
 } from './score';
 import { energyCapacity, localParts, parseWorkingHours, safeTimezone, timeCapacity, wallClockToUtc } from './capacity';
+import { adaptWeights, summarizeFeedback, ADAPTIVE_WINDOW_DAYS, type AdaptiveResult } from './adaptive';
 
 const HISTORY_DAYS = 90;
 const MAX_TASKS = 500;
@@ -230,7 +231,11 @@ export class RankingService {
    */
   async rank(userId: string, opts: { context?: string; energy_level?: string; now?: Date } = {}) {
     const now = opts.now ?? new Date();
-    const { version, weights } = await this.activeWeights();
+    const { version, weights: storedWeights } = await this.activeWeights();
+    // AI-011 — the operator's version stays the source of truth; the user's own
+    // recent feedback only nudges it for this ranking (bounded, explainable).
+    const adaptive = adaptWeights(storedWeights, await this.feedbackStats(userId, now));
+    const weights = adaptive.weights;
     const built = await this.buildContext(userId, now, opts, weights);
 
     const rows = await this.loadTasks(userId, opts);
@@ -251,7 +256,51 @@ export class RankingService {
     }));
 
     const ranked = rankTasks(inputs, { ...built.context, inFixedBlock }, weights);
-    return { ranked, meta: built.meta, weightsVersion: version, rows };
+    return {
+      ranked,
+      meta: built.meta,
+      weightsVersion: version,
+      rows,
+      adaptive: {
+        applied: adaptive.applied,
+        reason: adaptive.reason,
+        adjustments: adaptive.adjustments,
+        based_on: adaptive.based_on,
+      },
+    };
+  }
+
+  /**
+   * AI-011 — the user's own feedback in the adaptive window, summarised. A
+   * missing table (older double) is an empty history, not a crash.
+   */
+  async feedbackStats(userId: string, now: Date = new Date()) {
+    const since = new Date(now.getTime() - ADAPTIVE_WINDOW_DAYS * 24 * 3_600_000);
+    const rows =
+      (await this.prisma.ranking_feedback.findMany({
+        where: { user_id: userId, created_at: { gte: since } },
+        select: { action: true, reason: true },
+      })) ?? [];
+    return summarizeFeedback(rows);
+  }
+
+  /** AI-011 — what the feedback loop currently knows about this user. */
+  async feedbackSummary(userId: string, now: Date = new Date()) {
+    const { version, weights } = await this.activeWeights();
+    const stats = await this.feedbackStats(userId, now);
+    const adaptive: AdaptiveResult = adaptWeights(weights, stats);
+    return {
+      window_days: ADAPTIVE_WINDOW_DAYS,
+      stats,
+      weights_version: version,
+      stored_weights: weights,
+      adaptive: {
+        applied: adaptive.applied,
+        reason: adaptive.reason,
+        adjustments: adaptive.adjustments,
+        weights: adaptive.weights,
+      },
+    };
   }
 
   /** Persists a snapshot; a failure here fails the request — never a dangling id. */

@@ -77,7 +77,7 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 | اپلیکیشن موبایل React Native | وجود ندارد؛ کلاینت اجرایی وب است |
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
-خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۴۸۲ unit، ۲۴۰ e2e روی
+خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۴۹۲ unit، ۲۴۱ e2e روی
 PostgreSQL/Redis واقعی، ۱۹۱ Playwright، smoke با ۱۰۸ بررسی و ۱۹۱ پروب HTTP
 (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector).
 
@@ -192,8 +192,8 @@ npm run dev
 # Backend — از پوشه backend
 npm run typecheck
 npm run lint          # ESLint نوع‌آگاه؛ باید بدون خروجی باشد
-npm test              # ۱۴۸۲ تست واحد
-npm run test:e2e      # ۲۴۰ تست یکپارچه روی PostgreSQL و Redis واقعی
+npm test              # ۱۴۹۲ تست واحد
+npm run test:e2e      # ۲۴۱ تست یکپارچه روی PostgreSQL و Redis واقعی
 npm run build
 
 # Frontend — از پوشه frontend

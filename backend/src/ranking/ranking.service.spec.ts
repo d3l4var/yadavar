@@ -30,9 +30,61 @@ describe('RankingService', () => {
     prisma.calendar_entries.findMany.mockResolvedValue([]);
     prisma.tasks.findMany.mockResolvedValue([]);
     prisma.task_execution_events.findMany.mockResolvedValue([]);
+    prisma.ranking_feedback.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => resetPrismaMock(prisma));
+
+  describe('AI-011 — feedback loop', () => {
+    it('summarises the window and leaves the stored weights alone when there is no pattern', async () => {
+      prisma.ranking_feedback.findMany.mockResolvedValue([
+        { action: 'REJECT', reason: 'NO_TIME' },
+        { action: 'ACCEPT', reason: null },
+      ]);
+
+      const summary = await service.feedbackSummary(USER);
+
+      expect(summary.window_days).toBe(30);
+      expect(summary.stats).toEqual({ total: 2, accepted: 1, rejected: 1, reasons: { NO_TIME: 1 } });
+      expect(summary.adaptive.applied).toBe(false);
+      expect(summary.adaptive.reason).toBe('not_enough_feedback');
+      expect(summary.adaptive.weights).toEqual(WEIGHTS);
+    });
+
+    it('nudges capacity up after repeated NO_TIME rejections and keeps the weights valid', async () => {
+      prisma.ranking_feedback.findMany.mockResolvedValue([
+        { action: 'REJECT', reason: 'NO_TIME' },
+        { action: 'REJECT', reason: 'NO_TIME' },
+        { action: 'REJECT', reason: 'NO_TIME' },
+        { action: 'REJECT', reason: 'NO_TIME' },
+      ]);
+
+      const summary = await service.feedbackSummary(USER);
+
+      expect(summary.adaptive.applied).toBe(true);
+      expect(summary.adaptive.reason).toBe('feedback_adapted');
+      expect(summary.adaptive.adjustments).toEqual({ c: 0.03 });
+      expect(summary.adaptive.weights.c).toBeGreaterThan(WEIGHTS.c);
+      expect(summary.stored_weights).toEqual(WEIGHTS);
+      const sum = Object.values(summary.adaptive.weights).reduce((total, value) => total + value, 0);
+      expect(Math.abs(sum - 1)).toBeLessThan(1e-9);
+    });
+
+    it('ranks with the adapted weights and reports the adjustment in the result', async () => {
+      prisma.ranking_feedback.findMany.mockResolvedValue([
+        { action: 'REJECT', reason: 'LOW_ENERGY' },
+        { action: 'REJECT', reason: 'LOW_ENERGY' },
+        { action: 'REJECT', reason: 'LOW_ENERGY' },
+      ]);
+
+      const result = await service.rank(USER);
+
+      expect(result.adaptive.applied).toBe(true);
+      expect(result.adaptive.adjustments).toEqual({ e: 0.03 });
+      // The context meta carries the weights the ranking actually used.
+      expect(result.meta.weights.e).toBeGreaterThan(WEIGHTS.e);
+    });
+  });
 
   describe('weights', () => {
     it('refuses to rank when no weights version is active', async () => {

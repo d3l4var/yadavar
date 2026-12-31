@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۸۲ unit (۹۹ suite) + ۲۴۰ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۹۲ unit (۱۰۰ suite) + ۲۴۱ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۴۸۲ unit (۹۹ suite)
-npm run test:e2e                     # ۲۴۰ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۴۹۲ unit (۱۰۰ suite)
+npm run test:e2e                     # ۲۴۱ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -134,8 +134,8 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۴۸۲/۱۴۸۲ (۹۹ suite) |
-| `npm run test:e2e` | ۲۴۰/۲۴۰ (۷ suite) |
+| `npm test` | ۱۴۹۲/۱۴۹۲ (۱۰۰ suite) |
+| `npm run test:e2e` | ۲۴۱/۲۴۱ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۱/۱۹۱ (۵۵ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
@@ -976,7 +976,7 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - تست: `disruption.spec.ts` (بار بیش از وقت، بار سازگار و کار روز دیگر، شدت `high`
   در ۱٫۵ برابر، بازگشت به ظرفیت تطبیقی بدون چک‌این) و
   `test/overload-detection.e2e-spec.ts` روی PostgreSQL واقعی (چک‌این ۶۰ دقیقه و دو کار
-  ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۰ دقیقه → پرچم برداشته می‌شود).
+  ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۱ دقیقه → پرچم برداشته می‌شود).
 
 ## مرکز آموزش (A-009 — Learning Center)
 
@@ -1038,3 +1038,26 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - تست: `compare.spec.ts` (۶ تست: ترتیب، سقف MIT، پومودورو با احتساب استراحت،
   `no_room` در FLEXIBLE، پنجرهٔ خالی، fallback)، `test/plan-compare.e2e-spec.ts` روی
   PostgreSQL واقعی، و `frontend/e2e/plan-compare.spec.ts`.
+
+## حلقهٔ بازخورد برنامه‌ریزی (AI-011 — Planning Feedback)
+
+قابلیت مرحلهٔ دو که «جزئی» مانده بود: برنامه از بازخورد یاد نمی‌گرفت. بازخورد
+(`ranking_feedback`) نوشته می‌شد و هیچ‌جا خوانده نمی‌شد — کاربر می‌توانست هر روز
+همان پیشنهاد را رد کند و رتبه‌بندی متوجه نشود.
+
+- `adaptive.ts` (تابع خالص `adaptWeights` + `summarizeFeedback`): بازخورد ۳۰ روز
+  گذشته خلاصه می‌شود؛ اگر ≥۳ رد با یک دلیل و آن دلیل ≥۴۰٪ ردها باشد، وزن‌های
+  متناظر جابه‌جا می‌شوند: `NO_TIME` → `c` (تناسب وقت)، `LOW_ENERGY` → `e` (تناسب
+  انرژی)، `MISFIT` → `p` و `i`، `PRIORITY_CHANGED` → `p`. هر گام ۰٫۰۳، سقف
+  ۰٫۰۹ برای هر وزن، کف ۰٫۰۵، و جمع وزن‌ها دقیقاً ۱ می‌ماند. `BLOCKED` و
+  `CONSCIOUS_CHOICE` عمداً بی‌اثرند (یکی وضعیت کار است، دیگری تأیید رتبه‌بندی).
+- `RankingService.rank`: وزن‌های ذخیره‌شدهٔ اپراتور منبع حقیقت می‌مانند؛ نسخهٔ
+  تطبیقی فقط برای همان کاربر و همان رتبه‌بندی اعمال می‌شود و نتیجه در
+  `adaptive` (`applied`، `reason`، `adjustments`، `based_on`) برمی‌گردد.
+- `GET /ranking/feedback/summary`: `stats`، `window_days`، `stored_weights` و
+  `adaptive` (وزن‌های تطبیقی + دلیل).
+- OpenAPI: `/ranking/feedback/summary` مستند شد.
+- تست: `adaptive.spec.ts` (۶ تست)، `ranking.service.spec.ts` (۳ تست حلقه)،
+  `test/ranking-feedback-loop.e2e-spec.ts` روی PostgreSQL واقعی (سه رد `NO_TIME`
+  → `applied: true`، `adjustments: {c: 0.03}`، وزن‌ها جمعاً ۱، وزن ذخیره‌شده
+  دست‌نخورده).

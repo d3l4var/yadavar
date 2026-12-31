@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { RedisService } from '../common/redis/redis.service';
 import { AppError } from '../common/http/app-error';
+import { IanaTimezone } from '../common/validation/iana-timezone';
 
 /**
  * Places: city lookup and the user's saved locations.
@@ -207,5 +208,5 @@ export const SavePlaceSchema = z.object({
   country: z.string().trim().max(120).optional(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
-  timezone: z.string().max(50).optional(),
+  timezone: IanaTimezone.optional(),
 });

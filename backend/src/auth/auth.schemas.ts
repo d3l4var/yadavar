@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { IanaTimezone } from '../common/validation/iana-timezone';
 
 export const RegisterSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(8).max(128),
   display_name: z.string().max(100).optional(),
-  timezone: z.string().max(50).optional(),
+  timezone: IanaTimezone.optional(),
   locale: z.string().max(10).optional(),
 });
 

@@ -49,12 +49,24 @@ async function call(method, path, body) {
 const stamp = () => Date.now();
 
 async function main() {
-  const login = await call('POST', '/auth/login', { email: EMAIL, password: PASSWORD });
+  let login = await call('POST', '/auth/login', { email: EMAIL, password: PASSWORD });
   if (!login.ok) {
-    console.error(`login failed: ${login.status} ${login.text.slice(0, 120)}`);
-    process.exit(1);
+    // A fresh install has no demo account yet: create it with the same
+    // credentials so seeding works on a clean database too.
+    const registered = await call('POST', '/auth/register', {
+      email: EMAIL,
+      password: PASSWORD,
+      display_name: 'Demo User',
+      timezone: 'Asia/Tehran',
+    });
+    if (!registered.ok) {
+      console.error(`login failed (${login.status}) and registration failed (${registered.status}): ${registered.text.slice(0, 120)}`);
+      process.exit(1);
+    }
+    token = registered.data.access_token;
+  } else {
+    token = login.data.access_token;
   }
-  token = login.data.access_token;
   console.log(`seeding ${EMAIL} on ${BASE}\n`);
 
   // ---- calendar first: a SCHEDULED seed task needs a block to sit in ------

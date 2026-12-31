@@ -96,7 +96,15 @@ test.describe('edit forms clear fields', () => {
     await page.goto('/labels');
     await page.getByTestId(`label-edit-${labelId}`).click();
     await expect(page.getByTestId('label-description')).toHaveValue('توضیح قدیمی');
-    await page.getByTestId('label-description').fill('');
+    // The modal focuses its first field 30ms after opening; under CI load a
+    // fill can land before React has settled and the submit then sends the old
+    // description. The preview is rendered from the form state, so waiting for
+    // it to drop the old text proves the clear reached the form before submit.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await page.getByTestId('label-description').fill('');
+      if (!(await page.getByTestId('label-preview').innerText()).includes('توضیح قدیمی')) break;
+    }
+    await expect(page.getByTestId('label-preview')).not.toContainText('توضیح قدیمی');
     await page.getByRole('button', { name: 'ثبت', exact: true }).click();
     await expect(page.getByText('لیبل ویرایش شد.')).toBeVisible({ timeout: 15_000 });
 

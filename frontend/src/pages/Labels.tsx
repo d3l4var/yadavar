@@ -482,7 +482,7 @@ export default function Labels() {
               data-autofocus
               data-testid="label-name"
               value={form.name}
-              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              onChange={(event) => setForm({ ...formRef.current, name: event.target.value })}
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -544,7 +544,9 @@ export default function Labels() {
               data-testid="label-description"
               placeholder={t('labels.descriptionPlaceholder')}
               value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              // Reads the ref, not the render closure: two edits in one tick
+              // (a clear then a keystroke) must not drop the first one.
+              onChange={(event) => setForm({ ...formRef.current, description: event.target.value })}
             />
           </Field>
           {colorProblem && (

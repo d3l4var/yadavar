@@ -100,12 +100,16 @@ describe('Plan comparison (e2e)', () => {
       }
     }
 
-    // The snapshot has free time unless the run lands in the last minutes of
-    // the day; when it does, every method must still report clean zeros.
-    if ((res.body.data.context.free_windows as unknown[]).length === 0) {
-      expect(comparisons.every((row) => row.scheduled_count === 0)).toBe(true);
-    } else {
+    // A non-empty window is not necessarily schedulable: near midnight it
+    // may be shorter than the 30-minute minimum candidate. Assert scheduling
+    // only when at least one returned window can actually fit that candidate.
+    const hasThirtyMinuteWindow = (
+      res.body.data.context.free_windows as Array<{ start: string; end: string }>
+    ).some((window) => Date.parse(window.end) - Date.parse(window.start) >= 30 * 60_000);
+    if (hasThirtyMinuteWindow) {
       expect(comparisons.some((row) => row.scheduled_count > 0)).toBe(true);
+    } else {
+      expect(comparisons.every((row) => row.scheduled_count === 0)).toBe(true);
     }
   });
 

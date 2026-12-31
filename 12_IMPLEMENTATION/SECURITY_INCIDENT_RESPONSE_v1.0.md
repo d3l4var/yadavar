@@ -72,12 +72,22 @@ sudo systemctl restart yadavar-api
 ### ۴.۳ — رمز نقش دیتابیس لو رفته (SEV1)
 
 ```bash
-# رمز هر چهار نقش را بچرخان (migrate/backup از env، runtime دستی)
-sudo bash scripts/db-roles-split.sh
-sudo -u postgres psql -c "ALTER ROLE yadavar LOGIN PASSWORD '<new>'"
-# DATABASE_URL را با رمز تازه به‌روز کن و سرویس را ری‌استارت کن
+# چرخش هر چهار نقش در یک فرمان: رمز تازه برای هر نقش، نوشتن در فایل‌های
+# مصرف‌کننده (backend/.env و /etc/yadavar/ops.env)، آزمون اتصال واقعی هر نقش،
+# ری‌استارت yadavar-api با بررسی /health، و بازگشت خودکار رمز قبلی در خطا.
+sudo CONFIRM_ROTATE="$(hostname)" bash scripts/rotate-db-credentials.sh
+# پیش‌نمایش بدون اجرا:      … --dry-run
+# تک‌نقش:                   … --only ops
+# آزمون آفلاین کمکی‌ها:      … --self-test
 bash scripts/check-db-roles.sh   # باید ۱۳/۱۳ بماند
 ```
+
+**هشدار:** `db-roles-split.sh` ابزار چرخش نیست — برای سازگاری سرویس، رمزهای موجود
+را بازاستفاده می‌کند و `yadavar_ops` را اصلاً نمی‌نویسد؛ اجرای آن پس از نشت رمز،
+نشت را باقی می‌گذارد. ترتیب چرخش کمترین‌اتصال اول است (ops → backup → migrate →
+app) تا ری‌استارت سرویس فقط یک‌بار و در انتها اتفاق بیفتد. اگر نیازی به بازگشت
+دستی ماند، اسکریپت مسیر stash رمزهای قبلی را چاپ می‌کند (فایل ۰۶۰۰؛ پس از
+تأیید موفقیت حذف می‌شود مگر با `--keep-stash`).
 
 ### ۴.۴ — کلید provider مدل لو رفته (SEV1)
 
@@ -140,7 +150,8 @@ CONFIRM_RESTORE=yes bash scripts/restore-db.sh <dump-file> --to-live
 
 ```bash
 bash scripts/deploy-local.sh          # build + restart + health + web:200
-redis-cli --scan --pattern 'throttle:*' | xargs -r redis-cli del
+# توجه: کلیدهای throttle:* وضعیت حفاظتِ محدودیت نرخ‌اند، نه دادهٔ خراب —
+# پاک‌سازی نکنید. حذف هدفمند یک کلید مشخص فقط با توجیه ثبت‌شده در گزارش رخداد.
 node scripts/smoke-test.mjs           # ۱۰۸/۱۰۸
 node scripts/probe-edge-cases.mjs     # ۵۴/۵۴
 node scripts/probe-ax.mjs             # ۵۰/۵۰
@@ -185,7 +196,9 @@ node scripts/data-census.mjs --check  # ledger ۳۱=۳۱
 ## ۹. تمرین و محدودیت‌های شناخته‌شده
 
 - **تمرین:** روی staging (`scripts/provision-staging.sh` — دیتابیس تازه، رازهای چرخیده،
-  بدون کلید provider) می‌توان سناریوهای ۴.۱، ۴.۳، ۴.۵ و ۴.۸ را بی‌خطر اجرا کرد.
+  بدون کلید provider) می‌توان سناریوهای ۴.۱، ۴.۳، ۴.۵ و ۴.۸ را بی‌خطر اجرا کرد؛ سناریوی
+  ۴.۳ حالا اسکریپت‌شده است (`rotate-db-credentials.sh` — اول `--dry-run`، سپس اجرای واقعی
+  با `CONFIRM_ROTATE`).
 - **Bus factor = 1:** تنها نگه‌دارندهٔ فعلی یک نفر است؛ این سند و اسکریپت‌ها برای همین
   نوشته شده‌اند تا اقدام‌ها به حافظهٔ یک نفر وابسته نباشد.
 - **بدون کانال هشدار خودکار بیرونی:** تشخیص فعلاً از `/metrics`، audit و پروب‌ها می‌آید؛

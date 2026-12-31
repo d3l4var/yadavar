@@ -377,4 +377,75 @@ describe('Task schedule atomicity (e2e)', () => {
     const retry = await prisma.tasks.findUnique({ where: { id } });
     expect(retry?.deleted_at).not.toBeNull();
   });
+
+  it('turns a previous task-owned block into a regular block when attaching elsewhere', async () => {
+    const id = await createTask('انتقال به بلوک دیگر');
+    const oldEntryId = await schedule(id);
+    const start = new Date(Date.now() + 4 * 3_600_000);
+    const created = await request(http).post('/api/v1/calendar/entries').set(auth()).send({
+      calendar_id: calendarId,
+      entry_type: 'FLEXIBLE_ACTIVITY',
+      title: 'بلوک مقصد',
+      start_at: start.toISOString(),
+      end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+    }).expect(201);
+    const targetId = created.body.data.id as string;
+
+    await request(http).post(`/api/v1/calendar/entries/${targetId}/attach`).set(auth())
+      .send({ entity_type: 'TASK', entity_id: id }).expect(201);
+
+    const [task, oldEntry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id } }),
+      prisma.calendar_entries.findUnique({ where: { id: oldEntryId } }),
+    ]);
+    expect(task?.scheduled_slot_id).toBe(targetId);
+    expect(oldEntry?.deleted_at).toBeNull();
+    expect(oldEntry?.source_entity_type).toBeNull();
+    expect(oldEntry?.source_entity_id).toBeNull();
+  });
+
+  it('detaches a scheduled task without deleting its calendar block', async () => {
+    const id = await createTask('جدا کردن از بلوک');
+    const entryId = await schedule(id);
+
+    await request(http).delete(`/api/v1/calendar/entries/${entryId}/attach`)
+      .query({ entity_type: 'TASK', entity_id: id }).set(auth()).expect(200);
+
+    const [task, entry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id } }),
+      prisma.calendar_entries.findUnique({ where: { id: entryId } }),
+    ]);
+    expect(task?.scheduled_slot_id).toBeNull();
+    expect(task?.status).toBe('READY');
+    expect(entry?.deleted_at).toBeNull();
+    expect(entry?.source_entity_type).toBeNull();
+    expect(entry?.source_entity_id).toBeNull();
+  });
+
+  it('serializes attach against deletion so no task points at a deleted block', async () => {
+    const ownerId = await createTask('مالک در مسابقه');
+    const entryId = await schedule(ownerId);
+    const joiningId = await createTask('عضو در مسابقه');
+
+    const [deleted, attached] = await Promise.all([
+      request(http).delete(`/api/v1/tasks/${ownerId}`).set(auth()),
+      request(http).post(`/api/v1/calendar/entries/${entryId}/attach`).set(auth())
+        .send({ entity_type: 'TASK', entity_id: joiningId }),
+    ]);
+    expect(deleted.status).toBe(200);
+    expect(attached.status).toBeLessThan(500);
+
+    const [joining, entry] = await Promise.all([
+      prisma.tasks.findUnique({ where: { id: joiningId } }),
+      prisma.calendar_entries.findUnique({ where: { id: entryId } }),
+    ]);
+    if (joining?.scheduled_slot_id === entryId) {
+      expect(entry?.deleted_at).toBeNull();
+      expect(entry?.source_entity_type).toBeNull();
+      expect(entry?.source_entity_id).toBeNull();
+    } else {
+      expect(joining?.scheduled_slot_id).toBeNull();
+      expect(entry?.deleted_at).not.toBeNull();
+    }
+  });
 });

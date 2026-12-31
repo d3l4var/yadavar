@@ -75,8 +75,8 @@ describe('AiOrchestratorService provider health telemetry', () => {
   it('does not create a health row when the legacy resolver has no revision identity', async () => {
     const { service, healthRecord, resolver, resolverV2 } = makeHarness({ useV2: false });
     await expect(service.run('user-1', request)).resolves.toBeDefined();
-    expect(resolver).toHaveBeenCalledTimes(1);
-    expect(resolverV2).not.toHaveBeenCalled();
+    expect(resolver.resolve).toHaveBeenCalledTimes(1);
+    expect(resolverV2.resolve).not.toHaveBeenCalled();
     expect(healthRecord).not.toHaveBeenCalled();
   });
 

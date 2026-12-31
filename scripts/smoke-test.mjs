@@ -24,7 +24,7 @@ function log(...a) {
   if (VERBOSE) console.log(...a);
 }
 
-async function call(method, path, { body, auth = true, expect = [200, 201], raw = false, headers = {} } = {}) {
+async function call(method, path, { body, auth = true, expect = [200, 201], raw = false, headers = {}, probe = false } = {}) {
   const h = { ...headers };
   if (body !== undefined && !raw) h['content-type'] = 'application/json';
   if (auth && token) h.authorization = `Bearer ${token}`;
@@ -41,9 +41,12 @@ async function call(method, path, { body, auth = true, expect = [200, 201], raw 
     json = { raw: text };
   }
   const ok = expect.includes(res.status);
-  results.push({ method, path, status: res.status, ok });
+  // A probe is a deliberate "may not exist yet" call (the login attempt before
+  // registering on a fresh instance): a failed probe is not a failed check, but
+  // a successful one still counts (the steady-state run keeps its 108 checks).
+  if (!probe || ok) results.push({ method, path, status: res.status, ok });
   if (!ok) {
-    console.error(`FAIL ${method} ${path} -> ${res.status} ${text.slice(0, 400)}`);
+    if (!probe) console.error(`FAIL ${method} ${path} -> ${res.status} ${text.slice(0, 400)}`);
     throw new Error(`${method} ${path} expected ${expect.join('/')} got ${res.status}`);
   }
   log(`ok   ${method} ${path} -> ${res.status}`);
@@ -77,7 +80,7 @@ async function main() {
     const password = process.env.SMOKE_PASSWORD ?? 'Smoke12345!';
     let auth;
     try {
-      auth = await call('POST', '/auth/login', { body: { email, password }, auth: false, expect: [200, 201] });
+      auth = await call('POST', '/auth/login', { body: { email, password }, auth: false, expect: [200, 201], probe: true });
     } catch {
       // fresh instance: register instead
       auth = await call('POST', '/auth/register', {

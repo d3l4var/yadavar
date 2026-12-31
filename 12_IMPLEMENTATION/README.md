@@ -339,6 +339,8 @@ Webhook، سازگاری واقعی ICS با Google/Apple Calendar، و آزمو
 `v0.44.0` روی `main` ادغام و مستقر است ولی **تگ و GitHub Release تا بسته‌شدن G1 زده
 نمی‌شود**؛ تصمیم تگ با مالک است.
 
+**شواهد drillهای staging (2026-12-31، کانتینر `yadavar-staging`):** `scripts/provision-staging.sh` با گارد `CONFIRM_TARGET` — تزریق شکست seed (`E2E_EMAIL` نامعتبر) و شکست smoke هر دو `exit 1` و **بدون** چاپ «staging ready»؛ اجرای سالم: «staging ready» + smoke ۱۰۸/۱۰۸ + خالی بودن `LLM_API_KEY`/`LLM_BASE_URL`/`KNOWLEDGE_ADMIN_EMAILS` + هش رازها متفاوت از live؛ گارد نام اشتباه `exit 1`. `scripts/rotate-db-credentials.sh` — `--self-test`، `--dry-run`، سپس چرخش واقعی ۴ نقش (ops→backup→migrate→app) با `CONFIRM_ROTATE`: `check-db-roles.sh` ۱۳/۱۳ و `backup-drill.sh` روی staging با رمزهای تازه OK (مصرف‌کننده‌ها از `db-creds.sh` می‌خوانند)؛ تمرین rollback با `YADAVAR_HEALTH_URL` نامعتبر: «health check failed after restart — rolling back the runtime role»، بازگشت `DATABASE_URL` به مقدار قبل، سرویس سالم، مسیر stash چاپ شد؛ stash پس از موفقیت حذف شد. **باگ واقعی که drill پیدا کرد:** `ALTER ROLE` نام کوتاه نقش را می‌فرستاد نه نام واقعی — رفع شد (مشتق از `db_role()`، بازگشت همان نقش در شکست verify، `set -E` برای پیام abort).
+
 **گیت به‌صورت اسکریپت:** `node scripts/check-release-readiness.mjs` بخش‌های ماشین‌پذیر
 همین گیت را می‌سنجد — یکسان بودن نسخه در backend/frontend/CHANGELOG/یادداشت
 انتشار/README، وجود فایل یادداشت، هم‌خوانی ledger مایگریشن‌ها (از طریق

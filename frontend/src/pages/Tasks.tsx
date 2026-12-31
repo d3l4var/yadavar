@@ -944,24 +944,28 @@ export default function Tasks() {
 
             {task.status !== 'COMPLETED' && (
               <div className="flex flex-wrap gap-2">
-                {task.status !== 'IN_PROGRESS' ? (
-                  <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
-                    <Play size={15} /> {t('tasks.startBtn')}
-                  </button>
-                ) : executionEvents.data?.events[0]?.kind !== 'PAUSED' ? (
-                  <button
-                    className="btn-soft"
-                    data-testid="task-pause"
-                    onClick={() => pause.mutate(task.id)}
-                    disabled={pause.isPending || executionEvents.isLoading}
-                    type="button"
-                  >
-                    {t('tasks.pauseBtn')}
-                  </button>
-                ) : null}
-                <button className="btn-primary" onClick={() => complete.mutate(task.id)} type="button">
-                  <CheckCircle2 size={15} /> {t('tasks.doneBtn')}
-                </button>
+                {!['CANCELED', 'ARCHIVED'].includes(task.status) && (
+                  <>
+                    {task.status !== 'IN_PROGRESS' ? (
+                      <button className="btn-soft" onClick={() => start.mutate(task.id)} disabled={start.isPending} type="button">
+                        <Play size={15} /> {t('tasks.startBtn')}
+                      </button>
+                    ) : executionEvents.data?.events[0]?.kind !== 'PAUSED' ? (
+                      <button
+                        className="btn-soft"
+                        data-testid="task-pause"
+                        onClick={() => pause.mutate(task.id)}
+                        disabled={pause.isPending || executionEvents.isLoading}
+                        type="button"
+                      >
+                        {t('tasks.pauseBtn')}
+                      </button>
+                    ) : null}
+                    <button className="btn-primary" onClick={() => complete.mutate(task.id)} type="button">
+                      <CheckCircle2 size={15} /> {t('tasks.doneBtn')}
+                    </button>
+                  </>
+                )}
                 {task.status !== 'READY' && (
                   <button className="btn-ghost" onClick={() => update.mutate({ status: 'READY' })} type="button">
                     {t('tasks.readyBtn')}

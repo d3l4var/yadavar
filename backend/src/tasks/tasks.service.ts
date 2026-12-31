@@ -11,7 +11,6 @@ import { decodeCursor, encodeCursor, resolveLimit } from '../common/pagination';
 import { executionReadiness, proposeSubtasks, systemRanking } from './task-scoring';
 import {
   assertPatchableStatus,
-  LIFECYCLE_ONLY_STATUSES,
   transitionLifecycle,
   type LifecycleTransition,
   type TaskStatus as LifecycleStatus,
@@ -498,7 +497,10 @@ export class TasksService {
     const transitions = await this.prisma.$transaction(async (tx) => {
       const task = await tx.tasks.findFirst({ where: { id, user_id: userId, deleted_at: null } });
       if (!task) throw AppError.notFound('Task', id);
-      if (LIFECYCLE_ONLY_STATUSES.includes(task.status as LifecycleStatus) && task.status !== 'IN_PROGRESS') {
+      // A terminal task must be reopened before it can be started. A SCHEDULED
+      // task is actionable work that owns a time block, so it starts like any
+      // other open task (the list and the next-action card both offer the button).
+      if (task.status === 'COMPLETED' || task.status === 'CANCELED' || task.status === 'ARCHIVED') {
         throw AppError.validation(`A ${task.status} task cannot be started; reopen it first`);
       }
       // Already IN_PROGRESS is idempotent: no second STARTED event.

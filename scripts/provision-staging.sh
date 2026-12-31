@@ -31,8 +31,8 @@ OPS_PW="$(openssl rand -hex 24)"
 
 set_env() {
   local file="$1" key="$2" value="$3"
-  if grep -q "^\${key}=" "$file" 2>/dev/null; then
-    sed -i "s|^\${key}=.*|\${key}=\${value}|" "$file"
+  if grep -q "^${key}=" "$file" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
   else
     printf '%s=%s\n' "$key" "$value" >> "$file"
   fi

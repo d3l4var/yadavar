@@ -7,6 +7,7 @@ export interface ProviderHealthObservation {
   model_revision_id: string;
   state: Exclude<HealthState, 'UNKNOWN'>;
   reason: string;
+  observed_at: Date;
 }
 
 /**
@@ -26,7 +27,7 @@ export class ProviderHealthWriter {
           (provider_id, model_revision_id, state, observed_at, reason, source)
         VALUES
           (${observation.provider_id}::uuid, ${observation.model_revision_id}::uuid,
-           ${observation.state}::ai_health_state, now(),
+           ${observation.state}::ai_health_state, ${observation.observed_at},
            ${observation.reason.slice(0, 300)}, 'orchestrator')
         ON CONFLICT (provider_id, model_revision_id)
         DO UPDATE SET
@@ -34,6 +35,7 @@ export class ProviderHealthWriter {
           observed_at = EXCLUDED.observed_at,
           reason = EXCLUDED.reason,
           source = EXCLUDED.source
+        WHERE ai_provider_health.observed_at <= EXCLUDED.observed_at
       `;
     } catch {
       // Do not log SQL errors or provider-supplied text; they may contain secrets.

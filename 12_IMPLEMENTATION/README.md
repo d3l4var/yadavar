@@ -54,7 +54,7 @@ scripts/                 deploy-local، db-reset، install-api-service، install
 
 ```
 Host (Manjaro)
-└── Incus container `yadavar` (Ubuntu 24.04, 10.39.99.209)
+└── Incus container `yadavar` (Ubuntu 24.04 — نشانی محیط داخلی: 11_RUNBOOK/Local_Environment_Notes_v1.0.md)
     ├── nginx :80  →  /srv/yadavar/frontend/dist  +  proxy /api → 127.0.0.1:3000
     ├── systemd `yadavar-api` → node dist/main.js (User=ubuntu, :3000)
     ├── PostgreSQL 16 (yadavar / yadavar_test)
@@ -76,7 +76,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ./scripts/install-web.sh
 ```
 
-دسترسی: `http://10.39.99.209/` — حساب نمونه `demo@yadavar.app / Demo12345!`
+دسترسی به محیط داخلی و حساب نمونه: [`11_RUNBOOK/Local_Environment_Notes_v1.0.md`](../11_RUNBOOK/Local_Environment_Notes_v1.0.md) — مقادیر اپراتور، فقط برای محیط محلی؛ در مستندات عمومی تکرار نمی‌شوند و حساب نمونه در هیچ استقرار نیمه‌عمومی seed نمی‌شود.
 
 ---
 
@@ -146,7 +146,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | `node scripts/probe-pentest.mjs` | ۲۳/۲۳ — توکن دست‌کاری‌شده، alg=none، reuse refresh، بدنهٔ ۶MB، آپلود ۲۶MB، نام فایل traversal، حذف پیوست کاربر دیگر، هدرهای امنیتی، CORS، پاکت خطا، clamp صفحه‌بندی، 429 + Retry-After |
 | `node scripts/probe-assistant-connector.mjs` | ۱۳/۱۳ — توکن سرویس `capture.write`، capture تک‌خطی/چندخطی و خواندن با JWT مالک، رد scope/revoke، ویجت، رد loopback توسط SSRF guard (در CI جاب agent) |
 | `deploy/install.sh` (idempotent) | EXIT=0، health سالم |
-| ورود و ثبت سریع در مرورگر روی `http://10.39.99.209/` | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
+| ورود و ثبت سریع در مرورگر روی محیط داخلی | موفق؛ تسک با وضعیت `INBOX` ساخته شد |
 | rate limit و قفل ورود | ۴۲۹ در درخواست یازدهم؛ تأخیرهای ۱s/۲s/۵s اندازه‌گیری شد |
 
 ---
@@ -201,7 +201,7 @@ status) + متریک‌های پیش‌فرض Node — فقط از داخل کا
 | Search | جست‌وجو نتیجه می‌دهد و یادداشت PRIVATE برنمی‌گردد |
 | Routes | همهٔ مسیرهای اصلی بدون خطای کنسول |
 
-اجرا: `cd frontend && BASE_URL=http://10.39.99.209 npx playwright test`
+اجرا: `cd frontend && BASE_URL=<نشانی محیط داخلی — 11_RUNBOOK/Local_Environment_Notes_v1.0.md> npx playwright test`
 (سه اجرای متوالی: ۸/۸ پایدار، ~۱۹ ثانیه).
 
 نکتهٔ مهم: ورود **یک‌بار** انجام می‌شود چون مسیر `/auth/*` سقف ۱۰ درخواست در دقیقه

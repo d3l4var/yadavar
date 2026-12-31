@@ -1,17 +1,14 @@
 name: Release
 
-# A tag is not a release: the Releases page stayed empty while 16+ tags existed
-# (#123 W5). Pushing an annotated tag now creates the GitHub Release from the
-# same notes file the release procedure already writes
-# (12_IMPLEMENTATION/RELEASE_NOTES_<version>.md); without that file GitHub
-# generates the notes from the commits.
+# A pushed tag is not a release. The artifact is created only after the
+# machine-checkable gate passes; G1 remains blocked until both canonical issues
+# (#57 and #179) are closed and no other [P0] issue remains open.
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: write
-  # The readiness step reads open P0 issues; without this the token cannot list them.
   issues: read
 
 jobs:
@@ -21,15 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The Release Gate as a script: version/notes/README consistency and the
-      # open-P0 check (G1). Informational on purpose — the tag was already
-      # pushed by a human; the summary says whether the gate was met.
-      - name: Release readiness (informational, never blocks the tag)
-        continue-on-error: true
+      - name: Release readiness (blocking)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           node scripts/check-release-readiness.mjs --skip-db --require-gh | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create the release (idempotent)

@@ -33,7 +33,7 @@
 # Secret hygiene: passwords are generated with `openssl rand -hex 24` and are
 # hex-only by construction, so no escaping is needed anywhere. No command in
 # this script echoes a credential; psql output is suppressed; the stash file
-# holds previous passwords under 0600 and is deleted on success.
+# holds previous passwords under 0600 and is deleted only after final verification.
 set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
@@ -264,11 +264,12 @@ if [ "$APP_ROTATED" -eq 1 ]; then
   fi
 fi
 
-trap - ERR
-cleanup_ok
 current_step="final verification"
 bash scripts/check-db-roles.sh || {
-  echo "role attributes changed unexpectedly — check-db-roles.sh failed" >&2; exit 1; }
-echo "ROTATION OK — 4 roles rotated, consumers updated, service healthy.
+  echo "role attributes changed unexpectedly — check-db-roles.sh failed; stash retained at $STASH" >&2; exit 1; }
+trap - ERR
+cleanup_ok
+rotated_count="${#ROLES[@]}"
+echo "ROTATION OK — $rotated_count role(s) rotated, consumers updated, service healthy.
 Next: bash scripts/backup-drill.sh on the host (backup/ops roles exercise the
 new passwords end-to-end) and delete the stash if --keep-stash was used."

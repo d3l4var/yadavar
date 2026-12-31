@@ -148,7 +148,20 @@ if [ "$SELF_TEST" -eq 1 ]; then
   [ "$(db_role backup)" = "yadavar_backup" ] || { echo "FAIL db_role backup"; exit 1; }
   [ "$(db_role ops)" = "yadavar_ops" ] || { echo "FAIL db_role ops"; exit 1; }
   db_role nope >/dev/null 2>&1 && { echo "FAIL db_role unknown"; exit 1; }
-  echo "SELF TEST OK (offline helpers only — no database touched)"
+
+  # Exercise CLI parsing in child processes. Invalid selections must fail
+  # before root/confirmation checks; valid dry-runs must never touch secrets.
+  if "$0" --only >/dev/null 2>&1; then echo "FAIL --only without value"; exit 1; else
+    rc=$?; [ "$rc" -eq 2 ] || { echo "FAIL --only missing value exit=$rc"; exit 1; }
+  fi
+  if "$0" --only=invalid >/dev/null 2>&1; then echo "FAIL invalid --only"; exit 1; else
+    rc=$?; [ "$rc" -eq 2 ] || { echo "FAIL invalid --only exit=$rc"; exit 1; }
+  fi
+  PLAN="$("$0" --only ops --dry-run 2>&1)" || { echo "FAIL valid --only ops dry-run"; exit 1; }
+  printf '%s' "$PLAN" | grep -q 'yadavar_ops' || { echo "FAIL --only ops plan"; exit 1; }
+  printf '%s' "$PLAN" | grep -q 'DRY RUN — nothing was changed' || { echo "FAIL dry-run confirmation"; exit 1; }
+
+  echo "SELF TEST OK (offline helpers + CLI guards — no database touched)"
   exit 0
 fi
 

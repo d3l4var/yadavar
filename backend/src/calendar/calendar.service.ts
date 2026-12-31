@@ -276,12 +276,41 @@ export class CalendarService {
 
   /** Attach a task or note to a block; idempotent. */
   async attachItem(userId: string, entryId: string, entityType: 'TASK' | 'NOTE', entityId: string) {
-    await this.getEntry(userId, entryId);
     if (entityType === 'TASK') {
-      const task = await this.prisma.tasks.findFirst({ where: { id: entityId, user_id: userId, deleted_at: null } });
-      if (!task) throw AppError.notFound('Task', entityId);
-      await this.prisma.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: entryId } });
+      await this.prisma.$transaction(async (tx) => {
+        // All task/calendar membership writers lock the task first, then calendar
+        // entries in id order. This serializes attach against task deletion.
+        await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${entityId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+        const task = await tx.tasks.findFirst({ where: { id: entityId, user_id: userId, deleted_at: null } });
+        if (!task) throw AppError.notFound('Task', entityId);
+
+        const lockIds = [...new Set([entryId, ...(task.scheduled_slot_id ? [task.scheduled_slot_id] : [])])].sort();
+        await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM calendar_entries WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE
+        `;
+        const target = await tx.calendar_entries.findFirst({
+          where: { id: entryId, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (!target) throw AppError.notFound('CalendarEntry', entryId);
+        if (task.scheduled_slot_id === entryId) return;
+
+        if (task.scheduled_slot_id) {
+          const previous = await tx.calendar_entries.findFirst({
+            where: { id: task.scheduled_slot_id, calendars: { user_id: userId }, deleted_at: null },
+          });
+          if (previous?.source_entity_type === 'TASK' && previous.source_entity_id === task.id) {
+            // Moving the task does not delete its former time block; it becomes
+            // a normal calendar block, which may still carry user intent.
+            await tx.calendar_entries.update({
+              where: { id: previous.id },
+              data: { source_entity_type: null, source_entity_id: null },
+            });
+          }
+        }
+        await tx.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: entryId } });
+      });
     } else {
+      await this.getEntry(userId, entryId);
       const note = await this.prisma.notes.findFirst({ where: { id: entityId, user_id: userId } });
       if (!note) throw AppError.notFound('Note', entityId);
       const existing = await this.prisma.entity_relations.findFirst({
@@ -302,16 +331,34 @@ export class CalendarService {
     return this.itemsForEntry(userId, entryId);
   }
 
-  /** Detach a task or note from a block (the item itself is untouched). */
+  /** Detach an item without deleting the calendar block. */
   async detachItem(userId: string, entryId: string, entityType: 'TASK' | 'NOTE', entityId: string) {
-    await this.getEntry(userId, entryId);
     if (entityType === 'TASK') {
-      const task = await this.prisma.tasks.findFirst({ where: { id: entityId, user_id: userId } });
-      if (!task) throw AppError.notFound('Task', entityId);
-      if (task.scheduled_slot_id === entryId) {
-        await this.prisma.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: null } });
-      }
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${entityId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+        const task = await tx.tasks.findFirst({ where: { id: entityId, user_id: userId, deleted_at: null } });
+        if (!task) throw AppError.notFound('Task', entityId);
+        await tx.$queryRaw`SELECT id FROM calendar_entries WHERE id = ${entryId}::uuid FOR UPDATE`;
+        const entry = await tx.calendar_entries.findFirst({
+          where: { id: entryId, calendars: { user_id: userId }, deleted_at: null },
+        });
+        if (!entry) throw AppError.notFound('CalendarEntry', entryId);
+
+        if (task.scheduled_slot_id !== entryId) return;
+        if (entry.source_entity_type === 'TASK' && entry.source_entity_id === task.id) {
+          // Keep the block itself; after detaching it is no longer task-owned.
+          await tx.calendar_entries.update({
+            where: { id: entryId },
+            data: { source_entity_type: null, source_entity_id: null },
+          });
+        }
+        await tx.tasks.update({ where: { id: entityId }, data: { scheduled_slot_id: null } });
+        if (task.status === 'SCHEDULED') {
+          await transitionLifecycle(tx, userId, [entityId], 'READY');
+        }
+      });
     } else {
+      await this.getEntry(userId, entryId);
       await this.prisma.entity_relations.deleteMany({
         where: { relation_type: 'CALENDAR_TO_NOTE', source_entity_type: 'CALENDAR_ENTRY', source_entity_id: entryId, target_entity_id: entityId },
       });

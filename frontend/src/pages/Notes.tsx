@@ -12,9 +12,11 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  History,
   Lock,
   Paperclip,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -53,6 +55,16 @@ interface NoteDraft {
   privacy_level: PrivacyLevel;
   template_type: NoteTemplateType;
   folder_id: string;
+}
+
+interface NoteRevision {
+  id: string;
+  note_id: string;
+  title: string | null;
+  content: string;
+  privacy_level: PrivacyLevel;
+  template_type: NoteTemplateType;
+  created_at: string;
 }
 
 export default function Notes() {
@@ -108,6 +120,11 @@ export default function Notes() {
   const attachments = useQuery({
     queryKey: ['attachments', selectedId],
     queryFn: () => get<Attachment[]>(`/notes/${selectedId}/attachments`),
+    enabled: !!selectedId,
+  });
+  const revisions = useQuery({
+    queryKey: ['note-revisions', selectedId],
+    queryFn: () => get<NoteRevision[]>(`/notes/${selectedId}/revisions${qs({ limit: 20 })}`),
     enabled: !!selectedId,
   });
 
@@ -187,6 +204,17 @@ export default function Notes() {
       void invalidate();
       setSelectedId(null);
       notify(t('notes.deletedToast'), 'info');
+    },
+    onError: (error) => notify(errorMessage(error), 'error'),
+  });
+
+  // N-001..N-008 — restore an old state; the server records the current one
+  // first, so a restore is itself undoable from the same list.
+  const restore = useMutation({
+    mutationFn: (revisionId: string) => post<Note>(`/notes/${selectedId}/revisions/${revisionId}/restore`, {}),
+    onSuccess: () => {
+      void invalidate();
+      notify(t('notes.restoredToast'), 'success');
     },
     onError: (error) => notify(errorMessage(error), 'error'),
   });
@@ -845,6 +873,44 @@ export default function Notes() {
                       <AiWorkbench enabled presetNoteId={note.id} presetNote={{ id: note.id, title: note.title ?? '', privacy_level: note.privacy_level }} />
                     </div>
                   </>
+                )}
+              </section>
+
+              <section className="border-t border-ink-100 pt-3" data-testid="note-history">
+                <h3 className="mb-2 flex items-center gap-1 text-xs font-semibold text-ink-600">
+                  <History size={14} /> {t('notes.history')}
+                </h3>
+                {revisions.isLoading ? (
+                  <LoadingBlock label={t('notes.readingHistory')} />
+                ) : (revisions.data ?? []).length ? (
+                  <ul className="space-y-1 text-xs">
+                    {(revisions.data ?? []).map((rev) => (
+                      <li
+                        key={rev.id}
+                        className="flex items-start justify-between gap-2 rounded-lg bg-ink-50 px-2 py-1.5"
+                        data-testid={`note-revision-${rev.id}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-ink-700">{rev.title || t('notes.noTitle')}</p>
+                          <p className="truncate text-[11px] text-ink-400">{rev.content.slice(0, 80)}</p>
+                          <p className="text-[10px] text-ink-400">{fmtDateTime(rev.created_at)}</p>
+                        </div>
+                        <button
+                          className="btn-ghost shrink-0 px-2 py-1 text-[11px]"
+                          onClick={() => {
+                            if (window.confirm(t('notes.restoreConfirm'))) restore.mutate(rev.id);
+                          }}
+                          disabled={restore.isPending}
+                          type="button"
+                          data-testid={`note-revision-restore-${rev.id}`}
+                        >
+                          <RotateCcw size={12} /> {t('notes.restore')}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[11px] text-ink-400">{t('notes.noHistory')}</p>
                 )}
               </section>
 

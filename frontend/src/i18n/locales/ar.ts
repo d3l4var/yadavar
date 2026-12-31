@@ -363,6 +363,12 @@ const ar = {
     convertedScheduledToast: 'أُنشئت المهمة وجُدولت في التقويم.',
     attachmentAddedToast: 'أُضيف المرفق.',
     attachmentRemovedToast: 'حُذف المرفق.',
+    history: 'سجل التغييرات',
+    readingHistory: 'جارٍ قراءة السجل…',
+    noHistory: 'لم تُسجَّل تعديلات على هذه الملاحظة بعد.',
+    restore: 'استعادة',
+    restoreConfirm: 'استبدال النص الحالي بهذه النسخة؟ يبقى النص الحالي في السجل.',
+    restoredToast: 'تمت استعادة النسخة السابقة.',
   },
   events: {
     title: 'الأحداث',

@@ -46,6 +46,8 @@ const MODELS = [
   'tasks',
   'task_progress_steps',
   'notes',
+  'note_revisions',
+  'note_ai_analysis',
   'note_folders',
   'note_links',
   'attachments',

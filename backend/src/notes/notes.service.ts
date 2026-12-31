@@ -78,6 +78,9 @@ export const ConvertAndScheduleSchema = z.object({
 export const FolderCreateSchema = z.object({ name: z.string().trim().min(1).max(100), parent_folder_id: z.string().uuid().optional() });
 export const NoteLinkSchema = z.object({ target_note_id: z.string().uuid(), link_type: z.string().max(50).optional() });
 
+/** Newest N revisions kept per note (N-001..N-008 — change history). */
+export const MAX_NOTE_REVISIONS = 50;
+
 @Injectable()
 export class NotesService {
   constructor(
@@ -214,8 +217,16 @@ export class NotesService {
     const current = await this.prisma.notes.findFirst({ where: { id, user_id: userId } });
     if (!current) throw AppError.notFound('Note', id);
     const privacy = dto.privacy_level ?? current.privacy_level;
-    const plainContent = dto.content ?? (this.crypto.isEncrypted(current.content) ? this.crypto.decrypt(current.content) : current.content);
+    const previousPlain = this.crypto.isEncrypted(current.content) ? this.crypto.decrypt(current.content) : current.content;
+    const plainContent = dto.content ?? previousPlain;
     const content = privacy === 'PRIVATE' ? this.crypto.encrypt(plainContent) : plainContent;
+
+    // Change history (N-001..N-008): an edit that changes the readable title or
+    // text keeps the previous state. A privacy flip alone re-encrypts the same
+    // text, so it is not an edit of the note's content.
+    const contentChanged = dto.content !== undefined && dto.content !== previousPlain;
+    const titleChanged = dto.title !== undefined && (dto.title ?? null) !== (current.title ?? null);
+    const recordRevision = contentChanged || titleChanged;
 
     // PRIVATE is absolute: a note can never be private *and* AI-enabled, whatever
     // the caller sends. The gate checks PRIVATE first today, but leaving a row in
@@ -230,6 +241,28 @@ export class NotesService {
             : undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (recordRevision) {
+        await tx.note_revisions.create({
+          data: {
+            note_id: id,
+            user_id: userId,
+            title: current.title,
+            content: current.content,
+            privacy_level: current.privacy_level,
+            template_type: current.template_type,
+          },
+        });
+        // Bounded history: keep the newest MAX_NOTE_REVISIONS per note.
+        const stale = await tx.note_revisions.findMany({
+          where: { note_id: id },
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          skip: MAX_NOTE_REVISIONS,
+          select: { id: true },
+        });
+        if (stale.length) {
+          await tx.note_revisions.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } });
+        }
+      }
       const n = await tx.notes.update({
         where: { id },
         data: {
@@ -250,6 +283,41 @@ export class NotesService {
     });
     await this.labels.replaceMany(userId, dto.label_ids, 'NOTE', id);
     return this.get(userId, updated.id);
+  }
+
+  /** Change history of one note, newest first (N-001..N-008). */
+  async listRevisions(userId: string, id: string, q: Record<string, string | undefined> = {}) {
+    const note = await this.prisma.notes.findFirst({ where: { id, user_id: userId }, select: { id: true } });
+    if (!note) throw AppError.notFound('Note', id);
+    const limit = resolveLimit(q);
+    const rows = await this.prisma.note_revisions.findMany({
+      where: { note_id: id, user_id: userId },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+    });
+    const has_more = rows.length > limit;
+    const page = has_more ? rows.slice(0, limit) : rows;
+    return {
+      data: page.map((r) => ({
+        ...r,
+        content: this.crypto.isEncrypted(r.content) ? this.crypto.decrypt(r.content) : r.content,
+      })),
+      meta: { pagination: { has_more, limit } },
+    };
+  }
+
+  /**
+   * Restore a previous state. The current state is recorded as a revision by
+   * `update()`, so a restore is itself undoable. The note's current privacy
+   * level is kept — restoring text must not silently downgrade privacy.
+   */
+  async restoreRevision(userId: string, id: string, revisionId: string) {
+    const note = await this.prisma.notes.findFirst({ where: { id, user_id: userId }, select: { id: true } });
+    if (!note) throw AppError.notFound('Note', id);
+    const revision = await this.prisma.note_revisions.findFirst({ where: { id: revisionId, note_id: id, user_id: userId } });
+    if (!revision) throw AppError.notFound('NoteRevision', revisionId);
+    const content = this.crypto.isEncrypted(revision.content) ? this.crypto.decrypt(revision.content) : revision.content;
+    return this.update(userId, id, { title: revision.title, content });
   }
 
   /** Archive or re-file a selection in one statement. */

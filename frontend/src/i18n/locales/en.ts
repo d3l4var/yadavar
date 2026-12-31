@@ -363,6 +363,12 @@ const en = {
     convertedScheduledToast: 'Task created and scheduled in the calendar.',
     attachmentAddedToast: 'Attachment added.',
     attachmentRemovedToast: 'Attachment removed.',
+    history: 'Change history',
+    readingHistory: 'Reading history…',
+    noHistory: 'No edits recorded for this note yet.',
+    restore: 'Restore',
+    restoreConfirm: 'Replace the current text with this version? The current text stays in the history.',
+    restoredToast: 'Previous version restored.',
   },
   events: {
     title: 'Events',

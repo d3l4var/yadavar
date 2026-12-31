@@ -1076,7 +1076,7 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
   `CONSCIOUS_CHOICE` عمداً بی‌اثرند (یکی وضعیت کار است، دیگری تأیید رتبه‌بندی).
 - `RankingService.rank`: وزن‌های ذخیره‌شدهٔ اپراتور منبع حقیقت می‌مانند؛ نسخهٔ
   تطبیقی فقط برای همان کاربر و همان رتبه‌بندی اعمال می‌شود و نتیجه در
-  `adaptive` (`applied`، `reason`، `adjustments`، `based_on`) برمی‌گرداند.
+  `adaptive` (`applied`، `reason`، `adjustments`، `based_on`) برمی‌گردد.
 - `GET /ranking/feedback/summary`: `stats`، `window_days`، `stored_weights` و
   `adaptive` (وزن‌های تطبیقی + دلیل).
 - OpenAPI: `/ranking/feedback/summary` مستند شد.

@@ -14,8 +14,9 @@
 # Rotated least-coupled first, the runtime role last: each role is rotated,
 # written to its consumers, and *verified with a real connection* before the
 # next one starts. The runtime role restarts yadavar-api and must pass
-# /health before the run is called successful. Any failure rolls that role
-# back to its previous password (and reverts the config) and aborts.
+# /health before the run is called successful. A failed role connection check
+# rolls that role back. A later failure is not an all-roles transaction: the
+# 0600 stash is retained for operator-led recovery.
 #
 # Run as root INSIDE the container (it uses `sudo -u postgres`):
 #
@@ -184,8 +185,8 @@ fi
 command -v openssl >/dev/null && command -v psql >/dev/null || {
   echo "refusing: openssl and psql are required" >&2; exit 1; }
 
-# The stash holds the PREVIOUS passwords for rollback if the operator has to
-# recover mid-run. 0600, one line per role, deleted on success.
+# The stash holds the PREVIOUS passwords for recovery if the operator has to
+# recover mid-run. 0600, one line per role, deleted only after final verification.
 STASH="$(mktemp /tmp/yadavar-pw-stash.XXXXXX)"
 chmod 600 "$STASH"
 cleanup_ok() { if [ "$KEEP_STASH" -eq 1 ]; then echo "stash kept at $STASH — delete it after verification"; else rm -f "$STASH"; fi; }

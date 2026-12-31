@@ -14,7 +14,7 @@ import { registerAccount } from './register';
  * the demo account's accumulated state or on what another spec left behind.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eEntryPages123!';
 const LABEL_COLOR = '#FF7A59';
 /** The five neutral colours reserved for unlabelled items. */

@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  * reason, that never changes the ranking behind the user's back.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 
 async function demoToken(request: APIRequestContext): Promise<string> {
   // `/auth/*` allows 10 requests a minute per IP; a full suite logs in many times, and a

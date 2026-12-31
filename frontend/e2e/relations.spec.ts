@@ -11,7 +11,7 @@ import { registerAccount } from './register';
  * you own, so a note pointing at a task would otherwise be invisible from the task).
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eRelate12345!';
 
 interface Session {

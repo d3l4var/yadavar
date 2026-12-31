@@ -14,7 +14,7 @@ import { registerAccount } from './register';
  * the converse consent is on.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eConverse12345!';
 
 interface Session {

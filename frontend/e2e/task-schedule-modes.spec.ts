@@ -11,7 +11,7 @@ import { registerAccount } from './register';
  * DELETE /tasks/:id/schedule deletes the block and returns the task to READY.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eTaskSched12345!';
 
 interface Session {

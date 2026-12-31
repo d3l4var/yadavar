@@ -7,6 +7,7 @@ Release Gate آن در `12_IMPLEMENTATION/README.md` مستند است.
 
 ## [Unreleased]
 
+- **پاکسازی پیش‌فرض `BASE_URL` در e2e** — ۴۵ spec به‌جای تکرار نشانی شبکهٔ خصوصی اپراتور، `API`/`BASE_URL` را از `frontend/e2e/base-url.ts` می‌خوانند (پیش‌فرض `http://127.0.0.1:4173`، هم‌راستا با `playwright.config.ts` و CI)؛ `frontend/.env.example` و fixture تشخیص IP خصوصی در `geo-weather.spec.ts` هم از نشانی واقعی پاک شدند. نشانی اپراتور فقط در `11_RUNBOOK/Local_Environment_Notes_v1.0.md` می‌ماند.
 - **N-001..N-008 تاریخچهٔ تغییرات یادداشت** — جدول `note_revisions` (مایگریشن `0031_note_revisions`):
   هر ویرایشی که عنوان یا متن یادداشت را تغییر دهد وضعیت پیشین را نگه می‌دارد (متن PRIVATE
   رمزنگاری‌شده می‌ماند؛ حداکثر ۵۰ نسخهٔ آخر هر یادداشت). `GET /notes/:id/revisions` و

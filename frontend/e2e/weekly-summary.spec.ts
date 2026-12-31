@@ -10,7 +10,7 @@ import { registerAccount } from './register';
  * so the read-aloud button can be asserted without audio.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eWeekly12345!';
 
 interface Session {

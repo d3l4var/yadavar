@@ -10,7 +10,7 @@ import { registerAccount } from './register';
  * from GET /users/me instead of trusting the UI.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eOnboard12345!';
 
 interface Session {

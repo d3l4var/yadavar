@@ -9,7 +9,7 @@ import { registerAccount } from './register';
  * a fresh account so nothing here depends on the demo fixture.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eBulk12345!';
 
 interface Session {

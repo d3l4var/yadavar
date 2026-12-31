@@ -10,7 +10,7 @@ import { registerAccount } from './register';
  * longer signs in; the new one does.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2ePassword12345!';
 const NEW_PASSWORD = 'E2eNewPassword67890!';
 

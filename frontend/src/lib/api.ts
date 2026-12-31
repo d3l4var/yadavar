@@ -5,7 +5,7 @@ import type { ApiErrorBody, PaginationMeta, TokenPair } from './types';
 /**
  * Same-origin by default: in development Vite proxies /api to the API server,
  * and in production nginx proxies /api on the same host. Set VITE_API_BASE_URL
- * only when the API lives on a different origin (e.g. http://10.39.99.209:3000).
+ * only when the API lives on a different origin (e.g. http://127.0.0.1:3000).
  */
 const RAW_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 export const API_BASE = `${RAW_BASE}/api/v1`;

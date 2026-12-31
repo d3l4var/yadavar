@@ -32,7 +32,7 @@ describe('GeoService', () => {
       json: async () => ({ success: true, country: 'Iran', country_code: 'IR', city: 'Tehran', latitude: 35.7, longitude: 51.4, timezone: { id: 'Asia/Tehran' } }),
     }));
 
-    for (const ip of ['127.0.0.1', '10.39.99.209', '192.168.1.5', '::1', '172.20.0.1']) {
+    for (const ip of ['127.0.0.1', '10.0.0.5', '192.168.1.5', '::1', '172.20.0.1']) {
       const result = await service.locate(ip, 'Asia/Tehran');
       // LAN visitors fall back to the server's own location, never their own IP
       expect(result.source).toBe('server');
@@ -41,7 +41,7 @@ describe('GeoService', () => {
 
     for (const call of fetchSpy.mock.calls) {
       const url = String(call[0]);
-      expect(url).not.toContain('10.39.99.209');
+      expect(url).not.toContain('10.0.0.5');
       expect(url).not.toContain('192.168');
       expect(url).not.toContain('127.0.0.1');
     }

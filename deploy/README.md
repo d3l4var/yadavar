@@ -58,7 +58,7 @@ scripts/deploy-local.sh               # داخل کانتینر (/srv/yadavar): 
 
 | کلید | توضیح |
 |---|---|
-| `DATABASE_URL` | اتصال PostgreSQL 16 |
+| `DATABASE_URL` | اتصال PostgreSQL 16 — رمز در استقرار واقعی همان مقدار `backend/.env` است و اسکریپت‌ها آن را از `scripts/db-creds.sh` می‌خوانند؛ `yadavar_dev_pw` فقط پیش‌فرض مستندِ محیط توسعه در `backend/.env.example` و `deploy/install.sh` است |
 | `REDIS_URL` | Redis (توکن‌های refresh و rate limit) |
 | `JWT_SECRET` | کلید امضای توکن (حداقل ۳۲ کاراکتر) |
 | `NOTES_ENCRYPTION_KEY` | کلید ۳۲ بایتی hex برای AES-256-GCM یادداشت‌های PRIVATE |
@@ -81,11 +81,11 @@ incus exec yadavar -- systemctl restart yadavar-api
 # شِل داخل کانتینر
 incus exec yadavar -- bash -l
 
-# پشتیبان‌گیری دیتابیس
-incus exec yadavar -- bash -lc 'PGPASSWORD=yadavar_dev_pw pg_dump -h 127.0.0.1 -U yadavar yadavar' > backup-$(date +%F).sql
+# پشتیبان‌گیری دیتابیس (dump + sha256 روی میزبان؛ رمز نقش backup از scripts/db-creds.sh خوانده می‌شود)
+scripts/backup-db.sh
 
-# بازگردانی
-incus exec yadavar -- bash -lc 'PGPASSWORD=yadavar_dev_pw psql -h 127.0.0.1 -U yadavar -d yadavar' < backup-2026-12-09.sql
+# بازگردانی در دیتابیس موقت بررسی (yadavar_restore_check) — برای دیتابیس زنده: --to-live با CONFIRM_RESTORE=yes
+scripts/restore-db.sh ~/backups/yadavar/yadavar_<stamp>.sql.gz
 ```
 
 ## آزمون‌ها
@@ -97,7 +97,7 @@ incus exec yadavar -- bash -lc 'cd /srv/yadavar/backend && npm test'
 # e2e (دیتابیس تست yadavar_test را از DDL بازسازی می‌کند)
 incus exec yadavar -- bash -lc 'cd /srv/yadavar/backend && npm run test:e2e'
 
-# دود سرتاسری روی نمونه‌ی در حال اجرا (۱۰۱ بررسی، همه‌ی ۸۷ عملیات OpenAPI)
+# دود سرتاسری روی نمونه‌ی در حال اجرا (۱۰۸ بررسی، ۲۲۴ عملیات مستند OpenAPI)
 incus exec yadavar -- bash -lc 'cd /srv/yadavar && node scripts/smoke-test.mjs'
 ```
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
  * Release readiness — machine-checkable release gate.
- *
  * Checks version/notes consistency, the migration ledger (unless --skip-db),
  * and G1's two canonical issues (#57 technical reference, #179 umbrella).
  * A missing GitHub CLI/authentication is a failure when --require-gh is used.
@@ -29,7 +28,7 @@ const version = backendVersion;
 notes.push(`version: ${version}`);
 
 if (!read('CHANGELOG.md').includes(`## [${version}]`)) {
-  problems.push(`CHANGELOG.md has no "## [${version}]" section`);
+  problems.push(`CHANGELOG.md has no "${version}" section`);
 }
 const notesFile = `12_IMPLEMENTATION/RELEASE_NOTES_${version}.md`;
 if (!existsSync(join(ROOT, notesFile))) problems.push(`${notesFile} is missing`);
@@ -44,7 +43,7 @@ if (skipDb) {
   const census = spawnSync('node', [join(ROOT, 'scripts/data-census.mjs'), '--check'], {
     cwd: ROOT, encoding: 'utf8',
   });
-  const lastLine = (census.stdout ?? '').trim().split('\\n').filter(Boolean).pop() ?? '';
+  const lastLine = (census.stdout ?? '').trim().split('\n').filter(Boolean).pop() ?? '';
   if (census.status === 0) notes.push(`migration ledger: ${lastLine || 'OK'}`);
   else problems.push(`migration ledger check failed: ${lastLine || census.stderr?.trim() || 'unknown error'}`);
 }
@@ -72,7 +71,7 @@ try {
   for (const issue of issues) problems.push(`open P0 issue #${issue.number} — ${issue.title}`);
   ghChecked = true;
 } catch (error) {
-  const message = `gh unavailable or issue check failed (${String(error.message ?? 'unknown error').split('\\n')[0]})`;
+  const message = `gh unavailable or issue check failed (${String(error.message ?? 'unknown error').split('\n')[0]})`;
   if (requireGh) problems.push(`G1 check could not run: ${message}`);
   else notes.push(`G1 check skipped: ${message}`);
 }

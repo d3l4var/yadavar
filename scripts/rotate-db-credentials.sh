@@ -259,6 +259,7 @@ if [ "$APP_ROTATED" -eq 1 ]; then
     old="$( (grep -P '^app\t' "$STASH" || true) | cut -f2- )"
     rollback app "$ENV_FILE" DATABASE_URL "$old"
     systemctl restart "$API_SERVICE"
+    echo "stash kept at $STASH — previous passwords are in there; delete it after verification" >&2
     exit 1
   fi
 fi

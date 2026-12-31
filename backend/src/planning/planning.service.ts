@@ -9,7 +9,8 @@ import { decideChangeSetStatus, effectiveAutonomy, type AutonomyLevel } from './
 import { detectDisruptions, freeWindows } from './disruption';
 import { averageEnergy, buildWeeklyNarrative, type WeeklyStats } from './weekly-summary';
 import { applyEstimate, estimateModel } from './estimates';
-import { activeMethod, shapePlan } from './methods';
+import { activeMethod, METHOD_PRECEDENCE, shapePlan, type MethodChoice, type MethodType } from './methods';
+import { comparePlans } from './compare';
 import { buildPatterns } from './patterns';
 import { RankingService } from '../ranking/ranking.service';
 import { localParts, minutesOf, parseWorkingHours, timeCapacity, wallClockToUtc } from '../ranking/capacity';
@@ -29,6 +30,15 @@ export const GenerateChangeSetSchema = z.object({
 });
 
 export const ApproveChangeSetSchema = z.object({ approved_changes: z.array(z.string().uuid()).optional() });
+
+/** C-008 — which methods to compare; omitted means the profile's enabled ones. */
+export const ComparePlansSchema = z.object({
+  methods: z
+    .array(z.enum(['TIME_BLOCKING', 'MIT', 'POMODORO', 'EISENHOWER', 'ENERGY_BASED', 'FLEXIBLE']))
+    .min(1)
+    .max(6)
+    .optional(),
+});
 
 export const DailyReviewDecisionsSchema = z.object({
   decisions: z
@@ -720,6 +730,87 @@ export class PlanningService {
       method: shaped.method,
       skipped: shaped.skipped,
       context: detected.context,
+    };
+  }
+
+  /**
+   * C-008 — the same day shaped by several methods, side by side.
+   *
+   * One snapshot (today's free windows, the ranked ready tasks, the learned
+   * estimates) is run through each requested method; nothing is written. The
+   * requested methods win, then the profile's enabled ones, then every method —
+   * so a fresh account can still see what the choice would do.
+   */
+  async comparePlans(userId: string, dto: z.infer<typeof ComparePlansSchema>, now: Date = new Date()) {
+    const detected = await this.detectDisruptions(userId, now);
+    const ranked = await this.ranking.rank(userId, { now });
+    const byId = new Map(ranked.rows.map((row) => [row.id, row]));
+    const titles = new Map(ranked.rows.map((row) => [row.id, row.title]));
+    const { model } = await this.estimates(userId, now);
+
+    const profile = await this.prisma.planning_profiles.findFirst({
+      where: { user_id: userId, is_active: true },
+      include: { planning_methods: true },
+    });
+    const enabled: MethodChoice[] = (profile?.planning_methods ?? [])
+      .filter((row) => row.is_enabled !== false)
+      .map((row) => ({
+        type: row.method_type as MethodType,
+        configuration: (row.configuration && typeof row.configuration === 'object' ? row.configuration : {}) as Record<string, unknown>,
+      }))
+      .filter((row) => METHOD_PRECEDENCE.includes(row.type));
+
+    const requested: MethodType[] = dto.methods?.length
+      ? dto.methods
+      : enabled.length
+        ? enabled.map((row) => row.type)
+        : METHOD_PRECEDENCE;
+    const methods: MethodChoice[] = requested.map(
+      (type) => enabled.find((row) => row.type === type) ?? { type, configuration: {} },
+    );
+
+    const parts = localParts(now, detected.context.timezone);
+    let peak: { from: number; to: number } | null = null;
+    if (methods.some((method) => method.type === 'ENERGY_BASED')) {
+      const patterns = await this.patterns(userId, now);
+      if (patterns.state === 'learned') {
+        const busiest = patterns.hourly.reduce((best, bucket) => (bucket.count > best.count ? bucket : best), patterns.hourly[0]);
+        if (busiest.count > 0) peak = { from: busiest.from, to: busiest.to };
+      }
+    }
+
+    const comparisons = comparePlans({
+      candidates: ranked.ranked.ready.map((item) => {
+        const task = byId.get(item.task_id);
+        return {
+          id: item.task_id,
+          title: String(titles.get(item.task_id) ?? ''),
+          estimated_duration_minutes: applyEstimate(task?.estimated_duration_minutes ?? null, model),
+          score: item.score,
+          due_at: task?.due_date ?? null,
+          priority: (task?.user_priority as string | null) ?? null,
+          importance: (task?.importance as string | null) ?? null,
+        };
+      }),
+      windows: detected.context.free_windows.map((window) => ({ start: window.start, end: window.end })),
+      methods,
+      now,
+      peak_hours: peak,
+      timezone_offset_ms: parts.offsetMs,
+    }).map((comparison) => ({
+      ...comparison,
+      items: comparison.items.map((item) => ({ ...item, title: String(titles.get(item.task_id) ?? '') })),
+    }));
+
+    return {
+      comparisons,
+      context: {
+        now: now.toISOString(),
+        timezone: detected.context.timezone,
+        local_date: detected.context.local_date,
+        free_windows: detected.context.free_windows,
+        candidate_count: ranked.ranked.ready.length,
+      },
     };
   }
 

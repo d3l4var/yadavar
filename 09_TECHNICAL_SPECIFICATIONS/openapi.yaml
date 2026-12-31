@@ -2887,6 +2887,88 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContextSnapshot'
+  /planning/compare:
+    post:
+      tags: [planning]
+      summary: مقایسهٔ برنامه‌ها با چند روش برنامه‌ریزی (C-008)
+      description: |
+        یک عکس‌برداری از امروز (وقت‌های آزاد، کارهای آمادهٔ رتبه‌بندی‌شده، تخمین
+        یادگیرنده) با هر روش درخواستی شکل می‌گیرد و خلاصه‌ها کنار هم برمی‌گردند:
+        `scheduled_count`، `scheduled_minutes`، `skipped_count`، `items` و
+        `skipped`. هیچ چیزی نوشته نمی‌شود. اگر `methods` نیاید، روش‌های فعال
+        پروفایل مقایسه می‌شوند و اگر پروفایل روشی نداشته باشد هر شش روش.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                methods:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: string
+                    enum: [TIME_BLOCKING, MIT, POMODORO, EISENHOWER, ENERGY_BASED, FLEXIBLE]
+      responses:
+        '201':
+          description: مقایسهٔ روش‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      comparisons:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            method:
+                              type: object
+                              nullable: true
+                              properties:
+                                type: { type: string }
+                                configuration: { type: object }
+                            scheduled_count: { type: integer }
+                            scheduled_minutes: { type: integer }
+                            skipped_count: { type: integer }
+                            items:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  task_id: { type: string }
+                                  title: { type: string }
+                                  start_at: { type: string }
+                                  end_at: { type: string }
+                                  minutes: { type: integer }
+                            skipped:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  task_id: { type: string }
+                                  reason: { type: string }
+                      context:
+                        type: object
+                        properties:
+                          now: { type: string }
+                          timezone: { type: string }
+                          local_date: { type: string }
+                          free_windows:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                start: { type: string }
+                                end: { type: string }
+                          candidate_count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /learning/lessons:
     get:
       tags: [learning]

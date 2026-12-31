@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import type { z } from 'zod';
-import { ApproveChangeSetSchema, DailyReviewDecisionsSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
+import { ApproveChangeSetSchema, ComparePlansSchema, DailyReviewDecisionsSchema, GenerateChangeSetSchema, PlanningService } from './planning.service';
 import { Throttle } from '@nestjs/throttler';
 import { ZodValidationPipe } from '../common/http/zod.pipe';
 import { AuthUser, CurrentUser } from '../common/auth/current-user.decorator';
@@ -36,6 +36,13 @@ export class PlanningController {
   @Get('reentry')
   reentry(@CurrentUser() user: AuthUser) {
     return this.planning.reentry(user.userId);
+  }
+
+  /** C-008 — the same day shaped by several methods, side by side. */
+  @Scopes('planning.read')
+  @Post('compare')
+  compare(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(ComparePlansSchema)) body: z.infer<typeof ComparePlansSchema>) {
+    return this.planning.comparePlans(user.userId, body);
   }
 
   @Scopes('planning.read')

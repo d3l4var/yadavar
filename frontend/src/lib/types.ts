@@ -405,6 +405,34 @@ export type FeedbackReason = 'MISFIT' | 'NO_TIME' | 'LOW_ENERGY' | 'BLOCKED' | '
 
 export type ExecutionEventKind = 'STARTED' | 'RESUMED' | 'PAUSED' | 'ABANDONED' | 'COMPLETED' | 'BLOCKED';
 
+export interface PlanComparisonItem {
+  task_id: string;
+  title?: string;
+  start_at: string;
+  end_at: string;
+  minutes: number;
+}
+
+export interface PlanComparison {
+  method: { type: string; configuration: Record<string, unknown> } | null;
+  scheduled_count: number;
+  scheduled_minutes: number;
+  skipped_count: number;
+  items: PlanComparisonItem[];
+  skipped: Array<{ task_id: string; reason: string }>;
+}
+
+export interface PlanCompareResponse {
+  comparisons: PlanComparison[];
+  context: {
+    now: string;
+    timezone: string;
+    local_date: string;
+    free_windows: Array<{ start: string; end: string }>;
+    candidate_count: number;
+  };
+}
+
 export interface LearningLesson {
   id: string;
   topic: string;

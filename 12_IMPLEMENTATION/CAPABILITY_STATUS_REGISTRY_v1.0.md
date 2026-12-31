@@ -56,7 +56,7 @@
 | AI-003 | تخمین یادگیرنده | تخمین زمان همیشه غلط | IMPLEMENTED | ✔ | ✔ v0.42.0 | T-006 | `planning/estimates.spec.ts` |
 | AI-004 | الگوی اجرا | بهترین ساعت من کِی است | IMPLEMENTED | ✔ | ✔ v0.42.0 | T-006 | `planning/patterns.spec.ts` |
 | AI-005..AI-010 | Time Blocking / MIT / Pomodoro / Eisenhower / Energy / Flexible | یک روش برای همه | IMPLEMENTED | ✔ (تقدم رسمی) | ✔ v0.42.0 | AI-002 | `planning/methods.spec.ts`، `planning/hardening.spec.ts` |
-| AI-011 | Planning Feedback | برنامه از بازخورد یاد نمی‌گیرد | جزئی (پذیرش/رد Change Set) | ✔ | ✔ v0.42.0 (جزئی) | AI-002 | `agent/plans/plan-contract.spec.ts`، `proactive-apply.spec.ts` |
+| AI-011 | Planning Feedback | برنامه از بازخورد یاد نمی‌گیرد | IMPLEMENTED | ✔ `adaptive.spec.ts` (۶ تست)، `ranking.service.spec.ts` (۳ تست حلقه)، `test/ranking-feedback-loop.e2e-spec.ts` | بعد از v0.43.0 | AI-002 | حلقهٔ بازخورد: بازخورد ۳۰ روزه خلاصه می‌شود و با سیگنال غالب وزن‌ها برای همان کاربر محدود جابه‌جا می‌شوند (`adaptWeights`، سقف ۰٫۰۹، کف ۰٫۰۵، جمع دقیق ۱)؛ وزن‌های اپراتور دست‌نخورده؛ `GET /ranking/feedback/summary` |
 | AI-012 | Recovery Engine | یک روز از دست رفته = رها کردن | IMPLEMENTED | ✔ | ✔ v0.42.0 | AI-004 | `planning/disruption.spec.ts`، `recovery.spec.ts` |
 
 ## مرحلهٔ سه — تجربهٔ اختصاصی ADHD

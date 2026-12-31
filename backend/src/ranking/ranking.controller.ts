@@ -87,6 +87,12 @@ export class RankingController {
     return this.ranking.submitFeedback(user.userId, body);
   }
 
+  /** AI-011 — what the feedback loop knows about this user right now. */
+  @Get('ranking/feedback/summary')
+  feedbackSummary(@CurrentUser() user: AuthUser) {
+    return this.ranking.feedbackSummary(user.userId);
+  }
+
   // ---------------------------------------------------------- execution
 
   @Post('tasks/:id/execution-events')

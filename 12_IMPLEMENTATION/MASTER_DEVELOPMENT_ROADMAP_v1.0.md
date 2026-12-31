@@ -54,7 +54,7 @@
 | AI-003 | تخمین یادگیرنده | پیاده‌شده (P2.4-B: میانهٔ actual/estimated، clamp) |
 | AI-004 | الگوی اجرا | پیاده‌شده (P2.4-C: سطل‌های ۸×۳ ساعته) |
 | AI-005..AI-010 | Time Blocking / MIT / Pomodoro / Eisenhower / Energy / Flexible | پیاده‌شده در P2.5 با تقدم رسمی؛ پذیرش رفتاری (تغییر واقعی خروجی) در پذیرش نهایی |
-| AI-011 | Planning Feedback | جزئی (پذیرش/رد Change Set)؛ حلقهٔ یادگیری کامل باز |
+| AI-011 | Planning Feedback | انجام شد — بازخورد ۳۰ روزه با سیگنال غالب وزن‌های رتبه‌بندی را برای همان کاربر محدود جابه‌جا می‌کند (`adaptWeights`)؛ `GET /ranking/feedback/summary` |
 | AI-012 | Recovery Engine | پیاده‌شده (P2.3 + P2.4-A)؛ سنجهٔ Plan Recovery Rate باز |
 
 ## مرحلهٔ سه — تجربهٔ اختصاصی ADHD

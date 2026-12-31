@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { registerAccount } from './register';
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eLegacyGoals12345!';
 
 test.describe('legacy all-day goal compatibility', () => {

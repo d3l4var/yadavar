@@ -201,7 +201,7 @@ status) + متریک‌های پیش‌فرض Node — فقط از داخل کا
 | Search | جست‌وجو نتیجه می‌دهد و یادداشت PRIVATE برنمی‌گردد |
 | Routes | همهٔ مسیرهای اصلی بدون خطای کنسول |
 
-اجرا: `cd frontend && BASE_URL=<نشانی محیط داخلی — 11_RUNBOOK/Local_Environment_Notes_v1.0.md> npx playwright test`
+اجرا: `cd frontend && BASE_URL=<نشانی محیط داخلی — 11_RUNBOOK/Local_Environment_Notes_v1.0.md> npx playwright test`؛ پیش‌فرض `BASE_URL` وقتی تنظیم نشده `http://127.0.0.1:4173` است (همان پیش‌فرض `playwright.config.ts` و سرور preview در CI) و همهٔ specها آن را از `frontend/e2e/base-url.ts` می‌خوانند
 (سه اجرای متوالی: ۸/۸ پایدار، ~۱۹ ثانیه).
 
 نکتهٔ مهم: ورود **یک‌بار** انجام می‌شود چون مسیر `/auth/*` سقف ۱۰ درخواست در دقیقه

@@ -15,7 +15,7 @@ import { registerAccount } from './register';
  * both branches are exercised somewhere).
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eAgent12345!';
 
 interface Session {

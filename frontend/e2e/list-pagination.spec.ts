@@ -21,7 +21,7 @@ import { registerAccount } from './register';
  * tie-break is what makes the cursor page stable in that case.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eListPagination123!';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 

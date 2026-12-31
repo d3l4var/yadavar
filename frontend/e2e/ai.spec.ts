@@ -8,7 +8,7 @@ import { registerAccount } from './register';
  * setting and the demo account must not be left with AI switched on.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eAi12345!';
 
 interface Session {

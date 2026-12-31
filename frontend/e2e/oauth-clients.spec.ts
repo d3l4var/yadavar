@@ -9,7 +9,7 @@ import { registerAccount } from './register';
  * while the app itself remains.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eOAuth12345!';
 
 interface Session {

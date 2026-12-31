@@ -7,7 +7,7 @@ import { registerAccount } from './register';
  * created (with a live preview), edited and deleted from the board.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eLabels12345!';
 
 interface Session {

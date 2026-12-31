@@ -1,4 +1,5 @@
 import { expect, Page, test, type APIRequestContext } from '@playwright/test';
+import { API } from './base-url';
 
 /**
  * Critical MVP journeys (Testing & QA Strategy §7.3, User Flows UJ02/UJ03/UJ05).
@@ -68,7 +69,7 @@ export async function demoLogin(request: APIRequestContext): Promise<string> {
   // that logs in per test spends its budget on tokens instead of on assertions.
   if (cachedToken.value) return cachedToken.value;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const res = await request.post(`${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1/auth/login`, {
+    const res = await request.post(`${API}/auth/login`, {
       data: { email: process.env.E2E_EMAIL ?? 'demo@yadavar.app', password: process.env.E2E_PASSWORD ?? 'Demo12345!' },
     });
     if (res.status() === 429) {

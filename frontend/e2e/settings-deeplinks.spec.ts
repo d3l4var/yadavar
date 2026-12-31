@@ -10,7 +10,7 @@ import { registerAccount } from './register';
  * no-free-time state is deterministic.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eDeeplink12345!';
 
 interface Session {

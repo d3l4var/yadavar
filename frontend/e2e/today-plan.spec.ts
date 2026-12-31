@@ -6,7 +6,7 @@ import { registerAccount } from './register';
  * before today is marked «ادامه» instead of pretending it starts this morning.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eTodayPlan12345!';
 
 interface Session {

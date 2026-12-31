@@ -18,7 +18,7 @@ import { registerAccount } from './register';
  * ago) because the API has no way to write a past timestamp.
  */
 
-const API = `${process.env.BASE_URL ?? 'http://10.39.99.209'}/api/v1`;
+import { API } from './base-url';
 const PASSWORD = 'E2eReentryFlow123!';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 

@@ -172,7 +172,7 @@ JSONB انتخاب نشد: Resolver باید «کدام مدل فعال، قاب
 | `NO_CAPABLE_MODEL` / مدل بدون Adapter | `503 MODEL_UNAVAILABLE` |
 
 ### ۴.۳ `AiOrchestratorService` — `src/ai/registry/orchestrator.service.ts`
-`resolve → invoke → record`. هرگز نام مدل یا Provider را نمی‌برد؛ capability و data_class می‌گیرد و پاسخ + حساب‌رسی برمی‌گرداند. ثبت دفتر fire-and-forget است (مثل audit) اما با `logger.error`، چون ردیف گم‌شده یعنی سهمیهٔ کم‌شمار.
+`resolve → invoke → record`. هرگز نام مدل یا Provider را نمی‌برد؛ capability و data_class می‌گیرد و پاسخ + حساب‌رسی برمی‌گرداند. ثبت دفتر best-effort و غیرمسدودکنندهٔ نتیجهٔ کاربر است. از PR #232، `ProviderHealthWriter` نیز وضعیت runtime را با کلید provider/revision در `ai_provider_health` ثبت می‌کند: `HEALTHY` پس از invocation موفق و `DEGRADED` پس از خطای adapter؛ مسیر legacy که revision واقعی ندارد، رکورد سلامت نمی‌سازد. این ثبت telemetry best-effort است و شکست ذخیره‌سازی نباید درخواست را fail کند. مشاهده‌ها timestamp دارند تا upsert قدیمی‌تر، وضعیت جدیدتر را بازنویسی نکند.
 
 ### ۴.۴ ترتیب مقایسهٔ کاندیداها (`resolver.ts:compareCandidates`)
 `PREFERRED` قبل از `FALLBACK` → `LOCAL` قبل از `EXTERNAL` → `quality_tier` نزولی → `NATIVE` قبل از `PROMPTED` → هزینهٔ ورودی کمتر → `model_code` (tie-break پایدار، تا نتیجه قابل assert باشد).

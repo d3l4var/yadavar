@@ -76,6 +76,14 @@ const en = {
     body: '{{count}} days since your last activity. You do not have to catch up — start with one small task.',
     dismiss: 'Not now',
   },
+  planCompare: {
+    title: 'Compare methods',
+    hint: 'The same tasks and the same free time, shaped by each method. Nothing is saved.',
+    run: 'Compare',
+    running: 'Calculating…',
+    summary: '{{count}} task(s) · {{minutes}} min',
+    skipped: '{{count}} task(s) did not fit',
+  },
   learning: {
     title: 'Short lessons',
     dismiss: 'Not now',

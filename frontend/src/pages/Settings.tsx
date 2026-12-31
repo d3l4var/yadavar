@@ -15,6 +15,7 @@ import AiSettingsCard from '../components/AiSettingsCard';
 import { RankingWeightsCard } from '../components/RankingWeightsCard';
 import { KnowledgeTransparencyCard } from '../components/KnowledgeTransparencyCard';
 import PlanningProfilesCard from '../components/PlanningProfilesCard';
+import PlanCompareCard from '../components/PlanCompareCard';
 import { useAuth } from '../store/auth';
 import type { User } from '../lib/types';
 
@@ -269,7 +270,10 @@ export default function Settings() {
           data-testid="settings-panel-planning"
           className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"
         >
-          <PlanningProfilesCard timezone={form.timezone} />
+          <div className="space-y-4">
+            <PlanningProfilesCard timezone={form.timezone} />
+            <PlanCompareCard />
+          </div>
           <RankingWeightsCard />
         </div>
       )}

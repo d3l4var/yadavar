@@ -144,13 +144,13 @@ done
 echo "rotation plan:${PLAN_NOTE}"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY RUN — nothing was changed. A real run needs:
-  sudo CONFIRM_ROTATE="\$(hostname)" bash scripts/rotate-db-credentials.sh"
+  sudo CONFIRM_ROTATE=\"\$(hostname)\" bash scripts/rotate-db-credentials.sh"
   exit 0
 fi
 
 [ "$(id -u)" -eq 0 ] || { echo "refusing: run as root (sudo) inside the container" >&2; exit 1; }
 [ "${CONFIRM_ROTATE:-}" = "$(hostname)" ] || {
-  echo "refusing: set CONFIRM_ROTATE="\$(hostname)" to rotate live credentials" >&2; exit 1; }
+  echo "refusing: set CONFIRM_ROTATE=\"\$(hostname)\" to rotate live credentials" >&2; exit 1; }
 [ -f "$ENV_FILE" ] || { echo "refusing: $ENV_FILE is missing" >&2; exit 1; }
 [ -f "$OPS_ENV" ] || { echo "refusing: $OPS_ENV is missing (run db-roles-split.sh first)" >&2; exit 1; }
 command -v openssl >/dev/null && command -v psql >/dev/null || {

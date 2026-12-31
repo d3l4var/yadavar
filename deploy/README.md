@@ -72,8 +72,8 @@ scripts/deploy-local.sh               # داخل کانتینر (/srv/yadavar): 
 incus exec yadavar -- systemctl status yadavar-api --no-pager
 incus exec yadavar -- journalctl -u yadavar-api -n 100 --no-pager
 
-# سلامت
-curl -s http://10.39.99.209:3000/health
+# سلامت (نشانی کانتینر: 11_RUNBOOK/Local_Environment_Notes_v1.0.md)
+curl -s http://<container-ip>:3000/health
 
 # ری‌استارت
 incus exec yadavar -- systemctl restart yadavar-api
@@ -109,7 +109,7 @@ incus exec yadavar -- bash -lc 'cd /srv/yadavar && node scripts/smoke-test.mjs'
 | سوپروایزر | `docker compose restart` | `systemd` (`yadavar-api.service`) |
 | دیتابیس | سرویس `db` در Compose | `postgresql-16` داخل کانتینر |
 | کش | سرویس `redis` | `redis-server` داخل کانتینر |
-| شبکه | شبکه bridge داکر | `incusbr0` (10.39.99.0/24) |
+| شبکه | شبکه bridge داکر | `incusbr0` (شبکهٔ خصوصی میزبان) |
 | بیلد | `docker build` | `npm run build` + `dist/` |
 
 CI (`.github/workflows/ci.yml`) همچنان از سرویس‌های GitHub Actions برای

@@ -4,7 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
  * Playwright E2E for the Yadavar web app (Testing & QA Strategy §7).
  *
  * Runs against an already-deployed stack:
- *   BASE_URL=http://10.39.99.209 npx playwright test
+ *   BASE_URL=<local-host> npx playwright test
+ *   (the operator's local address lives in 11_RUNBOOK/Local_Environment_Notes_v1.0.md)
  *
  * The suite is read-mostly: it logs in with the demo account and exercises the
  * critical MVP journeys (UJ02 capture, UJ03 task start, UJ05 daily note).

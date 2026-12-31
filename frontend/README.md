@@ -23,8 +23,9 @@ through the Vite dev proxy in development.
 npm run dev
 npm run build
 
-# only when the API lives on another origin
-VITE_API_BASE_URL=http://10.39.99.209:3000 npm run build
+# only when the API lives on another origin (the local operator address
+# lives in 11_RUNBOOK/Local_Environment_Notes_v1.0.md)
+VITE_API_BASE_URL=<api-origin> npm run build
 ```
 
 ## Build & typecheck
@@ -36,7 +37,10 @@ npm run typecheck
 
 ## Demo login
 
-`demo@yadavar.app` / `Demo12345!`
+The seeded demo account exists only in the operator's local environment —
+credentials live in `11_RUNBOOK/Local_Environment_Notes_v1.0.md` (never in
+public docs; override `SEED_EMAIL`/`SEED_PASSWORD` before seeding anything
+semi-public).
 
 ## Screens
 

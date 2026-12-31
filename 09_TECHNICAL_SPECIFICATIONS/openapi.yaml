@@ -373,6 +373,34 @@ paths:
           description: حذف شد
         '404':
           $ref: '#/components/responses/NotFound'
+  /calendar/entries/{id}/undo:
+    parameters:
+      - $ref: '#/components/parameters/entryId'
+    post:
+      tags: [Calendar]
+      summary: واگرد آخرین تغییر entry (C-010)
+      description: |
+        آخرین تغییر MOVE/UPDATE این بلوک را با همان `previous_state` که در
+        `schedule_history` ثبت شده برمی‌گرداند (عنوان، نوع، زمان، مکان) و خودِ
+        واگرد را با action=`UNDO` ثبت می‌کند؛ پس واگرد دوباره بدون تغییر تازه
+        ۴۰۰ می‌دهد. بلوکِ فقط‌ساخته‌شده یا حذف‌شده چیزی برای واگرد ندارد.
+      operationId: undoCalendarEntry
+      responses:
+        '201':
+          description: بلوک به حالت قبل برگشت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/CalendarEntry'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          description: چیزی برای واگرد نیست (آخرین تغییر CREATE/UNDO/DELETE است)
   /calendar/entries/{id}/history:
     parameters:
       - $ref: '#/components/parameters/entryId'

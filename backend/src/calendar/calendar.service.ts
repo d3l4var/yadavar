@@ -708,6 +708,70 @@ export class CalendarService {
     return this.prisma.schedule_history.findMany({ where: { calendar_entry_id: entryId }, orderBy: { created_at: 'desc' } });
   }
 
+  /**
+   * C-010 — Undo the last change to a calendar entry.
+   *
+   * The schedule_history row written by the last MOVE/UPDATE already carries the
+   * previous state, so undo is a restore, not a guess: title, type, time and
+   * location go back to what they were, the event mirror follows, and the undo
+   * itself is recorded as an UNDO row. That last part is what makes a second
+   * undo without a new change refuse instead of toggling the entry forever.
+   */
+  async undoLastChange(userId: string, id: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM calendar_entries WHERE id = ${id}::uuid FOR UPDATE`;
+      const current = await tx.calendar_entries.findFirst({
+        where: { id, calendars: { user_id: userId }, deleted_at: null },
+      });
+      if (!current) throw AppError.notFound('CalendarEntry', id);
+
+      const last = await tx.schedule_history.findFirst({
+        where: { calendar_entry_id: id },
+        orderBy: { created_at: 'desc' },
+      });
+      const previous = last?.previous_state as
+        | { title?: string; entry_type?: calendar_entries['entry_type']; start_at?: string; end_at?: string; location?: string | null }
+        | null
+        | undefined;
+      if (!last || last.action === 'UNDO' || last.action === 'CREATE' || last.action === 'DELETE' || !previous) {
+        throw AppError.validation('Nothing to undo for this entry', {
+          entry_id: id,
+          last_action: last?.action ?? null,
+        });
+      }
+
+      const restored = await tx.calendar_entries.update({
+        where: { id },
+        data: {
+          ...(previous.title !== undefined ? { title: previous.title } : {}),
+          ...(previous.entry_type !== undefined ? { entry_type: previous.entry_type } : {}),
+          ...(previous.start_at ? { start_at: new Date(previous.start_at) } : {}),
+          ...(previous.end_at ? { end_at: new Date(previous.end_at) } : {}),
+          ...(previous.location !== undefined ? { location: previous.location } : {}),
+        },
+      });
+      await tx.events.updateMany({
+        where: { calendar_entry_id: id },
+        data: {
+          title: restored.title,
+          location: restored.location,
+          start_at: restored.start_at,
+          end_at: restored.end_at,
+        },
+      });
+      await tx.schedule_history.create({
+        data: {
+          calendar_entry_id: id,
+          action: 'UNDO',
+          previous_state: this.snapshot(current),
+          new_state: this.snapshot(restored),
+          origin: 'user',
+        },
+      });
+    });
+    return this.getEntry(userId, id);
+  }
+
   // ---------- Planning profiles ----------
   async listProfiles(userId: string) {
     const profiles = await this.prisma.planning_profiles.findMany({

@@ -150,6 +150,60 @@ describe('CalendarService', () => {
     });
   });
 
+  describe('undoLastChange (C-010)', () => {
+    const previous = {
+      title: 'بلوک',
+      entry_type: 'FLEXIBLE_ACTIVITY',
+      start_at: '2026-12-09T10:00:00.000Z',
+      end_at: '2026-12-09T11:00:00.000Z',
+      location: null,
+    };
+
+    it('restores the previous state and records the undo itself', async () => {
+      prisma.calendar_entries.findFirst.mockResolvedValue(
+        row({ start_at: new Date('2026-12-09T12:00:00Z'), end_at: new Date('2026-12-09T13:00:00Z') }),
+      );
+      prisma.schedule_history.findFirst.mockResolvedValue({ action: 'MOVE', previous_state: previous });
+      prisma.calendar_entries.update.mockResolvedValue(row());
+      prisma.schedule_history.create.mockResolvedValue({ id: 'h3' });
+
+      await service.undoLastChange(USER, ENTRY);
+
+      expect(prisma.calendar_entries.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            start_at: new Date('2026-12-09T10:00:00.000Z'),
+            end_at: new Date('2026-12-09T11:00:00.000Z'),
+          }),
+        }),
+      );
+      expect(prisma.events.updateMany).toHaveBeenCalled();
+      expect(prisma.schedule_history.create.mock.calls[0][0].data.action).toBe('UNDO');
+    });
+
+    it('refuses when the last change is the creation — nothing to undo', async () => {
+      prisma.calendar_entries.findFirst.mockResolvedValue(row());
+      prisma.schedule_history.findFirst.mockResolvedValue({ action: 'CREATE', previous_state: null });
+
+      await expect(service.undoLastChange(USER, ENTRY)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.calendar_entries.update).not.toHaveBeenCalled();
+    });
+
+    it('does not toggle: a second undo without a new change is refused', async () => {
+      prisma.calendar_entries.findFirst.mockResolvedValue(row());
+      prisma.schedule_history.findFirst.mockResolvedValue({ action: 'UNDO', previous_state: previous });
+
+      await expect(service.undoLastChange(USER, ENTRY)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(prisma.calendar_entries.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses an entry that is not the caller’s', async () => {
+      prisma.calendar_entries.findFirst.mockResolvedValue(null);
+
+      await expect(service.undoLastChange(USER, ENTRY)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+  });
+
   describe('listEntries', () => {
     it('scopes results to the caller and excludes soft-deleted rows', async () => {
       prisma.calendar_entries.findMany.mockResolvedValue([]);

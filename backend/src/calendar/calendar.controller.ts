@@ -111,6 +111,13 @@ export class CalendarController {
     return this.calendar.deleteEntry(user.userId, id);
   }
 
+  /** C-010 — undo the last change to a block (restores the previous state). */
+  @Scopes('calendar.write')
+  @Post('entries/:id/undo')
+  undo(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.calendar.undoLastChange(user.userId, id);
+  }
+
   @Scopes('calendar.read')
   @Get('entries/:id/history')
   history(@CurrentUser() user: AuthUser, @Param('id') id: string) {

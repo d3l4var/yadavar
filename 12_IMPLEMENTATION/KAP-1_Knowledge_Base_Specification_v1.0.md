@@ -210,5 +210,6 @@ fallback طراحی‌شده است، نه خطا؛ و `answer_engine` در پا
 | KAP-7 | خردکردن کارها با KB (`breakdown.service.ts`) | `5803f5f` | `breakdown.service.spec.ts` |
 | KAP-8 | پنل شفافیت (`GET /knowledge/transparency` + UI) | `63e1ed0` | e2e `knowledge base` |
 | KAP-9 | retrieval معنایی با embedding محلی (بدون pgvector و بدون embedding provider) | `5b25ea7` | `embedding.service.spec.ts` · e2e backfill/transparency |
+| W12 | e2e «counsel با KB در برابر بدون KB» با provider ساختگی محلی (BYOK) | — | `test/knowledge-counsel.e2e-spec.ts`: با مدخل فعال، عنوان مدخل در prompt مدل دیده می‌شود، `answer_engine: llm`، `sources` مدخل را نام می‌برد و `knowledge_usage_log.entry_ids` آن را دارد؛ پس از غیرفعال‌سازی (DELETE نرم)، همان نوبت از مدل جواب می‌گیرد ولی `sources` خالی است و عنوان در prompt نیست |
 
 داده زنده: `knowledge_usage_log` در استقرار ۲۲ ردیف دارد (استفادهٔ واقعی از KB در نوبت‌های COUNSEL).

@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۰۲ مسیر؛ ۲۰۳ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۲ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۱ مایگریشن از 0001_init تا 0030_drop_dormant_tables؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۴۹۲ unit (۱۰۰ suite) + ۲۴۱ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۴۹۲ unit (۱۰۰ suite) + ۲۴۲ e2e (PostgreSQL/Redis واقعی) + ۱۹۱ Playwright (۵۵ فایل) + smoke با ۱۰۸ بررسی + ۱۹۱ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -108,7 +108,7 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 # داخل کانتینر
 cd /srv/yadavar/backend
 npm run build && npx jest            # ۱۴۹۲ unit (۱۰۰ suite)
-npm run test:e2e                     # ۲۴۱ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run test:e2e                     # ۲۴۲ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۰۲ مسیر سرویس (۲۰۳ عملیات مستند در OpenAPI)
 ```
 
@@ -135,7 +135,7 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
 | `npm test` | ۱۴۹۲/۱۴۹۲ (۱۰۰ suite) |
-| `npm run test:e2e` | ۲۴۱/۲۴۱ (۷ suite) |
+| `npm run test:e2e` | ۲۴۲/۲۴۲ (۷ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۱/۱۹۱ (۵۵ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
@@ -976,7 +976,7 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
 - تست: `disruption.spec.ts` (بار بیش از وقت، بار سازگار و کار روز دیگر، شدت `high`
   در ۱٫۵ برابر، بازگشت به ظرفیت تطبیقی بدون چک‌این) و
   `test/overload-detection.e2e-spec.ts` روی PostgreSQL واقعی (چک‌این ۶۰ دقیقه و دو کار
-  ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۱ دقیقه → پرچم برداشته می‌شود).
+  ۶۰ دقیقه‌ای زمان‌بندی‌شده → `OVERLOAD`؛ چک‌این ۲۴۲ دقیقه → پرچم برداشته می‌شود).
 
 ## مرکز آموزش (A-009 — Learning Center)
 
@@ -1061,3 +1061,17 @@ Today/Calendar/Task/Goal را به‌عنوان یک سیستم واحد اثب�
   `test/ranking-feedback-loop.e2e-spec.ts` روی PostgreSQL واقعی (سه رد `NO_TIME`
   → `applied: true`، `adjustments: {c: 0.03}`، وزن‌ها جمعاً ۱، وزن ذخیره‌شده
   دست‌نخورده).
+
+## counsel با پایگاه دانش و بدون آن (W12)
+
+آخرین بند باز KAP در #123: اثبات اینکه نوبت COUNSEL واقعاً از پایگاه دانش
+می‌خواند و وقتی مدخلی نیست، چیزی به مدل نمی‌فرستد. provider در این تست ساختگی
+است (BYOK روی یک سرور محلی در همان تست)، پس قرارداد دقیق است و به استقرار وابسته
+نیست:
+
+- **با مدخل فعال:** عنوان مدخل در prompt ارسالی به مدل دیده می‌شود،
+  `answer_engine: llm`، `sources` مدخل را نام می‌برد و
+  `knowledge_usage_log.entry_ids` آن را ثبت می‌کند (`response_accepted: true`).
+- **پس از غیرفعال‌سازی (DELETE نرم):** همان نوبت از مدل جواب می‌گیرد ولی
+  `sources` خالی است، عنوان مدخل در prompt نیست و `entry_ids` آن را ندارد.
+- تست: `backend/test/knowledge-counsel.e2e-spec.ts` (روی PostgreSQL واقعی).

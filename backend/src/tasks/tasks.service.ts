@@ -351,12 +351,6 @@ export class TasksService {
   }
 
   /**
-   * Delete or re-status a selection. The status path runs one transaction with
-   * a row lock per task, writes only the tasks that actually move, and records
-   * one execution event per real change — so `affected` counts real changes and
-   * repeating the same bulk call is a no-op instead of a second history entry.
-   */
-  /**
    * Delete tasks and reconcile their calendar memberships in the same transaction.
    * Task rows are locked in stable id order before any calendar row is touched.
    * A task-owned block is deleted only when no active task outside this deletion
@@ -384,20 +378,18 @@ export class TasksService {
     if (tasks.length === 0) return 0;
 
     const taskIds = tasks.map((task) => task.id);
-    const slotIds = [...new Set(tasks.flatMap((task) => task.scheduled_slot_id ? [task.scheduled_slot_id] : []))];
-    const ownedEntries = slotIds.length
-      ? await client.calendar_entries.findMany({
-          where: {
-            id: { in: slotIds },
-            calendars: { user_id: userId },
-            deleted_at: null,
-            source_entity_type: 'TASK',
-            source_entity_id: { in: taskIds },
-          },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-        })
-      : [];
+    // Query ownership by its back-reference, not by scheduled_slot_id: this
+    // also repairs a pre-existing orphaned owned block during task deletion.
+    const ownedEntries = await client.calendar_entries.findMany({
+      where: {
+        calendars: { user_id: userId },
+        deleted_at: null,
+        source_entity_type: 'TASK',
+        source_entity_id: { in: taskIds },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
 
     // Lock owned calendar entries after task rows, in the same stable order.
     if (ownedEntries.length) {
@@ -436,6 +428,11 @@ export class TasksService {
     return deleted.count;
   }
 
+  /**
+   * Delete or re-status a selection. Both paths are transactional; the status
+   * path records one execution event per real change, while delete reconciles
+   * calendar ownership before soft-deleting the selected tasks.
+   */
   async bulk(userId: string, dto: z.infer<typeof TaskBulkSchema>) {
     const ids = [...new Set(dto.ids)];
     if (dto.action === 'delete') {

@@ -78,7 +78,7 @@ commit و push همان‌جا انجام می‌شود و دایرکتوری م
 
 **کیفیت کد:** `npm run lint` (ESLint 9 + typescript-eslint، نوع‌آگاه) بدون هیچ
 خطا یا هشداری اجرا می‌شود و در CI گیت شده است. آزمون‌ها: ۱۵۲۳ unit، ۲۵۵ e2e روی
-PostgreSQL/Redis واقعی، ۱۹۳ Playwright، smoke با ۱۰۸ بررسی و ۱۹۱ پروب HTTP
+PostgreSQL/Redis واقعی، ۱۹۳ Playwright، smoke با ۱۰۸ بررسی و ۲۰۰ پروب HTTP
 (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector).
 
 **دروازه‌های انتشار (Release Gate):**
@@ -107,7 +107,7 @@ PostgreSQL/Redis واقعی، ۱۹۳ Playwright، smoke با ۱۰۸ بررسی �
 | Discovery (منابع بیرونی) | — (جدول `discovery_ingestion_logs` در `0030_drop_dormant_tables` حذف شد) | ۱۸ منبع تعریف‌شده، `probe-p31` | منابع فعال؛ لاگ ingestion نویسنده ندارد و حذف شد |
 | پروژه‌ها و وابستگی‌ها | `projects`، `task_dependencies` | مدل و API | آماده؛ استفادهٔ محصولی ندارد |
 | زمان‌بندی و تکرار | — (`schedules` و `recurring_task_instances` در `0030_drop_dormant_tables` حذف شدند) | `recurrence_patterns` فعال | تکرار فعال است؛ دو جدول بلااستفاده حذف شدند |
-| سلامت provider | `ai_provider_health` | `probe-llm-health` | جدولش خوانده می‌شود (`resolver-v2`) ولی نویسنده ندارد — گاف ثبت‌شده |
+| سلامت provider | `ai_provider_health` | `probe-llm-health` | نویسنده دارد: `ProviderHealthWriter` (`backend/src/ai/registry/provider-health.writer.ts`) — پس از هر invocation در مسیر revision-resolver وضعیت `HEALTHY`/`DEGRADED` را با کلید provider/revision ثبت می‌کند؛ best-effort و خارج از مسیر پاسخ؛ مسیر legacy رکورد نمی‌سازد |
 
 ## معماری و فناوری
 

@@ -13,7 +13,7 @@ if [ "$HOST" = "$LIVE_NAME" ] && [ "${STAGING_FORCE:-}" != "1" ]; then
   exit 1
 fi
 
-say() { printf '\\n\\033[1;36m==> %s\\033[0m\\n' "$*"; }
+say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 ENV_FILE="backend/.env"
 OPS_ENV="/etc/yadavar/ops.env"
 
@@ -34,7 +34,7 @@ set_env() {
   if grep -q "^\${key}=" "$file" 2>/dev/null; then
     sed -i "s|^\${key}=.*|\${key}=\${value}|" "$file"
   else
-    printf '%s=%s\\n' "$key" "$value" >> "$file"
+    printf '%s=%s\n' "$key" "$value" >> "$file"
   fi
 }
 
@@ -47,11 +47,11 @@ sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d postgres <<SQL
 ALTER ROLE yadavar         LOGIN PASSWORD '${APP_PW}';
 ALTER ROLE yadavar_migrate LOGIN PASSWORD '${MIG_PW}';
 ALTER ROLE yadavar_backup  LOGIN PASSWORD '${BACKUP_PW}';
-DO \\$\\$ BEGIN
+DO \$\$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'yadavar_ops') THEN
     EXECUTE 'ALTER ROLE yadavar_ops LOGIN PASSWORD ' || quote_literal('${OPS_PW}');
   END IF;
-END \\$\\$;
+END \$\$;
 SQL
 sudo -u postgres createdb -O yadavar_migrate yadavar
 sudo -u postgres createdb -O yadavar_migrate yadavar_test

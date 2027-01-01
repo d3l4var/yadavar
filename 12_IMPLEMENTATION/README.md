@@ -11,7 +11,7 @@
 | Backend (NestJS + Prisma + PostgreSQL 16 + Redis 7) | پیاده‌سازی‌شده — ۳۰ کنترلر، ۲۲۳ مسیر؛ ۲۲۴ عملیات در openapi مستند، ۰ شکاف شناخته‌شده (فقط دروازهٔ CalDAV با `@All` بیرون از walk اسکریپت است) |
 | Frontend (React 18 + Vite + Tailwind، RTL فارسی) | پیاده‌سازی‌شده — ۸ صفحه، تقویم با ۵ نما + بخش «هدف» و کشوی برنامه‌ریزی، بازبینی روزانه در صفحهٔ وظایف، کارگاه AI در تنظیمات، دستیار شناور در همهٔ صفحات |
 | Schema فیزیکی | DDL کانونی سند به‌صورت migration اجرا می‌شود (۷۳ جدول شامل `schema_migrations`، ۶۴ ENUM، ۳۲ مایگریشن از 0001_init تا 0031_note_revisions؛ دو مایگریشن شمارهٔ 0006 دارند: 0006_ai_audit_log و 0006_p3_discovery — ترتیب الفبایی اعمال را تعیین می‌کند) |
-| تست | ۱۵۲۵ unit (۱۰۳ suite) + ۲۵۶ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۲۰۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector + ۹ task-calendar integrity) + ۱۵ پروب یکپارچگی زنده |
+| تست | ۱۵۲۶ unit (۱۰۳ suite) + ۲۵۷ e2e (PostgreSQL/Redis واقعی) + ۱۹۳ Playwright (۵۶ فایل) + smoke با ۱۰۸ بررسی + ۲۰۰ پروب HTTP (۵۴ edge + ۵۰ recovery + ۵۰ AX + ۲۳ pen-test + ۱۳ connector + ۹ task-calendar integrity) + ۱۵ پروب یکپارچگی زنده |
 | استقرار | کانتینر Incus `yadavar` (به‌جای Docker) — systemd + nginx؛ `deploy/install.sh` ایدمپوتنت |
 | پشتیبان‌گیری | `scripts/backup-db.sh` (dump + sha256) و `scripts/backup-drill.sh` (بازیابی واقعی در DB موقت) |
 | CI | GitHub Actions: typecheck، unit، e2e با سرویس‌های PG/Redis، build، Playwright |
@@ -107,8 +107,8 @@ incus exec yadavar -- runuser -u ubuntu -- bash -lc 'cd /srv/yadavar/backend && 
 ```bash
 # داخل کانتینر
 cd /srv/yadavar/backend
-npm run build && npx jest            # ۱۵۲۵ unit (۱۰۳ suite)
-npm run test:e2e                     # ۲۵۶ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
+npm run build && npx jest            # ۱۵۲۶ unit (۱۰۳ suite)
+npm run test:e2e                     # ۲۵۷ e2e روی yadavar_test (schema از DDL بازسازی می‌شود)
 node /srv/yadavar/scripts/smoke-test.mjs  # ۱۰۸ بررسی HTTP روی ۲۲۳ مسیر سرویس (۲۲۴ عملیات مستند در OpenAPI)
 ```
 
@@ -134,8 +134,8 @@ e2eها شامل: چرخهٔ احراز هویت و rotation، Quick Capture، �
 | بررسی | نتیجه |
 |---|---|
 | `npm run typecheck` (build + spec) | بدون خطا |
-| `npm test` | ۱۵۲۵/۱۵۲۵ (۱۰۳ suite) |
-| `npm run test:e2e` | ۲۵۶/۲۵۶ (۱۴ suite) |
+| `npm test` | ۱۵۲۶/۱۵۲۶ (۱۰۳ suite) |
+| `npm run test:e2e` | ۲۵۷/۲۵۷ (۱۴ suite) |
 | `node scripts/smoke-test.mjs` | ۱۰۸/۱۰۸ |
 | `npx playwright test` | ۱۹۳/۱۹۳ (۵۶ فایل) |
 | `probe-live-integrations` | ۱۵/۱۵ — وب‌هوک و OAuth روی API زنده (ثبت‌نام کلاینت، authorize، توکن، scope، revoke، حذف) |
@@ -834,9 +834,9 @@ Continue Assist است؛ وضعیتی که بدون رویداد عوض شود،
   (`deleted_at IS NULL`)؛ بلوک حذف‌نرم‌شده با بلوک زنده رقابت نمی‌کند. همان مایگریشن
   slotهای یتیم را پاک می‌کند (اندازه‌گیری پیش از نوشتن: ۰ پیوند تکراری، ۰ بلوک یتیم،
   ۱ وظیفه با slot اشاره‌گر به بلوک حذف‌شده — همان یکی پاک شد).
-- **گزارش دادهٔ قدیمی.** `scripts/audit-schedule-links.mjs` (خواندنی) چهار شمارنده
-  را گزارش می‌کند: `orphan_block`، `orphan_slot`، `duplicate`، `foreign_block`؛ با
-  `--check` در صورت وجود هر مورد خروجی ۱ می‌دهد.
+- **گزارش دادهٔ قدیمی.** `scripts/audit-schedule-links.mjs` (خواندنی) پنج شمارنده
+  را گزارش می‌کند: `orphan_block`، `orphan_slot`، `duplicate`، `foreign_block`،
+  `scheduled_without_slot`؛ با `--check` در صورت وجود هر مورد خروجی ۱ می‌دهد.
 
 تست‌ها: `backend/test/task-schedule-atomicity.e2e-spec.ts` روی PostgreSQL واقعی —
 تزریق خرابی در نوشتن back-pointer و در آخرین نوشتن unschedule (rollback کامل، بدون

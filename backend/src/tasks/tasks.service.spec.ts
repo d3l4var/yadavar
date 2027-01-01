@@ -847,6 +847,14 @@ describe('TasksService', () => {
       expect(bus.emit).toHaveBeenCalledTimes(1);
     });
 
+    it('refuses to schedule in bulk: a SCHEDULED task needs a calendar block', async () => {
+      await expect(service.bulk(USER, { action: 'status', ids: [TASK], status: 'SCHEDULED' } as never))
+        .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.tasks.updateMany).not.toHaveBeenCalled();
+      expect(prisma.task_execution_events.create).not.toHaveBeenCalled();
+    });
+
     it('bulk re-status runs in one transaction with a row lock per task', async () => {
       prisma.tasks.findMany.mockResolvedValueOnce([{ id: TASK }]).mockResolvedValue([]);
       prisma.$queryRaw.mockResolvedValue([{ id: TASK, title: 'کار', status: 'INBOX' }]);

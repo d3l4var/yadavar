@@ -62,6 +62,9 @@ import type {
 } from '../lib/types';
 
 const STATUS_OPTIONS: TaskStatus[] = STATUS_KEYS;
+// Bulk status cannot schedule: a SCHEDULED task owns a calendar block and a time
+// window, which is a per-task operation (POST /tasks/:id/schedule).
+const BULK_STATUS_OPTIONS: TaskStatus[] = STATUS_KEYS.filter((value) => value !== 'SCHEDULED');
 
 interface TaskEdit {
   title: string;
@@ -618,7 +621,7 @@ export default function Tasks() {
                       data-testid="tasks-bulk-status"
                     >
                       <option value="">{t('tasks.bulkStatus')}</option>
-                      {STATUS_OPTIONS.map((value) => (
+                      {BULK_STATUS_OPTIONS.map((value) => (
                         <option key={value} value={value}>
                           {statusLabel(value)}
                         </option>

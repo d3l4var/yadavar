@@ -12,6 +12,8 @@
  *   duplicate     two live blocks claiming the same task (now rejected by the
  *                 unique index uk_calendar_entries_source_entity)
  *   foreign_block a live TASK block whose task does not exist at all
+ *   scheduled_without_slot  a SCHEDULED task with no live block (bulk status
+ *                 used to set SCHEDULED without creating a calendar block)
  *
  *   node scripts/audit-schedule-links.mjs          # report
  *   node scripts/audit-schedule-links.mjs --check  # exit 1 when any is non-zero
@@ -77,6 +79,15 @@ const checks = [
     sql: `SELECT count(*) FROM calendar_entries ce
            WHERE ce.source_entity_type = 'TASK' AND ce.deleted_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = ce.source_entity_id)`,
+  },
+  {
+    key: 'scheduled_without_slot',
+    label: 'SCHEDULED tasks with no live block (nothing to unschedule)',
+    sql: `SELECT count(*) FROM tasks t
+           WHERE t.status = 'SCHEDULED' AND t.deleted_at IS NULL
+             AND (t.scheduled_slot_id IS NULL
+                  OR NOT EXISTS (SELECT 1 FROM calendar_entries ce
+                                  WHERE ce.id = t.scheduled_slot_id AND ce.deleted_at IS NULL))`,
   },
 ];
 

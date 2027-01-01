@@ -182,6 +182,17 @@ describe('Task lifecycle transitions (e2e)', () => {
     }
   });
 
+  it('refuses a bulk SCHEDULED status: scheduling needs a calendar block', async () => {
+    const id = await createTask('زمان‌بندی گروهی');
+    const refused = await request(http).post('/api/v1/tasks/bulk').set(auth())
+      .send({ action: 'status', ids: [id], status: 'SCHEDULED' }).expect(400);
+    expect(refused.body.error.code).toBe('VALIDATION_ERROR');
+    const after = await request(http).get(`/api/v1/tasks/${id}`).set(auth()).expect(200);
+    expect(after.body.data.status).toBe('INBOX');
+    expect(after.body.data.scheduled_slot_id).toBeNull();
+    expect(await eventsFor(id)).toHaveLength(0);
+  });
+
   it('never touches a foreign task and records no event for it', async () => {
     const mine = await createTask('مال من');
     const foreign = await prisma.tasks.create({ data: { user_id: strangerId, title: 'کار غریبه' } });

@@ -440,6 +440,12 @@ export class TasksService {
     }
 
     const status = dto.status!;
+    // Scheduling owns a calendar block and a time window: it has its own route
+    // (POST /tasks/:id/schedule) and cannot be set in bulk, where a SCHEDULED
+    // task would end up with no slot and no way to unschedule it.
+    if (status === 'SCHEDULED') {
+      throw AppError.validation('Scheduling needs a calendar block: use POST /tasks/:id/schedule instead of a bulk status change');
+    }
     // Per-task actual duration is not invented here — one task at a time still
     // is the only place that measures it.
     const { affected, transitions } = await this.prisma.$transaction((tx) =>
